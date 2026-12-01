@@ -659,12 +659,20 @@ describe('account API (T17)', () => {
       await call('delete', '/me', { password: pending.credentials.password }, pending.auth);
       await call('delete', '/me', { password: credentials.password });
 
+      // The app deletes on the test clock, so the purge runs on that clock too (just after the
+      // deletion). With the real date this test started failing once the grace period had passed.
+      const deletion = await sql().query<{ deleted_at: Date }>(
+        'SELECT deleted_at FROM "user" WHERE id = $1',
+        [userId],
+      );
+      const now = new Date(deletion.rows[0]!.deleted_at.getTime() + 60_000);
       // Nothing is due yet.
-      expect(await purgeDeletedAccounts(testDb.db.client)).toBe(0);
-      await sql().query(`UPDATE "user" SET purge_after = now() - interval '1 day' WHERE id = $1`, [
+      expect(await purgeDeletedAccounts(testDb.db.client, now)).toBe(0);
+      await sql().query('UPDATE "user" SET purge_after = $2 WHERE id = $1', [
         userId,
+        new Date(now.getTime() - 24 * 60 * 60 * 1000),
       ]);
-      expect(await purgeDeletedAccounts(testDb.db.client)).toBe(1);
+      expect(await purgeDeletedAccounts(testDb.db.client, now)).toBe(1);
 
       expect(await scalar('SELECT count(*) FROM "user" WHERE id = $1', [userId])).toBe(0);
       for (const table of ['library_entry', 'event', 'share_link', 'refresh_token']) {
@@ -689,7 +697,7 @@ describe('account API (T17)', () => {
         ]),
       ).toBe(1);
       // Idempotent.
-      expect(await purgeDeletedAccounts(testDb.db.client)).toBe(0);
+      expect(await purgeDeletedAccounts(testDb.db.client, now)).toBe(0);
       // The catalog (titles) is shared and stays.
       expect(await scalar('SELECT count(*) FROM title')).toBeGreaterThanOrEqual(2);
     });
