@@ -17,7 +17,7 @@ export function Field({ label, error, hint, ...input }: FieldProps) {
     .filter((value): value is string => value !== null)
     .join(' ');
   return (
-    <div className="grid gap-1.5">
+    <div className="grid content-start gap-1.5">
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
@@ -115,7 +115,7 @@ interface SelectProps extends Omit<ComponentPropsWithoutRef<'select'>, 'id'> {
 export function Select({ label, options, anyLabel, ...select }: SelectProps) {
   const id = useId();
   return (
-    <div className="grid gap-1.5">
+    <div className="grid content-start gap-1.5">
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>

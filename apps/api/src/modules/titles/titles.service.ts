@@ -46,6 +46,8 @@ import { decodeCursor, encodeCursor, type Cursor } from './cursor.js';
 import { ADULT_GENRES, isAdultGenre, isExplicitGenre, seasonOf } from '@akiba/shared';
 
 const HOUR = 60 * 60 * 1000;
+/** The longest a request waits for a source to describe an episode. */
+export const EPISODE_WAIT_MS = 4_000;
 /** Related titles stored as placeholders when one list page is read. */
 const MAX_PLACEHOLDERS = 60;
 /** A card seen in a list is refreshed when our copy is older than this. */
@@ -699,19 +701,35 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
       if (row.source === 'anilist' || row.source === 'mal') ids[row.source] = row.externalId;
     }
     if (ids.mal === undefined) return say(cached);
-    try {
-      const found = (await gateway.getEpisode(ids, number)).data;
-      const row = { name: found?.name ?? null, synopsis: found?.synopsis ?? null };
-      await db.episodeInfo.upsert({
-        where: key,
-        create: { titleId, episodeNumber: number, ...row, fetchedAt: now() },
-        update: { ...row, fetchedAt: now() },
+    // The screen is waiting: answer within a few seconds whatever the source does. A lookup that
+    // takes longer still finishes and is stored for the next time.
+    const lookup = gateway
+      .getEpisode(ids, number)
+      .then(async (answer) => {
+        const row = { name: answer.data?.name ?? null, synopsis: answer.data?.synopsis ?? null };
+        await db.episodeInfo.upsert({
+          where: key,
+          create: { titleId, episodeNumber: number, ...row, fetchedAt: now() },
+          update: { ...row, fetchedAt: now() },
+        });
+        return row;
+      })
+      .catch((error: unknown) => {
+        // Nothing stored, nothing new: the next ask tries again.
+        if (!(error instanceof SourcesUnavailableError)) {
+          logger.warn({ err: error }, 'could not look up an episode');
+        }
+        return null;
       });
-      return say(row);
-    } catch (error) {
-      if (!(error instanceof SourcesUnavailableError)) throw error;
-      return say(cached); // nothing stored, nothing new: the next ask tries again
-    }
+    let timer: NodeJS.Timeout | undefined;
+    const tooLong = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(null);
+      }, EPISODE_WAIT_MS);
+    });
+    const found = await Promise.race([lookup, tooLong]);
+    clearTimeout(timer);
+    return say(found ?? cached);
   }
 
   async function refreshStale(limit: number): Promise<RefreshSummary> {

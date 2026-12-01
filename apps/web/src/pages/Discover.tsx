@@ -149,7 +149,7 @@ export function DiscoverPage() {
             </Button>
           )}
         </div>
-        <div className="grid gap-3 min-[560px]:grid-cols-2 min-[880px]:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 min-[880px]:grid-cols-4">
           <Select
             label="Format"
             anyLabel="Any format"

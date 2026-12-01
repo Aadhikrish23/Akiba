@@ -34,6 +34,15 @@ type Load =
  * status, and what it is related to. Related titles load separately so a slow or failed relation
  * lookup never hides the page.
  */
+/** "20 Oct 1999" for `1999-10-20`. */
+const readableDate = (date: string): string =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+
 export function TitlePage() {
   const { titleId = '' } = useParams();
   const { client, profile } = useAuth();
@@ -149,8 +158,8 @@ export function TitlePage() {
         : `${SEASON_LABEL[title.season]} ${title.seasonYear}`,
     ]);
   }
-  if (title.startDate !== null) facts.push(['Started', title.startDate]);
-  if (title.endDate !== null) facts.push(['Ended', title.endDate]);
+  if (title.startDate !== null) facts.push(['Started', readableDate(title.startDate)]);
+  if (title.endDate !== null) facts.push(['Ended', readableDate(title.endDate)]);
   if (title.averageScore !== null) facts.push(['Average score', `${title.averageScore} / 100`]);
   if (title.studios.length > 0) {
     facts.push([
@@ -158,7 +167,10 @@ export function TitlePage() {
       title.studios.map((studio, index) => (
         <span key={studio.id}>
           {index > 0 && ', '}
-          <Link to={`/studio/${studio.id}`} className="underline underline-offset-4">
+          <Link
+            to={`/studio/${studio.id}`}
+            className="inline-block py-0.5 underline underline-offset-4"
+          >
             {studio.name}
           </Link>
         </span>

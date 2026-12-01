@@ -12,6 +12,8 @@ interface TileProps {
   readonly standing?: string | undefined;
   /** A segment per title you have, filled by how far you are in it. */
   readonly progress?: readonly number[] | undefined;
+  /** 'row' for the compact list: a small cover with the words beside it. */
+  readonly variant?: 'tile' | 'row';
 }
 
 /**
@@ -19,7 +21,13 @@ interface TileProps {
  * in the reader's title language, and "8 seasons · 16 movies, specials and spin-offs". It opens the
  * franchise page, where the seasons, the other titles and their episodes are.
  */
-export function FranchiseTile({ franchise, covers, standing, progress }: TileProps) {
+export function FranchiseTile({
+  franchise,
+  covers,
+  standing,
+  progress,
+  variant = 'tile',
+}: TileProps) {
   const name = displayTitle(franchise);
   const counts = franchiseSummary(franchise);
   // The franchise's own covers (its first titles), so a tile looks the same whether one season or
@@ -39,7 +47,10 @@ export function FranchiseTile({ franchise, covers, standing, progress }: TilePro
           id: `${base[index % base.length]!.id}-${index}`,
         }));
   return (
-    <Link to={`/franchise/${franchise.id}`} className="ftile has-[:focus-visible]:outline-accent">
+    <Link
+      to={`/franchise/${franchise.id}`}
+      className={`ftile has-[:focus-visible]:outline-accent ${variant === 'row' ? 'ftile--row' : ''}`}
+    >
       <span className="sr-only">Franchise</span>{' '}
       <span className="ftile__art" aria-hidden="true">
         {shown.map((cover) =>

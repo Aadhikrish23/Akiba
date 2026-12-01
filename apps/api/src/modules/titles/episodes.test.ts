@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildCatalogTestApp, type CatalogTestApp } from '../../testing/catalog.js';
 import { createTestDatabase, type TestDatabase } from '../../testing/database.js';
 import { jsonResponse } from '../../testing/sources.js';
+import { EPISODE_WAIT_MS } from './titles.service.js';
 
 /** The name and synopsis of one episode: fetched from Jikan the first time, kept after that. */
 describe('episode info (GET /titles/:titleId/episodes/:episode)', () => {
@@ -90,6 +91,21 @@ describe('episode info (GET /titles/:titleId/episodes/:episode)', () => {
     answering({ data: { mal_id: 1, title: 'Back again', synopsis: null } });
     expect((await t.get(`/titles/${id}/episodes/1`, auth)).body.data.name).toBe('Back again');
   });
+
+  it('does not keep the screen waiting on a slow source', async () => {
+    const id = await newTitle(true);
+    t.jikan.responder = () =>
+      new Promise((resolve) => {
+        setTimeout(() => {
+          resolve(jsonResponse(503, {}));
+        }, EPISODE_WAIT_MS + 1_500);
+      });
+    const started = Date.now();
+    const response = await t.get(`/titles/${id}/episodes/1`, auth);
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual({ episode: 1, name: null, synopsis: null });
+    expect(Date.now() - started).toBeLessThan(EPISODE_WAIT_MS + 1_000);
+  }, 30_000);
 
   it('says nothing for a title with no MyAnimeList id, without asking anyone', async () => {
     const id = await newTitle(false);

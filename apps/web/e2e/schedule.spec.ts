@@ -86,7 +86,7 @@ test('an aired episode waits on your week, +1 stamps it, and Home shows the same
     .getByRole('navigation', { name: 'Main' })
     .getByRole('link', { name: 'Schedule' })
     .click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Your week, on air.' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Schedule' })).toBeVisible();
   await showTheAiredWeek(page);
   // Other episodes of the shared title may also be waiting, so only this test's slot is counted on.
   await expect(page.getByText(/aired and (is|are) waiting for a stamp/)).toBeVisible();
@@ -114,7 +114,7 @@ test('an aired episode waits on your week, +1 stamps it, and Home shows the same
   const strip = page.getByRole('group', { name: 'Episodes this week' });
   await expect(strip).toBeVisible();
   await page.getByRole('link', { name: 'Full schedule' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Your week, on air.' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Schedule' })).toBeVisible();
 });
 
 test('the week is in the account time zone, and 1-6 am is written past 24', async ({ page }) => {
@@ -154,7 +154,7 @@ test('steps through weeks without a limit and back, and says so when nothing air
 }) => {
   await signedIn(page, 'schedule-empty');
   await page.goto('/schedule');
-  await expect(page.getByRole('heading', { level: 1, name: 'Your week, on air.' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Schedule' })).toBeVisible();
   await expect(page.getByText('Nothing from your list airs this week.').first()).toBeVisible();
   await expect(page.getByRole('link', { name: 'Find something to watch' })).toBeVisible();
 
@@ -238,7 +238,16 @@ for (const scheme of ['light', 'dark'] as const) {
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
         .analyze();
       expect(
-        results.violations.map((v) => `${label}: ${v.id} ${v.help} (${v.nodes.length})`),
+        results.violations.map(
+          (v) =>
+            `${label}: ${v.id} ${v.help} (${v.nodes.length}): ` +
+            v.nodes
+              .map(
+                (node) =>
+                  `${node.target.join(' ')} [${node.any[0]?.message ?? node.none[0]?.message ?? ''}] ${node.html.slice(0, 140)}`,
+              )
+              .join(' | '),
+        ),
       ).toEqual([]);
     };
 

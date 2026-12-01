@@ -430,7 +430,6 @@ export function FranchisePage() {
           ))}
         </div>
         <div className="grid gap-3">
-          <p className="text-accent text-xs font-bold tracking-[0.16em] uppercase">Franchise</p>
           <h1 className="h-page">{name}</h1>
           <p className="text-mute flex flex-wrap gap-x-6 gap-y-1">
             <span>{summary}</span>
@@ -651,14 +650,14 @@ function TitleBlock({
             </p>
           )}
           <h3 className="h-item">
-            <Link to={`/title/${title.id}`} className="underline-offset-4 hover:underline">
+            <Link
+              to={`/title/${title.id}`}
+              className="inline-block py-0.5 underline-offset-4 hover:underline"
+            >
               {name}
             </Link>
           </h3>
-          <p className="text-mute text-sm">
-            {metaLine(title)}
-            {title.startDate !== null && ` · ${title.startDate}`}
-          </p>
+          <p className="text-mute text-sm">{metaLine(title)}</p>
           <Services services={myServicesOf(services, myServices)} />
           {mine !== undefined && mine.total !== null && mine.total > 0 && (
             <div

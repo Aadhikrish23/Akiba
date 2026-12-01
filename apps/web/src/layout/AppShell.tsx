@@ -170,9 +170,9 @@ export function AppShell() {
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto grid justify-items-end gap-0.5 text-sm min-[880px]:mt-auto min-[880px]:ml-0 min-[880px]:justify-items-center min-[880px]:text-center">
+          <div className="ml-auto flex items-center gap-x-4 text-sm min-[880px]:mt-auto min-[880px]:ml-0 min-[880px]:grid min-[880px]:justify-items-center min-[880px]:gap-0.5 min-[880px]:text-center">
             <span
-              className="text-mute max-w-[8rem] truncate text-xs min-[880px]:max-w-[88px]"
+              className="text-mute max-w-[8rem] truncate text-xs max-[419px]:sr-only min-[880px]:max-w-[88px]"
               data-testid="account-name"
             >
               {state.user.displayName ?? state.user.email}
@@ -198,7 +198,11 @@ export function AppShell() {
             </div>
           )}
           <main id="main" tabIndex={-1} style={{ padding: '28px var(--gutter)' }}>
-            <Outlet />
+            {/* One centred column for every screen, so wide windows have equal margins; a page
+                that is narrower than the column sits in its middle. */}
+            <div className="mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full">
+              <Outlet />
+            </div>
           </main>
         </div>
       </div>

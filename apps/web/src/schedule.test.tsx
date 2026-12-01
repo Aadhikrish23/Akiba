@@ -86,9 +86,7 @@ describe('Schedule', () => {
 
   it('shows the week, asks the server for it in the account time zone, and counts what is waiting', async () => {
     const app = renderApp({ route: '/schedule', handler: serving([slot()]) });
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Your week, on air.' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Schedule' })).toBeTruthy();
     expect(await screen.findByText(/1 episode has aired and is waiting for a stamp/)).toBeTruthy();
     const request = app.to('/library/schedule')[0];
     const query = new URLSearchParams(request?.search);

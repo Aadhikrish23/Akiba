@@ -96,9 +96,10 @@ export function Ticket({ entry, size }: { entry: LibraryEntry; size: 'hero' | 's
             className="ticket__num"
             data-testid="episode-count"
             data-pad={track.progress < 10 ? 'true' : undefined}
+            data-long={Math.max(track.progress, track.limit ?? 0) >= 100 ? 'true' : undefined}
           >
-            {edit.input}
-            <span> / {countCeiling(track)}</span>
+            <span className="ticket__count">{edit.input}</span>
+            <span className="ticket__of"> / {countCeiling(track)}</span>
           </p>
           {track.canAdvance ? (
             <button

@@ -33,12 +33,19 @@ const TAB_LABEL = (tab: Tab): string =>
   tab === 'all' ? 'All' : tab === 'favorites' ? 'Favorites' : ENTRY_LABEL[tab];
 
 /** The seasons of one show you have in your library as one tile: how many, how many finished, how far in each. */
-function EntryTile({ group }: { group: Extract<Grouped<LibraryEntry>, { kind: 'banner' }> }) {
+function EntryTile({
+  group,
+  variant,
+}: {
+  group: Extract<Grouped<LibraryEntry>, { kind: 'banner' }>;
+  variant?: 'tile' | 'row';
+}) {
   const done = group.items.filter((entry) => entry.status === 'completed').length;
   // One season of the show: say where you are in it, as a poster would.
   const only = group.items.length === 1 ? group.items[0] : undefined;
   return (
     <FranchiseTile
+      variant={variant ?? 'tile'}
       franchise={group.franchise}
       covers={group.items.map((entry) => entry.title)}
       standing={
@@ -155,7 +162,7 @@ export function LibraryPage() {
 
       <nav
         aria-label="Library sections"
-        className="border-rule bg-raised flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full border p-[3px]"
+        className="border-rule bg-raised flex w-fit max-w-full flex-wrap gap-0.5 rounded-[22px] border p-[3px]"
       >
         {TABS.map((value) => (
           <button
@@ -165,7 +172,7 @@ export function LibraryPage() {
             onClick={() => {
               update({ tab: value });
             }}
-            className={`min-h-10 shrink-0 cursor-pointer rounded-full px-4 py-2 text-sm whitespace-nowrap ${tab === value ? 'bg-ink text-paper font-bold' : 'text-mute hover:text-ink'}`}
+            className={`min-h-10 shrink-0 cursor-pointer rounded-full px-3 py-2 min-[560px]:px-4 text-sm whitespace-nowrap ${tab === value ? 'bg-ink text-paper font-bold' : 'text-mute hover:text-ink'}`}
           >
             {TAB_LABEL(value)}
             {count(value) !== null && (
@@ -278,9 +285,7 @@ export function LibraryPage() {
                     <LibraryRow key={group.key} entry={group.item} />
                   ) : (
                     <li key={group.key} className="border-rule border-b py-3">
-                      <div className="max-w-60">
-                        <EntryTile group={group} />
-                      </div>
+                      <EntryTile group={group} variant="row" />
                     </li>
                   ),
                 )}

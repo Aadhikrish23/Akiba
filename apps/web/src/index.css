@@ -409,17 +409,44 @@
     color: var(--ink);
     font-size: 0.875rem;
     font-weight: 500;
-    border-left: 3px solid var(--color-danger);
-    padding-left: 10px;
   }
-  .ticket__num[data-pad='true']::before {
+  /* The stub: the number (its pencil hangs beside it, so it does not push it off centre) and the
+     total on the line under it. */
+  .ticket__num {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.12em;
+  }
+  .ticket__num .count-trigger,
+  .ticket__count > span {
+    position: relative;
+  }
+  .ticket__num .count-trigger {
+    padding: 0 0.04em;
+    text-decoration: none;
+    border-bottom: 2px solid color-mix(in oklch, currentColor 45%, transparent);
+    border-radius: 6px 6px 0 0;
+  }
+  .ticket__num .count-trigger__icon {
+    position: absolute;
+    left: calc(100% + 2px);
+    top: 0.02em;
+    margin: 0;
+    width: 0.24em;
+    height: 0.24em;
+  }
+  .ticket__num[data-pad='true'] .count-trigger::before,
+  .ticket__num[data-pad='true'] .ticket__count > span::before {
     content: '0';
   }
-  .ticket__num span {
-    font-size: 0.38em;
-    font-weight: 500;
-    opacity: 0.7;
-    letter-spacing: 0;
+  .ticket__num[data-long='true'] {
+    font-size: 2.1rem;
+  }
+  .ticket__of {
+    font: 700 0.8125rem/1.2 var(--sans);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
   }
   .ticket__plus {
     appearance: none;
@@ -482,7 +509,6 @@
   .ticket__track > div {
     height: 100%;
     background: var(--stub-ink);
-    transition: width 0.5s cubic-bezier(0.16, 1, 0.3, 1);
   }
   .ticket__stamp {
     position: absolute;
@@ -629,14 +655,15 @@
       flex-wrap: wrap;
       gap: 2px;
       padding: 3px;
-      border-radius: 999px;
+      border-radius: 14px;
       background: color-mix(in oklch, var(--stub-ink) 14%, transparent);
     }
     .brief__tabs button {
       appearance: none;
       border: 0;
-      border-radius: 999px;
-      padding: 5px 12px;
+      border-radius: 11px;
+      padding: 5px 8px;
+      white-space: nowrap;
       min-height: 28px;
       background: transparent;
       color: var(--stub-ink);
@@ -694,6 +721,12 @@
     .ticket--hero .ticket__num {
       font-size: 7rem;
     }
+    .ticket--hero .ticket__num[data-long='true'] {
+      font-size: 4.25rem;
+    }
+    .ticket--hero .ticket__of {
+      font-size: 1.125rem;
+    }
     .ticket--hero .ticket__plus {
       width: 104px;
       height: 104px;
@@ -714,6 +747,23 @@
     }
     .ticket--hero .ticket__stamp span {
       display: block;
+    }
+  }
+
+  /* A phone narrower than most: the cover and stub give way to the words. */
+  @container (max-width: 330px) {
+    .ticket-wrap .ticket {
+      --cover: 52px;
+      --stub: 86px;
+      grid-template-columns: var(--cover) minmax(0, 1fr) var(--stub);
+    }
+    .ticket-wrap .ticket__badge {
+      white-space: nowrap;
+      padding: 3px 7px;
+      font-size: 0.6875rem;
+    }
+    .ticket-wrap .ticket__badge::before {
+      display: none;
     }
   }
 
@@ -756,7 +806,7 @@
     aspect-ratio: 2 / 3;
     overflow: hidden;
     border-radius: var(--radius-md) var(--radius-md) 0 0;
-    background: var(--raised-2);
+    background: color-mix(in oklab, var(--stock, var(--raised-2)) 45%, var(--raised-2));
   }
   .poster__cover img {
     width: 100%;
@@ -815,6 +865,10 @@
   }
   .ticket--seen .ticket__badge::before {
     display: none;
+  }
+  /* The muted ticket is already quiet: dimming its small print as well drops it under 4.5:1. */
+  .ticket--seen .ticket__meta {
+    opacity: 1;
   }
   .ticket--seen .ticket__perf {
     border-color: color-mix(in oklab, var(--ink) 35%, transparent);
@@ -904,9 +958,25 @@
     text-transform: uppercase;
     letter-spacing: 0.01em;
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    overflow-wrap: break-word;
+    hyphens: auto;
+    font-size: 0.8125rem;
+  }
+  /* Seven columns beside the rail leave a card about 126 px: the cover gives way to the name. */
+  @media (min-width: 880px) and (max-width: 1599px) {
+    .mt {
+      --sw: 34px;
+      grid-template-columns: minmax(0, 1fr) var(--sw);
+    }
+    .mt__cover {
+      display: none;
+    }
+    .mt__body {
+      padding: 7px 4px 7px 8px;
+    }
   }
   .mt__title a {
     text-decoration: none;
@@ -1290,6 +1360,7 @@
     height: 100%;
     object-fit: cover;
     border-radius: var(--radius-md);
+    background: var(--raised-2);
     border: 2px solid var(--paper);
     box-shadow: 0 10px 22px -12px oklch(0% 0 0 / 0.8);
     transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
@@ -1317,6 +1388,27 @@
   .ftile:hover .ftile__art > :nth-child(2),
   .ftile:focus-visible .ftile__art > :nth-child(2) {
     transform: translate(9%, 2%) rotate(7deg);
+  }
+  .ftile--row {
+    grid-template-columns: 56px minmax(0, 1fr);
+    column-gap: 16px;
+    row-gap: 2px;
+    align-items: start;
+  }
+  .ftile--row .ftile__art {
+    grid-row: span 4;
+    margin: 0 6px;
+    width: 44px;
+  }
+  .ftile--row .ftile__bar {
+    grid-column: 2;
+    max-width: 16rem;
+    order: 1;
+    margin-top: 4px;
+  }
+  .ftile--row .ftile__name,
+  .ftile--row .ftile__meta {
+    grid-column: 2;
   }
   .ftile__name {
     font: 800 1.1875rem/1.05 var(--display);

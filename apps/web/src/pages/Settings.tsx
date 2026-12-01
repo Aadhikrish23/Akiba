@@ -229,12 +229,13 @@ function WatchSection() {
     <Section id="watch-heading" title="Where I watch">
       <fieldset className="grid gap-3">
         <legend className="text-mute max-w-prose text-sm">
-          A Watch button goes to the services you pick here, the first one that carries the show.
-          Pick none and it offers every service that does. Kept on this device.
+          Seasons list only the services you pick here, and an episode&rsquo;s Watch button shows
+          when one of them has a link to that episode. Pick none to see every service. Kept on this
+          device.
         </legend>
-        <div className="flex flex-wrap gap-x-6 gap-y-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-x-4 gap-y-1">
           {KNOWN_SERVICES.map((name) => (
-            <label key={name} className="flex items-center gap-2">
+            <label key={name} className="flex min-h-9 items-center gap-2">
               <input
                 type="checkbox"
                 checked={mine.includes(name)}

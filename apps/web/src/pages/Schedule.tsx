@@ -174,9 +174,7 @@ export function SchedulePage() {
   return (
     <div className="grid gap-8">
       <div className="grid gap-3">
-        <h1 className="h-page">
-          Your week, <em>on air.</em>
-        </h1>
+        <h1 className="h-page">Schedule</h1>
         {load.phase === 'ready' && (
           <p className="text-mute max-w-[58ch] text-lg">
             {slots.length === 0
@@ -253,7 +251,7 @@ export function SchedulePage() {
           <div className="flex flex-wrap items-center gap-2">
             <Button
               aria-label={`Previous ${unit}`}
-              className="!w-11 !px-0"
+              className="grid !w-11 place-items-center !px-0"
               onClick={() => {
                 step(-1);
               }}
@@ -268,7 +266,7 @@ export function SchedulePage() {
             </p>
             <Button
               aria-label={`Next ${unit}`}
-              className="!w-11 !px-0"
+              className="grid !w-11 place-items-center !px-0"
               onClick={() => {
                 step(1);
               }}
@@ -345,9 +343,7 @@ export function SchedulePage() {
             <span>Dashed: not yet aired</span>
           </p>
         </div>
-        <p className="text-mute text-sm max-[879px]:hidden">
-          Keys: ← → to step, T for today, W for week, M for month.
-        </p>
+        <p className="sr-only">Keys: ← → to step, T for today, W for week, M for month.</p>
 
         {load.phase === 'loading' && (
           <p role="status" aria-busy="true" className="text-mute">

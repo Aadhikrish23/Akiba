@@ -63,7 +63,13 @@ export function HomePage() {
   const [first, ...rest] = entries ?? [];
 
   return (
-    <div className="grid gap-8 min-[1180px]:grid-cols-[minmax(0,1fr)_340px] min-[1180px]:gap-12">
+    <div
+      className={`grid gap-8 ${
+        aired.length > 0
+          ? 'min-[1180px]:grid-cols-[minmax(0,1fr)_340px] min-[1180px]:gap-12'
+          : 'max-w-[1040px]'
+      }`}
+    >
       <div className="grid min-w-0 content-start gap-8">
         <div className="grid gap-3">
           <h1 className="h-page">

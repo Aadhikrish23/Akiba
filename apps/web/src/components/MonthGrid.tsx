@@ -102,12 +102,14 @@ export function MonthGrid(props: MonthGridProps) {
                     type="button"
                     className={classes}
                     aria-pressed={sameDate(date, selected)}
-                    aria-label={label}
                     onClick={() => {
                       onSelect(date);
                     }}
                   >
-                    <span className="mday__num">
+                    {/* The name is text, not aria-label: the chips below are visible words an
+                        aria-label would have to repeat. */}
+                    <span className="sr-only">{label}</span>
+                    <span className="mday__num" aria-hidden="true">
                       <span>{date.d}</span>
                       {waiting && <i className="mday__wait" />}
                     </span>
