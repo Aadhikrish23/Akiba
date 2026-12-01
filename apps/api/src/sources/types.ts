@@ -8,6 +8,8 @@
 export type BreakerState = 'closed' | 'open' | 'half_open';
 
 export type SourceName = 'anilist' | 'jikan';
+/** Everyone Akiba asks something of: the title sources, and Kitsu for episodes only. */
+export type ProviderName = SourceName | 'kitsu';
 
 /** Which ID namespace a number belongs to. Jikan serves MyAnimeList data, so its IDs are `mal`. */
 export type IdNamespace = 'anilist' | 'mal' | 'kitsu';
@@ -166,6 +168,12 @@ export interface TitleFilters {
   readonly includeAdult?: boolean;
 }
 
+/** A place that can describe one episode, asked by MyAnimeList id. */
+export interface EpisodeSource {
+  readonly name: ProviderName;
+  getEpisode(malId: string, episode: number): Promise<SourceEpisode | null>;
+}
+
 /** What a source says about one episode. Either field may be missing. */
 export interface SourceEpisode {
   readonly episode: number;
@@ -219,14 +227,14 @@ export const SOURCE_FAILURE_KINDS: ReadonlySet<SourceErrorKind> = new Set([
 ]);
 
 export class SourceError extends Error {
-  readonly source: SourceName;
+  readonly source: ProviderName;
   readonly kind: SourceErrorKind;
   readonly status: number | undefined;
   /** The wait the source asked for (`Retry-After`), in ms. */
   readonly retryAfterMs: number | undefined;
 
   constructor(options: {
-    readonly source: SourceName;
+    readonly source: ProviderName;
     readonly kind: SourceErrorKind;
     readonly message: string;
     readonly status?: number | undefined;

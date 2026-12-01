@@ -248,6 +248,7 @@ const envSchema = z
     // Metadata sources (T12). Defaults are the public services; override for a proxy or a mock.
     SOURCE_ANILIST_URL: httpUrlOption(),
     SOURCE_JIKAN_URL: httpUrlOption(),
+    SOURCE_KITSU_URL: httpUrlOption(),
     SOURCE_TIMEOUT_MS: integer({ min: 500, max: 30_000, fallback: 5_000 }),
     // Background jobs (airing sync, inbox, cleanup). Unset = on in production, off elsewhere, so a
     // development server or a test never calls the metadata sources on a timer.
@@ -344,6 +345,7 @@ export interface SourcesConfig {
   readonly anilistUrl: string | undefined;
   /** Override of the Jikan base URL (including /v4); undefined = the public one. */
   readonly jikanUrl: string | undefined;
+  readonly kitsuUrl: string | undefined;
   /** Per-request timeout towards a source (doc 05 §4: 5 s). */
   readonly timeoutMs: number;
 }
@@ -442,6 +444,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
     sources: {
       anilistUrl: env.SOURCE_ANILIST_URL,
       jikanUrl: env.SOURCE_JIKAN_URL,
+      kitsuUrl: env.SOURCE_KITSU_URL,
       timeoutMs: env.SOURCE_TIMEOUT_MS,
     },
     jobs: { enabled: env.JOBS_ENABLED ?? env.NODE_ENV === 'production' },

@@ -80,6 +80,7 @@ export function runJob(name: 'airing-sync' | 'inbox-fanout'): string {
       DATABASE_URL: databaseUrl,
       SOURCE_ANILIST_URL: 'http://127.0.0.1:3200/graphql',
       SOURCE_JIKAN_URL: 'http://127.0.0.1:3200/v4',
+      SOURCE_KITSU_URL: 'http://127.0.0.1:3200/kitsu',
       SOURCE_TIMEOUT_MS: '3000',
       LOG_LEVEL: 'warn',
     },
