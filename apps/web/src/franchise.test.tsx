@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { json, problem, renderApp, signedInHandler, violations, type Call } from './test/render';
 
 /**
@@ -173,15 +173,15 @@ describe('The franchise page: a show you have not added', () => {
   });
 });
 
-describe('The franchise page: where to watch', () => {
-  it('lists the services that stream each season, each opening in a new tab', async () => {
-    renderApp({
+describe('The franchise page: no list of services', () => {
+  it('offers no link to a show page, whatever services stream the season', async () => {
+    const app = renderApp({
       route: `/franchise/${FRANCHISE}`,
       handler: server([
         card(1, {
           streamingLinks: [
-            { site: 'Crunchyroll', url: 'https://www.crunchyroll.com/the-show' },
             { site: 'Netflix', url: 'https://www.netflix.com/title/1' },
+            { site: 'YouTube', url: 'https://www.youtube.com/playlist?list=1' },
           ],
         }),
         card(2),
@@ -189,39 +189,15 @@ describe('The franchise page: where to watch', () => {
         card(4),
       ]),
     });
-    const first = (await screen.findAllByRole('article'))[0]!;
-    const links = within(first).getAllByRole('link', { name: /opens in a new tab/ });
-    expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      'https://www.crunchyroll.com/the-show',
-      'https://www.netflix.com/title/1',
-    ]);
-    expect(links.every((link) => link.getAttribute('target') === '_blank')).toBe(true);
-    expect(first.textContent).toMatch(/Watch on\s*Crunchyroll.*Netflix/);
-  });
-
-  it('fetches the services of a season stored before they were kept, when the page opens', async () => {
-    const app = renderApp({
-      route: `/franchise/${FRANCHISE}`,
-      handler: server(fresh(), (call) =>
-        call.path.endsWith(`/titles/${id(1)}`)
-          ? detailOf(1, {
-              streamingLinks: [{ site: 'Netflix', url: 'https://www.netflix.com/title/1' }],
-            })
-          : undefined,
-      ),
-    });
-    expect(await screen.findByRole('link', { name: /Netflix/ })).toBeTruthy();
-    expect(app.to(`/titles/${id(1)}`).length).toBeGreaterThan(0);
-  });
-
-  it('says nothing about where to watch a season no service lists', async () => {
-    renderApp({ route: `/franchise/${FRANCHISE}`, handler: server(fresh()) });
     await screen.findByRole('heading', { level: 1, name: 'Season 1' });
     expect(screen.queryByText(/Watch on/)).toBeNull();
+    expect(screen.queryByRole('link', { name: /Netflix|YouTube/ })).toBeNull();
+    // And nothing is looked up just to find some.
+    expect(app.to(`/titles/${id(1)}`)).toHaveLength(0);
   });
 });
 
-describe('The franchise page: episodes and Crunchyroll', () => {
+describe('The franchise page: episodes', () => {
   const opening = async (
     n: number,
     titles: unknown[],
@@ -238,60 +214,32 @@ describe('The franchise page: episodes and Crunchyroll', () => {
     return app;
   };
 
-  describe('Watch: only a link that opens the episode itself', () => {
-    const NF = { site: 'Netflix', url: 'https://www.netflix.com/title/1' };
+  describe('Watch', () => {
     const CR = { site: 'Crunchyroll', url: 'https://www.crunchyroll.com/the-show' };
     const EP2 = 'https://www.crunchyroll.com/watch/GEP2/two';
-    afterEach(() => {
-      window.localStorage.clear();
-    });
 
-    it('has a Watch link on the episodes AniList lists, opening that episode in a new tab, and none on the others', async () => {
+    it('has no Watch link on any episode, even where AniList lists episode links', async () => {
       await opening(2, [card(1), card(2, { streamingLinks: [CR] }), card(3), card(4)], () =>
         detailOf(2, { streamingLinks: [CR], crunchyrollEpisodes: { '2': EP2 } }),
       );
       const list = await screen.findByRole('list', { name: 'Episodes of Season 2' });
-      const links = within(list).getAllByRole('link');
-      expect(links).toHaveLength(1);
-      expect(links[0]?.getAttribute('href')).toBe(EP2);
-      expect(links[0]?.getAttribute('target')).toBe('_blank');
-      expect(links[0]?.getAttribute('rel')).toBe('noopener noreferrer');
-      expect(
-        within(list.querySelector('[data-episode="2"]') as HTMLElement).getByRole('link'),
-      ).toBe(links[0]);
-      expect(
-        within(list.querySelector('[data-episode="3"]') as HTMLElement).queryByRole('link'),
-      ).toBeNull();
+      expect(within(list).queryByRole('link')).toBeNull();
+      expect(within(list).queryByText(/Watch on/)).toBeNull();
+      expect(document.body.innerHTML).not.toContain(EP2);
     });
 
-    it('never sends an episode to the show page or a search: a show with no episode links has no Watch button', async () => {
-      await opening(1, [card(1, { streamingLinks: [CR, NF] }), card(2), card(3), card(4)], () =>
-        detailOf(1, { streamingLinks: [CR, NF] }),
-      );
-      const list = await screen.findByRole('list', { name: 'Episodes of Season 1' });
-      expect(within(list).queryByRole('link')).toBeNull();
-      expect(within(list).queryByText(/Watch/)).toBeNull();
-      expect(document.body.innerHTML).not.toContain('/search');
-      // The season row still says which services have the show.
-      expect(screen.getAllByRole('link', { name: /Netflix/ }).length).toBeGreaterThan(0);
-    });
-
-    it('a show nobody lists gets no Watch control at all', async () => {
-      await opening(1, [card(1), card(2), card(3), card(4)], () => detailOf(1));
-      const list = await screen.findByRole('list', { name: 'Episodes of Season 1' });
-      expect(within(list).queryByRole('link')).toBeNull();
-    });
-
-    it('follows the services you picked: without Crunchyroll there is no episode link, and the season lists only yours', async () => {
-      window.localStorage.setItem('akiba.services', JSON.stringify(['Netflix']));
-      await opening(2, [card(1), card(2, { streamingLinks: [CR, NF] }), card(3), card(4)], () =>
-        detailOf(2, { streamingLinks: [CR, NF], crunchyrollEpisodes: { '2': EP2 } }),
-      );
-      const list = await screen.findByRole('list', { name: 'Episodes of Season 2' });
-      expect(within(list).queryByRole('link')).toBeNull();
-      const row = screen.getAllByRole('article')[1]!;
-      expect(within(row).queryByRole('link', { name: /Crunchyroll/ })).toBeNull();
-      expect(within(row).getByRole('link', { name: /Netflix/ })).toBeTruthy();
+    it('puts one Watch button on the Continue ticket, to the service that lists the season', async () => {
+      renderApp({
+        route: `/franchise/${FRANCHISE}`,
+        handler: server([owned(1, 'watching', 2), card(2), card(3), card(4)], (call) =>
+          call.path.endsWith(`/titles/${id(1)}`)
+            ? detailOf(1, { streamingLinks: [CR], crunchyrollUrl: CR.url })
+            : undefined,
+        ),
+      });
+      const watch = await screen.findByRole('link', { name: /Watch on Crunchyroll/ });
+      expect(watch.getAttribute('href')).toBe(CR.url);
+      expect(watch.getAttribute('target')).toBe('_blank');
     });
   });
 

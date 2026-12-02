@@ -510,13 +510,56 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
     // Facts as a definition list (term + value pairs).
     expect(screen.getByText('Episodes').nextElementSibling?.textContent).toBe('12');
     expect(screen.getByText('Season').nextElementSibling?.textContent).toBe('Fall 2024');
-    // Related titles, grouped, each a card linking to its own page.
+    // Related titles sit behind a tab; grouped, each a card linking to its own page.
+    await app.user.click(await screen.findByRole('tab', { name: /^Related titles/ }));
     expect(await screen.findByRole('heading', { level: 3, name: 'Before this' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: 'After this' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'The Next Season' }).getAttribute('href')).toBe(
       '/title/00000000-0000-4000-8000-000000000006',
     );
     expect(app.to(ID).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('opens on the characters; related titles are one tab away, and the counts are in the tabs', async () => {
+    const app = renderApp({ route: `/title/${ID}`, handler: catalog() });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Show 2' })).toBeTruthy();
+    const characters = await screen.findByRole('tab', { name: /^Characters/ });
+    expect(characters.getAttribute('aria-selected')).toBe('true');
+    const related = await screen.findByRole('tab', { name: /^Related titles\s*2$/ });
+    expect(related.getAttribute('aria-selected')).toBe('false');
+    expect(screen.queryByRole('heading', { level: 3, name: 'Before this' })).toBeNull();
+    await app.user.click(related);
+    expect(related.getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByRole('heading', { level: 3, name: 'After this' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Characters' })).toBeNull();
+  });
+
+  it('filters related titles by kind of relation', async () => {
+    const app = renderApp({ route: `/title/${ID}`, handler: catalog() });
+    await app.user.click(await screen.findByRole('tab', { name: /^Related titles/ }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Before this' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 3, name: 'After this' })).toBeTruthy();
+    const chips = screen.getByRole('group', { name: 'Kind of relation' });
+    await app.user.click(within(chips).getByRole('button', { name: 'After this · 1' }));
+    expect(screen.queryByRole('heading', { level: 3, name: 'Before this' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'The Next Season' })).toBeTruthy();
+    await app.user.click(within(chips).getByRole('button', { name: 'All · 2' }));
+    expect(screen.getByRole('heading', { level: 3, name: 'Before this' })).toBeTruthy();
+  });
+
+  it('folds a long synopsis, and the rest is one click away', async () => {
+    const app = renderApp({
+      route: `/title/${ID}`,
+      handler: catalog({
+        synopsis: `${'A long first paragraph. '.repeat(20)}\n\nThe last paragraph.`,
+      }),
+    });
+    const more = await screen.findByRole('button', { name: 'Read the rest' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    await app.user.click(more);
+    expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe(
+      'true',
+    );
   });
 
   it('shows when the next episode airs', async () => {
@@ -539,7 +582,7 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
   });
 
   it('a failed relation lookup does not hide the page', async () => {
-    renderApp({
+    const app = renderApp({
       route: `/title/${ID}`,
       handler: server((call) => {
         if (call.path.endsWith('/relations')) return problem(503, 'SOURCES_UNAVAILABLE');
@@ -548,6 +591,7 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
       }),
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Show 2' })).toBeTruthy();
+    await app.user.click(await screen.findByRole('tab', { name: /^Related titles/ }));
     expect(await screen.findByText('Related titles could not be loaded just now.')).toBeTruthy();
   });
 
@@ -576,6 +620,7 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
 
   it('is free of automatically detectable accessibility problems', async () => {
     const app = renderApp({ route: `/title/${ID}`, handler: catalog() });
+    await app.user.click(await screen.findByRole('tab', { name: /^Related titles/ }));
     await screen.findByRole('heading', { level: 3, name: 'Before this' });
     expect(await violations(app.container)).toEqual([]);
   });

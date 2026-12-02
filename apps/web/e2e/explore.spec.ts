@@ -24,6 +24,9 @@ test('journey: title → cast → character → back to the title (FR-EXP-004)',
   await openAttackOnTitan(page);
 
   const cast = page.getByRole('list', { name: 'Characters' }).getByRole('listitem');
+  // The list starts short; all 25 on request.
+  await expect(cast).toHaveCount(8);
+  await page.getByRole('button', { name: 'Show all 25 characters' }).click();
   await expect(cast).toHaveCount(25);
   // Main characters come first, each with the voice actor.
   await expect(cast.first()).toContainText('Main character');

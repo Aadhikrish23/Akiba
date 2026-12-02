@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>One Piece · title page, redesigned (mock)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@300..900&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=Yomogi&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="ticket-night.css">
+<link rel="stylesheet" href="pages.css">
+<style>
+  [hidden] { display: none !important; }
+  .back { display: inline-flex; align-items: center; gap: 6px; color: var(--mute); text-decoration: none; font-size: 14px; margin: -12px 0 14px; }
+  .back .ico { width: 16px; height: 16px; }
+  .review { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 22px; padding: 10px 14px; border: 1.5px dashed var(--rule); border-radius: 12px; color: var(--mute); font-size: 13.5px; }
+  .review b { color: var(--text); font-weight: 500; margin-right: 4px; }
+  .review button { appearance: none; border: 1.5px solid var(--rule); background: transparent; color: var(--text); border-radius: 999px; padding: 6px 14px; font: 500 13.5px var(--sans); cursor: pointer; }
+  .review button[aria-pressed="true"] { background: var(--text); color: var(--ink); border-color: var(--text); font-weight: 700; }
+
+  /* header: one compact band, no oversized banner */
+  .head { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 26px; align-items: end; margin-bottom: 30px; }
+  .head .cov { aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden; box-shadow: 0 20px 34px -14px oklch(0% 0 0 / .7); }
+  .head .cov img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .head h1 { font: 900 clamp(44px, 5vw, 72px)/.9 var(--display); text-transform: uppercase; margin: 0 0 8px; }
+  .head .jp { color: var(--mute); margin: 0 0 14px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 8px; }
+  .facts span { font: 500 13px var(--sans); border: 1.5px solid var(--rule); border-radius: 999px; padding: 4px 12px; }
+  .facts span.fill { background: var(--punch); color: var(--on-punch); border-color: var(--punch); font-weight: 700; }
+
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; align-items: start; }
+  h2.h { font: 800 26px/1 var(--display); text-transform: uppercase; letter-spacing: .03em; margin: 0 0 14px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  h2.h small { font: 400 14px var(--sans); text-transform: none; letter-spacing: 0; color: var(--mute); }
+  section { margin: 0 0 40px; }
+
+  /* ---- Watch ---- */
+  .wbox { border: 1.5px solid var(--rule); border-radius: 14px; background: var(--night-2); padding: 20px 22px; display: grid; gap: 18px; }
+  .wrow { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .step { display: flex; align-items: center; gap: 6px; }
+  .step button { appearance: none; width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--rule); background: transparent; color: var(--text); cursor: pointer; display: grid; place-items: center; }
+  .step button:hover { border-color: var(--text); }
+  .step .ico { width: 18px; height: 18px; }
+  .step label { display: grid; justify-items: center; font: 700 11px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+  .step input { width: 110px; height: 52px; text-align: center; border: 0; border-bottom: 2px solid var(--rule); background: transparent; color: var(--text); font: 900 44px/1 var(--display); font-variant-numeric: tabular-nums; }
+  .step input:focus { outline: 0; border-color: var(--punch); }
+  .wbar { position: relative; height: 34px; }
+  .wbar .track { position: absolute; left: 0; right: 0; top: 13px; height: 8px; border-radius: 4px; background: var(--night-3); }
+  .wbar .has { position: absolute; top: 13px; height: 8px; border-radius: 4px; background: var(--punch); }
+  .wbar .pin { position: absolute; top: 4px; width: 3px; height: 26px; background: var(--text); border-radius: 2px; transform: translateX(-50%); transition: left .25s; }
+  .wbar .you { position: absolute; top: 4px; width: 3px; height: 26px; background: #e4a128; border-radius: 2px; }
+  .wscale { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--mute); margin-top: -8px; font-variant-numeric: tabular-nums; }
+  .wmsg { margin: 0; color: var(--mute); font-size: 14.5px; min-height: 44px; }
+  .wmsg b { color: var(--text); font-weight: 500; }
+  .wmsg button { appearance: none; border: 0; background: none; color: var(--punch); font: 700 14.5px var(--sans); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; padding: 0; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; font-size: 12.5px; color: var(--mute); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+  .about { max-width: 66ch; font-size: 16px; color: oklch(86% .02 265); margin: 0 0 16px; }
+  .more { appearance: none; border: 0; background: none; color: var(--text); font: 500 14px var(--sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 0; }
+  .meta2 { display: grid; grid-template-columns: repeat(4, auto); justify-content: start; gap: 8px 40px; margin: 18px 0 0; }
+  .meta2 dt { color: var(--mute); font-size: 13px; }
+  .meta2 dd { margin: 0; font-weight: 500; }
+
+  /* ---- tabs ---- */
+  .tabs { margin-bottom: 20px; }
+  .cast { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 24px; list-style: none; margin: 0 0 14px; padding: 0; }
+  .cast li { display: flex; gap: 12px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--rule); }
+  .cast img { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex: none; }
+  .cast b { display: block; font-weight: 500; }
+  .cast span { color: var(--mute); font-size: 13px; }
+  .rail2 { display: flex; gap: 18px; overflow-x: auto; scroll-snap-type: x proximity; padding: 4px 4px 18px; margin: 0 -4px; list-style: none; scrollbar-width: thin; }
+  .rail2 > li { flex: 0 0 156px; scroll-snap-align: start; }
+  .rail2 .pc h3 { font-size: 17px; }
+  .linkrow { display: flex; justify-content: space-between; align-items: center; border: 1.5px solid var(--rule); border-radius: 12px; padding: 16px 20px; text-decoration: none; }
+  .linkrow b { font: 800 22px var(--display); text-transform: uppercase; }
+  .linkrow span { color: var(--mute); font-size: 14px; }
+
+  /* ---- your ticket (aside) ---- */
+  aside { position: sticky; top: 22px; }
+  .entry { --p: .001; background: #e4a128; color: var(--ink); border-radius: 14px; filter: drop-shadow(0 18px 20px oklch(0% 0 0 / .35)); padding: 22px 24px; display: grid; gap: 16px; }
+  .entry .big { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .entry .num { font: 900 88px/.8 var(--display); font-variant-numeric: tabular-nums; }
+  .entry .num small { font-size: .36em; opacity: .7; font-weight: 500; }
+  .entry .plus { appearance: none; border: 0; cursor: pointer; width: 84px; height: 84px; border-radius: 50%; background: var(--ink); color: var(--punch); font: 900 34px var(--display); }
+  .entry .track { height: 8px; border-radius: 4px; background: oklch(19% .04 265 / .18); overflow: hidden; }
+  .entry .track i { display: block; height: 100%; width: 1%; background: var(--ink); }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pills button { appearance: none; border: 1.5px solid oklch(19% .04 265 / .5); background: transparent; color: var(--ink); font: 700 13px var(--sans); border-radius: 999px; padding: 6px 13px; cursor: pointer; }
+  .pills button[aria-pressed="true"] { background: var(--ink); color: var(--punch); border-color: var(--ink); }
+  .entry details { border-top: 2px dashed oklch(19% .04 265 / .45); padding-top: 12px; }
+  .entry summary { cursor: pointer; font: 700 13px var(--sans); }
+  .entry details p { margin: 8px 0 0; font-size: 13px; }
+
+  @media (max-width: 820px) {
+    .back { margin: -6px 0 12px; min-height: 44px; }
+    .head { grid-template-columns: 104px minmax(0, 1fr); gap: 16px; }
+    .head h1 { font-size: 40px; }
+    .cols { display: flex; flex-direction: column; gap: 0; }
+    aside { order: -1; position: static; margin-bottom: 28px; }
+    .cast { grid-template-columns: 1fr; }
+    .meta2 { grid-template-columns: repeat(2, auto); }
+    .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+    .seg button { white-space: nowrap; min-height: 44px; }
+    .step input { width: 96px; font-size: 38px; }
+    .wrow .btn { width: 100%; height: 50px; }
+    .wbox { padding: 16px; }
+    .rail2 > li { flex-basis: 140px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <script src="shell.js" data-active="library"></script>
+  <main class="page">
+    <div data-top></div>
+    <a class="back" href="library.html"><script>document.write(Shell.icon('left', 'ico'))</script>Library</a>
+
+    <div class="review" role="group" aria-label="Watch layout">
+      <b>Watch layout:</b>
+      <button type="button" aria-pressed="true" data-w="jump">A · Pick an episode (recommended)</button>
+      <button type="button" aria-pressed="false" data-w="strip">B · Strip of linked episodes</button>
+    </div>
+
+    <header class="head">
+      <div class="cov"><img src="covers/21.jpg" alt="Cover of One Piece" width="148" height="222"></div>
+      <div>
+        <h1>One Piece</h1>
+        <p class="jp">ONE PIECE · 1999 · Toei Animation</p>
+        <div class="facts"><span class="fill">Airing</span><span>TV · 24 min</span><span>Fall 1999</span><span>Action</span><span>Adventure</span><span>Fantasy</span></div>
+      </div>
+    </header>
+
+    <div class="cols">
+      <div>
+        <section aria-labelledby="wh">
+          <h2 class="h" id="wh">Watch <small>Crunchyroll · only links that open the episode itself</small></h2>
+
+          <div class="wbox" id="wjump">
+            <div class="wrow">
+              <div class="step">
+                <button type="button" id="prev" aria-label="Previous episode"><script>document.write(Shell.icon('left', 'ico'))</script></button>
+                <label>Episode<input id="ep" type="number" min="1" max="1180" value="2" inputmode="numeric" aria-label="Episode number"></label>
+                <button type="button" id="next" aria-label="Next episode"><script>document.write(Shell.icon('right', 'ico'))</script></button>
+              </div>
+              <a class="btn" id="go" href="#" target="_blank" rel="noopener noreferrer">Watch on Crunchyroll</a>
+            </div>
+            <p class="wmsg" id="msg" aria-live="polite"></p>
+            <div>
+              <div class="wbar" aria-hidden="true">
+                <div class="track"></div>
+                <div class="has" style="left: 5.17%; width: 5.8%"></div>
+                <div class="you" style="left: 0.08%"></div>
+                <div class="pin" id="pin"></div>
+              </div>
+              <div class="wscale" aria-hidden="true"><span>1</span><span>1180</span></div>
+            </div>
+            <div class="legend"><span><i style="background: var(--punch)"></i>Has a link: 62–130</span><span><i style="background: #e4a128"></i>You are on 1</span><span><i style="background: var(--text)"></i>Selected</span></div>
+          </div>
+
+          <div class="wbox" id="wstrip" hidden>
+            <p class="wmsg" style="min-height: 0"><b>Crunchyroll has 69 episodes of 1180: 62–130.</b> No link is listed for the rest.</p>
+            <ul class="rail2" style="padding-bottom: 6px" id="chips"></ul>
+          </div>
+        </section>
+
+        <section aria-labelledby="ab">
+          <h2 class="h" id="ab">About</h2>
+          <p class="about" id="syn">Gold Roger was known as the Pirate King, the strongest and most infamous being to have sailed the Grand Line. The capture and death of Roger by the World Government brought a change throughout the world. His last words before his death revealed the location of the greatest treasure in the world, One Piece.</p>
+          <button type="button" class="more" id="synmore">Read the rest</button>
+          <dl class="meta2">
+            <div><dt>Studio</dt><dd>Toei Animation</dd></div>
+            <div><dt>Format</dt><dd>TV, 1180 episodes</dd></div>
+            <div><dt>Season</dt><dd>Fall 1999</dd></div>
+            <div><dt>Next episode</dt><dd>1181 · Sun 3 Jan</dd></div>
+          </dl>
+        </section>
+
+        <section aria-label="More about this title">
+          <div class="seg tabs" role="tablist" aria-label="More about this title">
+            <button type="button" role="tab" aria-selected="true" data-t="cast">Characters<span class="n">25</span></button>
+            <button type="button" role="tab" aria-selected="false" data-t="rel">Related<span class="n">68</span></button>
+            <button type="button" role="tab" aria-selected="false" data-t="fr">Franchise</button>
+          </div>
+
+          <div id="t-cast" role="tabpanel">
+            <ul class="cast" id="castList"></ul>
+            <button type="button" class="more" id="castMore">Show all 25 characters</button>
+          </div>
+
+          <div id="t-rel" role="tabpanel" hidden>
+            <div class="chips" id="relChips" style="margin-bottom: 16px"></div>
+            <ul class="rail2" id="relList"></ul>
+            <button type="button" class="more" id="relMore">Show all 36 side stories</button>
+          </div>
+
+          <div id="t-fr" role="tabpanel" hidden>
+            <a class="linkrow" href="franchise.html"><div><b>One Piece</b><br><span>1 season · 67 movies, specials and spin-offs</span></div><span>Open the whole franchise →</span></a>
+          </div>
+        </section>
+      </div>
+
+      <aside aria-label="Your entry">
+        <div class="entry">
+          <div class="pills" role="group" aria-label="Status">
+            <button type="button" aria-pressed="false">Planned</button>
+            <button type="button" aria-pressed="true">Watching</button>
+            <button type="button" aria-pressed="false">Completed</button>
+            <button type="button" aria-pressed="false">Paused</button>
+          </div>
+          <div class="big"><div class="num">1<small> / 1180</small></div><button class="plus" type="button" aria-label="Add one episode">+1</button></div>
+          <div class="track"><i></i></div>
+          <details>
+            <summary>Rating, review, alerts</summary>
+            <p>Rating, private review, episode alerts and “Remove from library” live here, one tap away, instead of a tall form above the Watch section.</p>
+          </details>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<script>
+(function () {
+  var TOTAL = 1180, FROM = 62, TO = 130;
+  var ep = document.getElementById('ep'), go = document.getElementById('go'), msg = document.getElementById('msg'), pin = document.getElementById('pin');
+  function url(n) { return 'https://www.crunchyroll.com/watch/…/one-piece-episode-' + n; }
+  function render() {
+    var n = Math.max(1, Math.min(TOTAL, parseInt(ep.value, 10) || 1));
+    pin.style.left = ((n - 0.5) / TOTAL * 100) + '%';
+    if (n >= FROM && n <= TO) {
+      go.removeAttribute('aria-disabled'); go.classList.remove('ghost'); go.href = url(n);
+      go.textContent = 'Watch episode ' + n + ' on Crunchyroll ↗';
+      msg.innerHTML = 'Opens <b>episode ' + n + '</b> on Crunchyroll in a new tab.';
+    } else {
+      go.setAttribute('aria-disabled', 'true'); go.classList.add('ghost'); go.removeAttribute('href');
+      go.textContent = 'No link for episode ' + n;
+      var near = n < FROM ? FROM : TO;
+      msg.innerHTML = '<b>No link is listed for episode ' + n + '.</b> Crunchyroll links exist for episodes 62–130 only. <button type="button" id="near">Go to episode ' + near + '</button>';
+      document.getElementById('near').onclick = function () { ep.value = near; render(); };
+    }
+  }
+  go.addEventListener('click', function (e) { if (go.getAttribute('aria-disabled')) e.preventDefault(); else e.preventDefault(); });
+  ep.addEventListener('input', render);
+  document.getElementById('prev').onclick = function () { ep.value = Math.max(1, (parseInt(ep.value, 10) || 1) - 1); render(); };
+  document.getElementById('next').onclick = function () { ep.value = Math.min(TOTAL, (parseInt(ep.value, 10) || 1) + 1); render(); };
+  render();
+
+  // watch layout switch
+  document.querySelectorAll('[data-w]').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('[data-w]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+      document.getElementById('wjump').hidden = b.dataset.w !== 'jump';
+      document.getElementById('wstrip').hidden = b.dataset.w !== 'strip';
+    };
+  });
+  var chips = document.getElementById('chips');
+  for (var i = FROM; i <= FROM + 17; i++) chips.insertAdjacentHTML('beforeend', '<li style="flex: 0 0 64px"><a class="btn ghost" style="width:100%;padding:0" href="#">' + i + '</a></li>');
+  chips.insertAdjacentHTML('beforeend', '<li style="flex: 0 0 auto; align-self:center"><button class="more" type="button">…to 130</button></li>');
+
+  // about
+  var syn = document.getElementById('syn');
+  document.getElementById('synmore').onclick = function () {
+    syn.innerHTML += '<br><br>Enter Monkey D. Luffy, a 17-year-old boy that defies your standard definition of a pirate. Following in the footsteps of his childhood hero, Luffy and his crew travel across the Grand Line, experiencing crazy adventures, unveiling dark mysteries and battling strong enemies, all in order to reach One Piece.';
+    this.remove();
+  };
+
+  // tabs
+  var panels = { cast: 't-cast', rel: 't-rel', fr: 't-fr' };
+  document.querySelectorAll('[data-t]').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('[data-t]').forEach(function (x) { x.setAttribute('aria-selected', String(x === b)); });
+      Object.keys(panels).forEach(function (k) { document.getElementById(panels[k]).hidden = k !== b.dataset.t; });
+    };
+  });
+  var cast = [['Monkey D. Luffy', 'Main · Mayumi Tanaka', '21.jpg'], ['Roronoa Zoro', 'Main · Kazuya Nakai', '30.jpg'], ['Nami', 'Main · Akemi Okamura', '199.jpg'], ['Usopp', 'Main · Kappei Yamaguchi', '1.png'], ['Sanji', 'Main · Hiroaki Hirata', '5114.jpg'], ['Tony Tony Chopper', 'Main · Ikue Otani', '9253.jpg'], ['Nico Robin', 'Main · Yuriko Yamaguchi', '21459.jpg'], ['Franky', 'Main · Kazuki Yao', '21856.jpg']];
+  document.getElementById('castList').innerHTML = cast.map(function (c) { return '<li><img src="covers/' + c[2] + '" alt="" width="44" height="44"><div><b>' + c[0] + '</b><span>' + c[1] + '</span></div></li>'; }).join('');
+  document.getElementById('castMore').onclick = function () { this.textContent = '(the full list of 25 opens here)'; };
+
+  var rel = { 'All': 68, 'Before': 1, 'Side stories': 36, 'Spin-offs': 1, 'Alternative': 2, 'Recaps': 9, 'Other': 12 };
+  var imgs = ['100166.jpg', '101922.jpg', '104276.jpg', '105156.jpg', '117193.jpg', '139630.jpg', '154587.jpg', '163139.jpg'];
+  var names = ['One Piece Film: Gold', 'One Piece Film: Red', 'Stampede', 'God Valley', 'Heroines', 'Fish-Man Island Saga', 'Episode of Merry', 'Dream Soccer King'];
+  var chipsEl = document.getElementById('relChips'), list = document.getElementById('relList');
+  function relRender(key) {
+    chipsEl.innerHTML = Object.keys(rel).map(function (k) { return '<button type="button" class="chipb" aria-pressed="' + (k === key) + '" data-k="' + k + '">' + k + ' · ' + rel[k] + '</button>'; }).join('');
+    chipsEl.querySelectorAll('button').forEach(function (b) { b.onclick = function () { relRender(b.dataset.k); }; });
+    list.innerHTML = imgs.map(function (im, i) { return '<li><article class="pc"><span class="pcc"><img src="covers/' + im + '" alt="" width="156" height="234"></span><div class="pcb"><h3><a href="#">' + names[i] + '</a></h3><span class="sub">Movie · 1 episode</span></div></article></li>'; }).join('');
+    document.getElementById('relMore').textContent = 'Show all ' + rel[key] + (key === 'All' ? ' related titles' : ' · ' + key.toLowerCase());
+  }
+  relRender('All');
+})();
+</script>
+</body>
+</html>

@@ -42,6 +42,7 @@ test('journey: search for a title, open it, follow a related title (FR-DISC-001,
   await expect(page.locator('body')).not.toContainText('<br>');
 
   // Related titles are grouped and each opens a page of its own.
+  await page.getByRole('tab', { name: /^Related titles/ }).click();
   await expect(page.getByRole('heading', { level: 3, name: 'After this' })).toBeVisible();
   const sequel = page.getByRole('link', { name: 'Shingeki no Kyojin Season 2' });
   await sequel.click();
@@ -201,14 +202,13 @@ for (const scheme of ['light', 'dark'] as const) {
 
     await page.goto('/discover?q=attack');
     await openResult(page, 'Shingeki no Kyojin');
+    await page.getByRole('tab', { name: /^Related titles/ }).click();
     await expect(page.getByRole('heading', { level: 3, name: 'After this' })).toBeVisible();
     await check('/title/:id');
   });
 }
 
-test('seasons of one show are one tile; its page lists them, adds them and lists the services', async ({
-  page,
-}) => {
+test('seasons of one show are one tile; its page lists them and adds them', async ({ page }) => {
   await signedIn(page, 'tile');
   await page.goto('/discover');
   await page.getByLabel('Search by name').pressSequentially('hero academia');
@@ -239,13 +239,10 @@ test('seasons of one show are one tile; its page lists them, adds them and lists
   await page.getByRole('button', { name: 'Episodes of My Hero Academia', exact: true }).click();
   const episodes = page.getByRole('list', { name: 'Episodes of My Hero Academia' });
   await expect(episodes.getByRole('listitem')).toHaveCount(13);
-  // The mock lists no episode links, so no episode has a Watch button (never a show page in its place),
-  // while the season row names the services that stream the show.
+  // The mock lists no episode links, so no episode has a Watch button, and no show page of any
+  // service is offered in its place.
   await expect(episodes.getByRole('link')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: /^Netflix/ }).first()).toHaveAttribute(
-    'href',
-    /netflix.com/,
-  );
+  await expect(page.getByRole('link', { name: /Netflix|YouTube/ })).toHaveCount(0);
 
   // Mark where I am: everything up to episode 3 counts as watched.
   await episodes.getByRole('button', { name: 'Mark up to episode 3 as watched' }).click();

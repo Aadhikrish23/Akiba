@@ -5,11 +5,12 @@ import {
   type TitleCharactersResponse,
   type TitleDetailResponse,
 } from '@akiba/shared';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { PosterCard, PosterGrid } from '../components/PosterCard';
 import { ShelfPanel } from '../components/ShelfPanel';
+import { WatchButton } from '../components/WatchButton';
 import { Button, Notice } from '../components/ui';
 import { describeError } from '../lib/errors';
 import { usePageTitle } from '../lib/page';
@@ -29,11 +30,12 @@ type Load =
   | { phase: 'error'; message: string }
   | { phase: 'ready'; response: TitleDetailResponse };
 
-/**
- * A title page (FR-DISC-004, -005, -007): names, facts, synopsis, where it airs next, the user's own
- * status, and what it is related to. Related titles load separately so a slow or failed relation
- * lookup never hides the page.
- */
+type Tab = 'cast' | 'related';
+
+/** How many characters show before "Show all", and how long a synopsis is before it folds. */
+const CAST_FIRST = 8;
+const SYNOPSIS_FOLD = 380;
+
 /** "20 Oct 1999" for `1999-10-20`. */
 const readableDate = (date: string): string =>
   new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', {
@@ -43,6 +45,11 @@ const readableDate = (date: string): string =>
     timeZone: 'UTC',
   });
 
+/**
+ * A title page (FR-DISC-004, -005, -007): a compact header, the user's own shelf beside it, the
+ * synopsis and facts, then characters and related titles as two tabs so the page stays short.
+ * Characters and relations load separately so a slow or failed lookup never hides the page.
+ */
 export function TitlePage() {
   const { titleId = '' } = useParams();
   const { client, profile } = useAuth();
@@ -50,12 +57,20 @@ export function TitlePage() {
   const [relations, setRelations] = useState<RelationsResponse | 'failed' | null>(null);
   const [cast, setCast] = useState<TitleCharactersResponse | 'failed' | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [tab, setTab] = useState<Tab>('cast');
+  const [relationFilter, setRelationFilter] = useState('all');
+  const [castAll, setCastAll] = useState(false);
+  const [synopsisOpen, setSynopsisOpen] = useState(false);
 
   useEffect(() => {
     let live = true;
     setLoad({ phase: 'loading' });
     setRelations(null);
     setCast(null);
+    setTab('cast');
+    setRelationFilter('all');
+    setCastAll(false);
+    setSynopsisOpen(false);
     client.titles
       .detail(titleId)
       .then((response) => {
@@ -178,32 +193,39 @@ export function TitlePage() {
     ]);
   }
 
+  const castCount = cast !== null && cast !== 'failed' ? cast.data.length : null;
+  const relatedCount =
+    relations !== null && relations !== 'failed'
+      ? relations.data.reduce((sum, group) => sum + group.titles.length, 0)
+      : null;
+  const synopsis = title.synopsis;
+  const foldSynopsis = synopsis !== null && synopsis.length > SYNOPSIS_FOLD;
+
+  const tabs: { id: Tab; label: string; count: number | null }[] = [
+    { id: 'cast', label: 'Characters', count: castCount },
+    { id: 'related', label: 'Related titles', count: relatedCount },
+  ];
+  const onTabKey = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    const next: Tab = tab === 'cast' ? 'related' : 'cast';
+    setTab(next);
+    document.getElementById(`tab-${next}`)?.focus();
+  };
+
   return (
-    <article className="grid max-w-5xl gap-10">
-      {title.bannerUrl !== null && (
-        <div
-          className="relative -mb-4 h-36 overflow-hidden rounded-lg min-[880px]:h-56"
-          aria-hidden="true"
-        >
-          <img src={title.bannerUrl} alt="" className="size-full object-cover" />
-          <div className="from-paper/10 to-paper/95 absolute inset-0 bg-gradient-to-b" />
-        </div>
-      )}
-      <div className="grid gap-6 min-[560px]:grid-cols-[200px_1fr]">
-        <div
-          className={`bg-raised-2 aspect-[2/3] w-40 overflow-hidden rounded-md shadow-xl min-[560px]:w-auto ${
-            title.bannerUrl !== null ? 'relative z-10 -mt-20 ml-4 -rotate-2 min-[560px]:ml-6' : ''
-          }`}
-        >
+    <article className="grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-8 min-[960px]:grid-cols-[minmax(0,1fr)_340px]">
+      <header className="grid grid-cols-[104px_minmax(0,1fr)] items-end gap-4 min-[560px]:grid-cols-[148px_minmax(0,1fr)] min-[560px]:gap-6 min-[960px]:col-span-2">
+        <div className="bg-raised-2 aspect-[2/3] overflow-hidden rounded-md shadow-xl">
           {title.coverUrl === null ? (
-            <div className="text-mute grid h-full place-items-center p-4 text-center text-xl font-display font-extrabold uppercase">
+            <div className="text-mute font-display grid h-full place-items-center p-3 text-center text-lg font-extrabold uppercase">
               {name}
             </div>
           ) : (
             <img src={title.coverUrl} alt={`Cover of ${name}`} className="size-full object-cover" />
           )}
         </div>
-        <div className="grid content-start gap-4">
+        <div className="grid content-end gap-3">
           <div>
             <h1 className="h-title">{name}</h1>
             {otherTitles(title).map((other) => (
@@ -212,7 +234,6 @@ export function TitlePage() {
               </p>
             ))}
           </div>
-
           {meta.stale && (
             <Notice>
               This is the copy saved earlier: the anime catalog could not be reached just now, so
@@ -228,16 +249,9 @@ export function TitlePage() {
               .
             </p>
           )}
-
-          <dl className="grid max-w-xl grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
-            {facts.map(([term, value]) => (
-              <div key={term} className="contents">
-                <dt className="text-mute">{term}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-
+          <div>
+            <WatchButton links={title.streamingLinks} crunchyrollUrl={title.crunchyrollUrl} />
+          </div>
           {title.genres.length > 0 && (
             <ul aria-label="Genres" className="flex list-none flex-wrap gap-2 p-0 text-sm">
               {title.genres.map((genre) => (
@@ -248,114 +262,238 @@ export function TitlePage() {
             </ul>
           )}
         </div>
+      </header>
+
+      <div className="min-[960px]:col-start-2 min-[960px]:row-start-2">
+        <ShelfPanel key={title.id} title={title} />
       </div>
 
-      <ShelfPanel key={title.id} title={title} />
-
-      {title.synopsis !== null && (
-        <section aria-labelledby="synopsis-heading" className="grid max-w-prose gap-3">
+      <div className="grid min-w-0 content-start gap-10 min-[960px]:col-start-1 min-[960px]:row-start-2">
+        <section aria-labelledby="synopsis-heading" className="grid gap-4">
           <h2 id="synopsis-heading" className="h-section">
             Synopsis
           </h2>
-          {title.synopsis.split(/\n{2,}/).map((paragraph, index) => (
-            <p key={index} className="whitespace-pre-line">
-              {paragraph}
-            </p>
-          ))}
-        </section>
-      )}
-
-      <section aria-labelledby="cast-heading" className="grid gap-4">
-        <h2 id="cast-heading" className="h-section">
-          Characters
-        </h2>
-        {cast === null && (
-          <p role="status" aria-busy="true" className="text-mute">
-            Loading characters…
-          </p>
-        )}
-        {cast === 'failed' && <Notice>The characters could not be loaded just now.</Notice>}
-        {cast !== null && cast !== 'failed' && cast.data.length === 0 && (
-          <p className="text-mute">No characters are listed for this title yet.</p>
-        )}
-        {cast !== null && cast !== 'failed' && cast.data.length > 0 && (
-          <ul
-            aria-label="Characters"
-            className="grid list-none gap-x-6 gap-y-3 p-0"
-            style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}
-          >
-            {cast.data.map((character) => (
-              <li
-                key={character.id}
-                className="has-[:focus-visible]:outline-accent relative grid grid-cols-[48px_1fr] gap-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4"
+          {synopsis !== null && (
+            <div className="grid max-w-prose gap-2">
+              <div
+                id="synopsis-text"
+                className={`grid gap-3 ${
+                  foldSynopsis && !synopsisOpen
+                    ? 'relative max-h-40 overflow-hidden after:from-paper/0 after:to-paper after:absolute after:inset-x-0 after:bottom-0 after:h-16 after:bg-gradient-to-b after:content-[""]'
+                    : ''
+                }`}
               >
-                <div className="bg-raised border-rule aspect-square overflow-hidden rounded-sm border">
-                  {character.imageUrl !== null && (
-                    <img
-                      src={character.imageUrl}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      className="size-full object-cover"
-                    />
-                  )}
-                </div>
-                <div className="grid content-center">
-                  <Link
-                    to={`/character/${character.id}`}
-                    className="font-medium focus-visible:outline-none after:absolute after:inset-0"
-                  >
-                    {character.name}
-                  </Link>
-                  <p className="text-mute text-sm">
-                    {ROLE_LABEL[character.role]}
-                    {character.voiceActors[0] !== undefined &&
-                      ` · voiced by ${character.voiceActors[0].name}`}
+                {synopsis.split(/\n{2,}/).map((paragraph, index) => (
+                  <p key={index} className="whitespace-pre-line">
+                    {paragraph}
                   </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section aria-labelledby="related-heading" className="grid gap-5">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-          <h2 id="related-heading" className="h-section">
-            Related titles
-          </h2>
-          {title.franchiseId !== null && (
-            <Link to={`/franchise/${title.franchiseId}`} className="underline underline-offset-4">
-              See the whole franchise
-            </Link>
-          )}
-        </div>
-        {relations === null && (
-          <p role="status" aria-busy="true" className="text-mute">
-            Loading related titles…
-          </p>
-        )}
-        {relations === 'failed' && <Notice>Related titles could not be loaded just now.</Notice>}
-        {relations !== null && relations !== 'failed' && relations.data.length === 0 && (
-          <p className="text-mute">Nothing is related to this title yet.</p>
-        )}
-        {relations !== null &&
-          relations !== 'failed' &&
-          relations.data.map((group) => (
-            <div key={group.relationType} className="grid gap-3">
-              <h3 className="text-mute text-sm font-medium tracking-wide uppercase">
-                {RELATION_LABEL[group.relationType] ?? group.relationType}
-              </h3>
-              <PosterGrid label={RELATION_LABEL[group.relationType] ?? group.relationType}>
-                {group.titles.map((related) => (
-                  <li key={related.id}>
-                    <PosterCard title={related} />
-                  </li>
                 ))}
-              </PosterGrid>
+              </div>
+              {foldSynopsis && (
+                <div>
+                  <Button
+                    variant="link"
+                    aria-expanded={synopsisOpen}
+                    aria-controls="synopsis-text"
+                    onClick={() => {
+                      setSynopsisOpen((open) => !open);
+                    }}
+                  >
+                    {synopsisOpen ? 'Show less' : 'Read the rest'}
+                  </Button>
+                </div>
+              )}
             </div>
-          ))}
-      </section>
+          )}
+          <dl className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-8 gap-y-4 text-sm">
+            {facts.map(([term, value]) => (
+              <div key={term} className={term === 'Studios' ? 'col-span-full' : undefined}>
+                <dt className="text-mute">{term}</dt>
+                <dd className="font-medium">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <section aria-label="Characters and related titles" className="grid gap-6">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+            <div
+              role="tablist"
+              aria-label="Characters and related titles"
+              className="border-rule bg-raised inline-flex max-w-full gap-1 overflow-x-auto rounded-full border p-1"
+            >
+              {tabs.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  id={`tab-${item.id}`}
+                  aria-selected={tab === item.id}
+                  aria-controls={`panel-${item.id}`}
+                  tabIndex={tab === item.id ? 0 : -1}
+                  onClick={() => {
+                    setTab(item.id);
+                  }}
+                  onKeyDown={onTabKey}
+                  className="aria-selected:bg-ink aria-selected:text-paper hover:bg-raised-2 focus-visible:outline-accent min-h-11 rounded-full px-4 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 aria-selected:font-bold"
+                >
+                  {item.label}
+                  {item.count !== null && <span className="opacity-70"> {item.count}</span>}
+                </button>
+              ))}
+            </div>
+            {title.franchiseId !== null && (
+              <Link to={`/franchise/${title.franchiseId}`} className="underline underline-offset-4">
+                See the whole franchise
+              </Link>
+            )}
+          </div>
+
+          {tab === 'cast' && (
+            <div role="tabpanel" id="panel-cast" aria-labelledby="tab-cast" className="grid gap-4">
+              {cast === null && (
+                <p role="status" aria-busy="true" className="text-mute">
+                  Loading characters…
+                </p>
+              )}
+              {cast === 'failed' && <Notice>The characters could not be loaded just now.</Notice>}
+              {castCount === 0 && (
+                <p className="text-mute">No characters are listed for this title yet.</p>
+              )}
+              {cast !== null && cast !== 'failed' && cast.data.length > 0 && (
+                <ul
+                  aria-label="Characters"
+                  className="grid list-none grid-cols-1 gap-x-8 gap-y-3 p-0 min-[640px]:grid-cols-2"
+                >
+                  {(castAll ? cast.data : cast.data.slice(0, CAST_FIRST)).map((character) => (
+                    <li
+                      key={character.id}
+                      className="has-[:focus-visible]:outline-accent border-rule relative grid grid-cols-[48px_1fr] gap-3 border-b pb-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4"
+                    >
+                      <div className="bg-raised border-rule aspect-square overflow-hidden rounded-sm border">
+                        {character.imageUrl !== null && (
+                          <img
+                            src={character.imageUrl}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            className="size-full object-cover"
+                          />
+                        )}
+                      </div>
+                      <div className="grid content-center">
+                        <Link
+                          to={`/character/${character.id}`}
+                          className="font-medium focus-visible:outline-none after:absolute after:inset-0"
+                        >
+                          {character.name}
+                        </Link>
+                        <p className="text-mute text-sm">
+                          {ROLE_LABEL[character.role]}
+                          {character.voiceActors[0] !== undefined &&
+                            ` · voiced by ${character.voiceActors[0].name}`}
+                        </p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {castCount !== null && castCount > CAST_FIRST && !castAll && (
+                <div>
+                  <Button
+                    onClick={() => {
+                      setCastAll(true);
+                    }}
+                  >
+                    Show all {castCount} characters
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'related' && (
+            <div
+              role="tabpanel"
+              id="panel-related"
+              aria-labelledby="tab-related"
+              className="grid gap-6"
+            >
+              {relations === null && (
+                <p role="status" aria-busy="true" className="text-mute">
+                  Loading related titles…
+                </p>
+              )}
+              {relations === 'failed' && (
+                <Notice>Related titles could not be loaded just now.</Notice>
+              )}
+              {relations !== null && relations !== 'failed' && relations.data.length === 0 && (
+                <p className="text-mute">Nothing is related to this title yet.</p>
+              )}
+              {relations !== null && relations !== 'failed' && relations.data.length > 1 && (
+                <div role="group" aria-label="Kind of relation" className="flex flex-wrap gap-2">
+                  {[
+                    { key: 'all', label: 'All', count: relatedCount ?? 0 },
+                    ...relations.data.map((group) => ({
+                      key: group.relationType,
+                      label: RELATION_LABEL[group.relationType] ?? group.relationType,
+                      count: group.titles.length,
+                    })),
+                  ].map((chip) => (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      aria-pressed={relationFilter === chip.key}
+                      onClick={() => {
+                        setRelationFilter(chip.key);
+                      }}
+                      className="border-rule hover:border-ink aria-pressed:bg-ink aria-pressed:text-paper aria-pressed:border-ink min-h-9 rounded-full border-[1.5px] px-3.5 text-sm whitespace-nowrap aria-pressed:font-bold"
+                    >
+                      {chip.label} · {chip.count}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {relations !== null &&
+                relations !== 'failed' &&
+                relations.data
+                  .filter(
+                    (group) => relationFilter === 'all' || group.relationType === relationFilter,
+                  )
+                  .map((group) => {
+                    const label = RELATION_LABEL[group.relationType] ?? group.relationType;
+                    return (
+                      <div key={group.relationType} className="grid gap-3">
+                        <h3 className="text-mute text-sm font-medium tracking-wide uppercase">
+                          {label}
+                        </h3>
+                        {relationFilter === 'all' ? (
+                          <ul
+                            aria-label={label}
+                            className="-mx-1 flex list-none snap-x gap-4 overflow-x-auto px-1 pt-1 pb-5"
+                          >
+                            {group.titles.map((related) => (
+                              <li key={related.id} className="w-40 flex-none snap-start">
+                                <PosterCard title={related} />
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <PosterGrid label={label}>
+                            {group.titles.map((related) => (
+                              <li key={related.id}>
+                                <PosterCard title={related} />
+                              </li>
+                            ))}
+                          </PosterGrid>
+                        )}
+                      </div>
+                    );
+                  })}
+            </div>
+          )}
+        </section>
+      </div>
     </article>
   );
 }

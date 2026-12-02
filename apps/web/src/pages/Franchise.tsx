@@ -5,10 +5,9 @@ import { useAuth } from '../auth/AuthContext';
 import { Button, Notice } from '../components/ui';
 import { describeError } from '../lib/errors';
 import { franchiseSummary, inSeasonOrder } from '../lib/franchise';
-import { WatchChoice } from '../components/WatchChoice';
+import { WatchButton } from '../components/WatchButton';
 import { usePageTitle } from '../lib/page';
 import { useRemote } from '../lib/remote';
-import { myServicesOf, readServices, watchChoices } from '../lib/services';
 import { stockFor } from '../lib/stock';
 import { ENTRY_LABEL, displayTitle, metaLine } from '../lib/titles';
 
@@ -18,36 +17,6 @@ interface Mine {
   readonly status: EntryStatus;
   readonly progress: number;
   readonly total: number | null;
-}
-
-/** A streaming service that lists the show, as AniList gives it. */
-interface Service {
-  readonly site: string;
-  readonly url: string;
-}
-
-/** "Watch on Crunchyroll · Hulu · Netflix": the services that list the show, each opening in a new tab. */
-function Services({ services }: { services: readonly Service[] }) {
-  if (services.length === 0) return null;
-  return (
-    <p className="text-mute text-sm">
-      Watch on{' '}
-      {services.map((service, index) => (
-        <span key={service.site + service.url}>
-          {index > 0 && ' · '}
-          <a
-            href={service.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-ink font-bold underline underline-offset-4"
-          >
-            {service.site}
-            <span className="sr-only"> (opens in a new tab)</span>
-          </a>
-        </span>
-      ))}
-    </p>
-  );
 }
 
 const stateWords = (mine: Mine | undefined): { text: string; tone: string } => {
@@ -61,37 +30,25 @@ const stateWords = (mine: Mine | undefined): { text: string; tone: string } => {
   return { text: ENTRY_LABEL[mine.status], tone: 'border-rule text-ink' };
 };
 
-/** The Watch button of the Continue ticket: the next episode's own link, found in the season's episode list. */
-function ContinueWatch({
-  title,
-  episode,
-  myServices,
-}: {
-  title: FranchiseTitle;
-  episode: number;
-  myServices: readonly string[];
-}) {
+/** The Watch button of the Continue ticket: the services that list the season. */
+function ContinueWatch({ title }: { title: FranchiseTitle }) {
   const { client } = useAuth();
   const { state } = useRemote(`franchise-season:${title.id}`, () => client.titles.detail(title.id));
-  const links = state.phase === 'ready' ? state.value.data.crunchyrollEpisodes : {};
+  if (state.phase !== 'ready') return null;
+  const detail = state.value.data;
   return (
-    <WatchChoice
-      choices={watchChoices(myServices, links, episode)}
-      className="!border-[var(--stub-ink)]"
-    />
+    <WatchButton links={detail.streamingLinks} crunchyrollUrl={detail.crunchyrollUrl} onTicket />
   );
 }
 
-/** The episodes of one season: each with where to watch it, and, if you track it, "I am here". */
+/** The episodes of one season: each with, if you track the season, "I am here". */
 function Episodes({
   title,
-  myServices,
   mine,
   onSet,
   busy,
 }: {
   title: FranchiseTitle;
-  myServices: readonly string[];
   mine: Mine | undefined;
   onSet: (episode: number) => void;
   busy: boolean;
@@ -118,11 +75,6 @@ function Episodes({
   const aired = title.episodesAired;
   return (
     <div className="grid gap-3">
-      {state.phase === 'error' && (
-        <Notice>
-          The episode links could not be loaded; the show&rsquo;s page is used instead.
-        </Notice>
-      )}
       <p className="text-mute text-sm">
         {mine === undefined
           ? 'Add the season to track what you have watched.'
@@ -133,7 +85,6 @@ function Episodes({
         className="m-0 grid list-none gap-x-6 gap-y-1 p-0 min-[760px]:grid-cols-2"
       >
         {Array.from({ length: count }, (_, index) => index + 1).map((episode) => {
-          const choices = watchChoices(myServices, detail?.crunchyrollEpisodes ?? {}, episode);
           const seen = episode <= watched;
           // A running season lists every episode it will have, but only the aired ones can be logged
           // or watched.
@@ -177,7 +128,6 @@ function Episodes({
                     {episode === watched ? 'Undo' : 'Up to here'}
                   </button>
                 )}
-                {!unaired && <WatchChoice choices={choices} />}
               </span>
             </li>
           );
@@ -189,8 +139,8 @@ function Episodes({
 
 /**
  * A show's page (doc 08 §3): all its seasons with their episodes, the movies, specials and
- * spin-offs, and what you can do with each: add it to the library, mark where you are, watch an
- * episode on Crunchyroll. Opened from the show's tile in Discover and the Library.
+ * spin-offs, and what you can do with each: add it to the library, mark where you are, open it on a
+ * streaming service. Opened from the show's tile in Discover and the Library.
  */
 export function FranchisePage() {
   const { franchiseId = '' } = useParams();
@@ -202,7 +152,6 @@ export function FranchisePage() {
   const [open, setOpen] = useState<string | null>(null);
   const [addAs, setAddAs] = useState<EntryStatus>('planned');
   const [busy, setBusy] = useState(false);
-  const [myServices] = useState(readServices);
   const [problem, setProblem] = useState<string | null>(null);
 
   const franchise = state.phase === 'ready' ? state.value.data : null;
@@ -220,33 +169,6 @@ export function FranchisePage() {
     }
     setMine(next);
   }, [franchise]);
-
-  // Titles stored before streaming links were kept have none: opening a title's detail fetches them
-  // once, so the seasons get their services without the reader opening each one.
-  const [fetched, setFetched] = useState<Record<string, readonly Service[]>>({});
-  useEffect(() => {
-    if (franchise === null) return;
-    let live = true;
-    const missing = franchise.titles
-      .filter((title) => title.kind === 'tv' && title.streamingLinks.length === 0)
-      .slice(0, 12);
-    void (async () => {
-      for (const title of missing) {
-        try {
-          const detail = await client.titles.detail(title.id);
-          if (!live) return;
-          setFetched((current) => ({ ...current, [title.id]: detail.data.streamingLinks }));
-        } catch {
-          // The season simply shows no services.
-        }
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [franchise, client]);
-  const servicesOf = (title: FranchiseTitle): readonly Service[] =>
-    title.streamingLinks.length > 0 ? title.streamingLinks : (fetched[title.id] ?? []);
 
   const root = franchise?.titles[0];
   const name = root === undefined ? 'Franchise' : displayTitle(root);
@@ -493,11 +415,7 @@ export function FranchisePage() {
               <h2 className="font-display text-3xl leading-none font-black uppercase min-[700px]:text-4xl">
                 Episode {currentMine.progress + 1} is next
               </h2>
-              <ContinueWatch
-                title={current}
-                episode={currentMine.progress + 1}
-                myServices={myServices}
-              />
+              <ContinueWatch title={current} />
             </div>
             <div className="grid min-w-[110px] place-items-center gap-2 border-l-[2.5px] border-dashed border-[color-mix(in_oklab,var(--stub-ink)_40%,transparent)] p-3">
               <p className="font-display text-5xl leading-none font-black">
@@ -511,7 +429,7 @@ export function FranchisePage() {
                 disabled={busy}
                 aria-label={`+1 episode of ${displayTitle(current)}`}
                 onClick={() => void setProgress(current, currentMine, currentMine.progress + 1)}
-                className="bg-ink text-accent font-display size-16 cursor-pointer rounded-full text-2xl font-black disabled:opacity-50"
+                className="font-display size-16 cursor-pointer bg-[var(--stub-ink)] text-[oklch(90%_0.15_165)] rounded-full text-2xl font-black disabled:opacity-50"
               >
                 +1
               </button>
@@ -531,8 +449,6 @@ export function FranchisePage() {
           <TitleBlock
             key={title.id}
             title={title}
-            services={servicesOf(title)}
-            myServices={myServices}
             season={index + 1}
             mine={mine[title.id]}
             open={open === title.id}
@@ -566,8 +482,6 @@ export function FranchisePage() {
             <TitleBlock
               key={title.id}
               title={title}
-              services={servicesOf(title)}
-              myServices={myServices}
               season={null}
               mine={mine[title.id]}
               open={open === title.id}
@@ -596,8 +510,6 @@ export function FranchisePage() {
 /** One title as a row: cover, name and facts, where you stand, and what you can do; it opens to its episodes. */
 function TitleBlock({
   title,
-  services,
-  myServices,
   season,
   mine,
   open,
@@ -609,8 +521,6 @@ function TitleBlock({
   onSet,
 }: {
   title: FranchiseTitle;
-  services: readonly Service[];
-  myServices: readonly string[];
   season: number | null;
   mine: Mine | undefined;
   open: boolean;
@@ -658,7 +568,6 @@ function TitleBlock({
             </Link>
           </h3>
           <p className="text-mute text-sm">{metaLine(title)}</p>
-          <Services services={myServicesOf(services, myServices)} />
           {mine !== undefined && mine.total !== null && mine.total > 0 && (
             <div
               role="progressbar"
@@ -735,9 +644,7 @@ function TitleBlock({
         hidden={!open}
         className="border-rule bg-raised/50 rounded-b-xl border-[1.5px] border-t-0 p-4"
       >
-        {open && (
-          <Episodes title={title} myServices={myServices} mine={mine} busy={busy} onSet={onSet} />
-        )}
+        {open && <Episodes title={title} mine={mine} busy={busy} onSet={onSet} />}
       </div>
     </article>
   );
