@@ -977,7 +977,7 @@ describe('@akiba/api-client: AI (consent, status, For you)', () => {
     libraryEntryId: null,
   };
   const consent = {
-    features: { recommendations: false },
+    features: { recommendations: false, assistant: false },
     acceptedPolicyVersion: null,
     policy: { version: 1, items: ['What is sent.'] },
     available: true,
@@ -991,7 +991,10 @@ describe('@akiba/api-client: AI (consent, status, For you)', () => {
   it('reads and sets consent with the policy version, and parses the answer', async () => {
     const { client, calls } = signedIn((request) =>
       json(200, {
-        data: { ...consent, features: { recommendations: request.method === 'PUT' } },
+        data: {
+          ...consent,
+          features: { recommendations: request.method === 'PUT', assistant: false },
+        },
       }),
     );
     await expect(client.ai.consent()).resolves.toMatchObject({
@@ -1021,6 +1024,7 @@ describe('@akiba/api-client: AI (consent, status, For you)', () => {
         data: {
           available: true,
           recommendations: true,
+          assistant: false,
           quota: { limit: 30, used: 2, resetsAt: '2026-12-08T00:00:00.000Z' },
         },
       }),
@@ -1058,5 +1062,124 @@ describe('@akiba/api-client: AI (consent, status, For you)', () => {
     await expect(client.ai.undismiss('a/b')).resolves.toBeUndefined();
     expect(calls.at(-1)?.method).toBe('DELETE');
     expect(calls.at(-1)?.url).toContain('/ai/recommendations/dismiss/a%2Fb');
+  });
+
+  const ACTION_ID = '5a1c4c34-9a35-4e0b-8a56-7d4a1c1d2e00';
+  const CONVERSATION_ID = '0b9f7d52-1c63-4e0e-8f55-2c7a7d1b9e21';
+  const action = (status: string) => ({
+    id: ACTION_ID,
+    status,
+    steps: [
+      {
+        tool: 'set_rating',
+        title: card,
+        description: 'Rate “Sousou no Frieren” 8/10',
+        rating: 8,
+        outcome: null,
+        note: null,
+      },
+    ],
+    createdAt: '2026-12-08T10:00:00.000Z',
+    expiresAt: '2026-12-08T11:00:00.000Z',
+    undoableUntil: null,
+  });
+  const assistantMessage = {
+    id: '9e1f1d9a-7a52-4b34-9d67-3b8f5f8f1a10',
+    role: 'assistant',
+    content: 'Here is what I would do.',
+    createdAt: '2026-12-08T10:00:01.000Z',
+    cards: [card],
+    actions: [action('proposed')],
+    aiWritten: true,
+  };
+
+  it('sends a chat turn and parses the reply with its cards and proposal', async () => {
+    const { client, calls } = signedIn(() =>
+      json(200, {
+        data: {
+          conversationId: CONVERSATION_ID,
+          userMessage: {
+            ...assistantMessage,
+            role: 'user',
+            cards: [],
+            actions: [],
+            aiWritten: false,
+          },
+          message: assistantMessage,
+          notice: null,
+        },
+      }),
+    );
+    const reply = await client.ai.chat({
+      message: 'Rate Frieren 8',
+      conversationId: CONVERSATION_ID,
+    });
+    expect(reply.data.message.actions[0]?.status).toBe('proposed');
+    expect(reply.data.message.cards[0]?.id).toBe(card.id);
+    expect(calls.at(-1)).toMatchObject({
+      method: 'POST',
+      body: { message: 'Rate Frieren 8', conversationId: CONVERSATION_ID },
+    });
+    expect(calls.at(-1)?.url).toContain('/ai/chat');
+  });
+
+  it('surfaces the daily limit as an ApiError with its code', async () => {
+    const { client } = signedIn(() => problem(429, 'AI_QUOTA_EXCEEDED'));
+    await expect(client.ai.chat({ message: 'hi' })).rejects.toMatchObject({
+      status: 429,
+      code: 'AI_QUOTA_EXCEEDED',
+    });
+  });
+
+  it('rejects a reply that is not the contract (a proposal without steps data)', async () => {
+    const { client } = signedIn(() =>
+      json(200, {
+        data: { conversationId: null, userMessage: null, message: { id: 'x' }, notice: null },
+      }),
+    );
+    await expect(client.ai.chat({ message: 'hi' })).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it('confirms, cancels and undoes through the three action routes, and nothing else', async () => {
+    const { client, calls } = signedIn(() => json(200, { data: action('confirmed') }));
+    await expect(client.ai.confirmAction(ACTION_ID)).resolves.toMatchObject({
+      status: 'confirmed',
+    });
+    expect(calls.at(-1)).toMatchObject({ method: 'POST' });
+    expect(calls.at(-1)?.url).toContain(`/ai/actions/${ACTION_ID}/confirm`);
+    await client.ai.cancelAction(ACTION_ID);
+    expect(calls.at(-1)?.url).toContain('/cancel');
+    await client.ai.undoAction(ACTION_ID);
+    expect(calls.at(-1)?.url).toContain('/undo');
+  });
+
+  it('surfaces an undo conflict as an ApiError the screen can recognise', async () => {
+    const { client } = signedIn(() => problem(409, 'AI_UNDO_CONFLICT'));
+    await expect(client.ai.undoAction(ACTION_ID)).rejects.toMatchObject({
+      status: 409,
+      code: 'AI_UNDO_CONFLICT',
+    });
+  });
+
+  it('lists, reads and deletes conversations', async () => {
+    const summary = {
+      id: CONVERSATION_ID,
+      title: 'Rate Frieren',
+      updatedAt: '2026-12-08T10:00:00.000Z',
+    };
+    const { client, calls } = signedIn((request) =>
+      request.method === 'DELETE'
+        ? new Response(null, { status: 204 })
+        : request.url.endsWith('/ai/conversations')
+          ? json(200, { data: [summary] })
+          : json(200, { data: { ...summary, messages: [assistantMessage] } }),
+    );
+    await expect(client.ai.conversations()).resolves.toEqual([summary]);
+    await expect(client.ai.conversation(CONVERSATION_ID)).resolves.toMatchObject({
+      messages: [{ role: 'assistant' }],
+    });
+    await expect(client.ai.deleteConversation(CONVERSATION_ID)).resolves.toBeUndefined();
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE' });
+    expect(calls.at(-1)?.url).toContain(`/ai/conversations/${CONVERSATION_ID}`);
   });
 });
