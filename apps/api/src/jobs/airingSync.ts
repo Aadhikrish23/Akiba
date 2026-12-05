@@ -90,7 +90,7 @@ export async function syncAiring(options: {
       if (titleId === undefined) continue;
       const existing = await db.airingEpisode.findUnique({
         where: { titleId_episodeNumber: { titleId, episodeNumber: episode.episode } },
-        select: { airsAt: true },
+        select: { airsAt: true, airedProcessedAt: true },
       });
       if (existing === null) {
         await db.airingEpisode.upsert({
@@ -104,7 +104,12 @@ export async function syncAiring(options: {
           update: {},
         });
         created += 1;
-      } else if (existing.airsAt.getTime() !== episode.airsAt.getTime()) {
+      } else if (
+        // A handled row (the fan-out already told people it aired) keeps its time: moving it now
+        // would make the Inbox say "aired <future time>".
+        existing.airedProcessedAt === null &&
+        existing.airsAt.getTime() !== episode.airsAt.getTime()
+      ) {
         await db.airingEpisode.update({
           where: { titleId_episodeNumber: { titleId, episodeNumber: episode.episode } },
           data: { airsAt: episode.airsAt },

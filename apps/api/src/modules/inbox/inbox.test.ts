@@ -248,5 +248,28 @@ describe('inbox API (T23, FR-NOTE-003)', () => {
       expect((await call('get', '/inbox/unread-count')).body.data.count).toBe(3);
       expect((await call('post', `/inbox/${ids[0]}/read`)).status).toBe(200);
     });
+
+    it('mark-all-read leaves hidden adult notifications unread, and marks them once the user opts in', async () => {
+      const adult = await seed(2, userId, { adult: true, name: 'Adult Show' });
+      await seed(2, userId, { name: 'Plain Show' });
+      const unreadAdult = async (): Promise<number> =>
+        Number(
+          (
+            await sql().query<{ n: string }>(
+              'SELECT count(*) AS n FROM notification WHERE user_id = $1 AND title_id = $2 AND read_at IS NULL',
+              [userId, adult.title],
+            )
+          ).rows[0]!.n,
+        );
+
+      expect((await call('post', '/inbox/read-all')).body).toEqual({ data: { updated: 2 } });
+      expect((await call('get', '/inbox/unread-count')).body.data.count).toBe(0);
+      expect(await unreadAdult()).toBe(2); // hidden, so untouched
+
+      await request(t.app).patch('/v1/me').set('Authorization', auth).send({ showAdult: true });
+      expect((await call('get', '/inbox/unread-count')).body.data.count).toBe(2);
+      expect((await call('post', '/inbox/read-all')).body).toEqual({ data: { updated: 2 } });
+      expect(await unreadAdult()).toBe(0);
+    });
   });
 });

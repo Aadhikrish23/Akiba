@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
   USER,
@@ -41,6 +41,58 @@ describe('Settings: time zone', () => {
     const select = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Time zone' });
     expect(select.value).toBe('Mars/Olympus');
   });
+});
+
+/** Settings → Profile: the two switches answer at once, and go back when the save fails. */
+describe('Settings: switches', () => {
+  const SWITCHES = [
+    { label: /Tell me when a new episode/, field: 'alertsEnabled', start: true },
+    { label: /Show adult-rated titles/, field: 'showAdult', start: false },
+  ] as const;
+
+  for (const { label, field, start } of SWITCHES) {
+    it(`${field}: a failed save puts the checkbox back and shows the error`, async () => {
+      const app = renderApp({
+        route: '/settings',
+        handler: signedInHandler({ [field]: start }, (call) =>
+          call.method === 'PATCH' && call.path.endsWith('/me')
+            ? problem(500, 'INTERNAL_ERROR')
+            : json(404, {}),
+        ),
+      });
+      const box = await screen.findByRole<HTMLInputElement>('checkbox', { name: label });
+      expect(box.checked).toBe(start);
+
+      await app.user.click(box);
+      const profile = screen.getByRole('region', { name: 'Profile' });
+      expect(await within(profile).findByRole('alert')).toBeTruthy();
+      expect(app.to('/me').find((call) => call.method === 'PATCH')?.body).toEqual({
+        [field]: !start,
+      });
+      await waitFor(() => {
+        expect(box.checked).toBe(start);
+      });
+      expect(screen.queryByText('Saved.')).toBeNull();
+    });
+
+    it(`${field}: a successful save keeps the new value`, async () => {
+      const app = renderApp({
+        route: '/settings',
+        handler: signedInHandler({ [field]: start }, (call) =>
+          call.method === 'PATCH' && call.path.endsWith('/me')
+            ? json(200, { ...USER, [field]: start, ...(call.body as object) })
+            : json(404, {}),
+        ),
+      });
+      const box = await screen.findByRole<HTMLInputElement>('checkbox', { name: label });
+      await app.user.click(box);
+      expect(await screen.findByText('Saved.')).toBeTruthy();
+      expect(box.checked).toBe(!start);
+      expect(
+        within(screen.getByRole('region', { name: 'Profile' })).queryByRole('alert'),
+      ).toBeNull();
+    });
+  }
 });
 
 /** Settings → Import: choose a file, see what would happen, import, watch it finish. */

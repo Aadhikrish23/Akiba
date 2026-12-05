@@ -126,14 +126,18 @@ function ProfileSection() {
   const [busy, setBusy] = useState(false);
   if (profile === null) return null;
 
-  const save = (changes: Parameters<typeof updateProfile>[0]) => {
+  // `revert` puts a switch back to what it was when its save fails (the error is still shown).
+  const save = (changes: Parameters<typeof updateProfile>[0], revert?: () => void) => {
     feedback.clear();
     setBusy(true);
     updateProfile(changes)
       .then(() => {
         feedback.ok('Saved.');
       })
-      .catch(feedback.fail)
+      .catch((error: unknown) => {
+        revert?.();
+        feedback.fail(error);
+      })
       .finally(() => {
         setBusy(false);
       });
@@ -190,8 +194,11 @@ function ProfileSection() {
           type="checkbox"
           checked={alerts}
           onChange={(event) => {
+            const previous = alerts;
             setAlerts(event.target.checked);
-            save({ alertsEnabled: event.target.checked });
+            save({ alertsEnabled: event.target.checked }, () => {
+              setAlerts(previous);
+            });
           }}
         />
         Tell me when a new episode of a show I am watching airs
@@ -201,8 +208,11 @@ function ProfileSection() {
           type="checkbox"
           checked={adult}
           onChange={(event) => {
+            const previous = adult;
             setAdult(event.target.checked);
-            save({ showAdult: event.target.checked });
+            save({ showAdult: event.target.checked }, () => {
+              setAdult(previous);
+            });
           }}
           className="mt-1"
         />
