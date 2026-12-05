@@ -104,6 +104,21 @@ const CATALOG_PARAMS = new Set([
   'season',
 ]);
 
+/**
+ * The AI routes. They act on the caller's own data only (consent, quota, dismissals, picks built
+ * from their library) and take no user ID, so the attack below is cross-user: what one user does
+ * through them must never be visible to, or undone by, another. A new AI route fails the first
+ * assertion until it is listed here, which is the moment to decide how it is attacked.
+ */
+const AI_ROUTES = [
+  'DELETE /v1/ai/recommendations/dismiss/:titleId',
+  'GET /v1/ai/recommendations',
+  'GET /v1/ai/status',
+  'GET /v1/me/ai-consent',
+  'POST /v1/ai/recommendations/dismiss',
+  'PUT /v1/me/ai-consent',
+];
+
 const NIL_UUID = '00000000-0000-4000-8000-000000000000';
 const fill = (path: string, values: Record<string, string>): string =>
   path.replace(/:(\w+)/g, (_, name: string) => values[name] ?? NIL_UUID);
@@ -284,6 +299,81 @@ describe('route table access control (T20, doc 11 §3.2)', () => {
     expect(
       (await request(t.app).get('/v1/inbox/unread-count').set('Authorization', owner.auth)).body,
     ).toEqual({ data: { count: 1 } });
+  });
+
+  it("AI routes are all known, and one user cannot see or undo another's consent or dismissals", async () => {
+    const aiRoutes = routes
+      .filter((route) => route.path.startsWith('/v1/ai/') || route.path === '/v1/me/ai-consent')
+      .map(key)
+      .sort();
+    expect(aiRoutes).toEqual([...AI_ROUTES].sort());
+    for (const route of aiRoutes) expect(PUBLIC[route], route).toBeUndefined();
+
+    const owner = await t.signIn('ai-owner');
+    const intruder = await t.signIn('ai-intruder');
+    const mk = async (name: string) =>
+      (
+        await testDb.sql.query<{ id: string }>(
+          `INSERT INTO title (kind, status, title_romaji, fetched_at) VALUES ('tv', 'finished', $1, now()) RETURNING id`,
+          [name],
+        )
+      ).rows[0]!.id;
+    const liked = await mk('Ai Liked Show');
+    const secret = await mk('Ai Secret Pick');
+    await testDb.sql.query(`INSERT INTO genre (name) VALUES ('Fantasy') ON CONFLICT DO NOTHING`);
+    for (const id of [liked, secret]) {
+      await testDb.sql.query(
+        `INSERT INTO title_genre (title_id, genre_id) SELECT $1, id FROM genre WHERE name = 'Fantasy'`,
+        [id],
+      );
+    }
+    await testDb.sql.query(
+      `INSERT INTO library_entry (user_id, title_id, status, rating) VALUES ($1, $2, 'completed', 9)`,
+      [owner.userId, liked],
+    );
+    await request(t.app)
+      .put('/v1/me/ai-consent')
+      .set('Authorization', owner.auth)
+      .send({ recommendations: true, policyVersion: 1 });
+    await request(t.app)
+      .post('/v1/ai/recommendations/dismiss')
+      .set('Authorization', owner.auth)
+      .send({ titleId: secret });
+
+    // The intruder sees their own (empty, off) state, nothing of the owner's.
+    const consent = await request(t.app)
+      .get('/v1/me/ai-consent')
+      .set('Authorization', intruder.auth);
+    expect(consent.body.data.features.recommendations).toBe(false);
+    const picks = await request(t.app)
+      .get('/v1/ai/recommendations')
+      .set('Authorization', intruder.auth);
+    expect(picks.status).toBe(200);
+    expect(picks.body.data).toEqual([]);
+    expect(picks.text).not.toContain('Ai Liked Show');
+    expect(picks.text).not.toContain('Ai Secret Pick');
+
+    // Undoing a dismissal through the intruder's account leaves the owner's alone.
+    const undo = await request(t.app)
+      .delete(`/v1/ai/recommendations/dismiss/${secret}`)
+      .set('Authorization', intruder.auth);
+    expect(undo.status).toBe(204);
+    expect(
+      (
+        await testDb.sql.query('SELECT count(*)::int AS n FROM ai_dismissal WHERE user_id = $1', [
+          owner.userId,
+        ])
+      ).rows[0]!.n,
+    ).toBe(1);
+    // And the owner's consent is untouched by the intruder turning theirs on and off.
+    await request(t.app)
+      .put('/v1/me/ai-consent')
+      .set('Authorization', intruder.auth)
+      .send({ recommendations: false, policyVersion: 1 });
+    expect(
+      (await request(t.app).get('/v1/me/ai-consent').set('Authorization', owner.auth)).body.data
+        .features.recommendations,
+    ).toBe(true);
   });
 
   it("listings never include another user's data (library, favourites, counts, history, export)", async () => {

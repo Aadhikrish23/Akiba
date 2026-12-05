@@ -1,6 +1,8 @@
 import request from 'supertest';
 import type { DbClient } from '../db/index.js';
 import { createLogger } from '../lib/logger.js';
+import { createAiModule, type AiModule, type ModelProvider } from '../modules/ai/index.js';
+import { loadAiConfig } from '../modules/ai/config.js';
 import { createAccountModule } from '../modules/account/index.js';
 import { createInboxModule } from '../modules/inbox/index.js';
 import { createLibraryModule } from '../modules/library/index.js';
@@ -40,6 +42,10 @@ export interface CatalogTestApp extends AuthTestApp {
   /** The library import, for the job that looks up titles (`resolvePending`). */
   readonly libraryImport: ImportModule['service'];
   readonly logger: ReturnType<typeof createLogger>;
+  /** The AI module (consent, quota, For you), over the provider the test gave it (none = off). */
+  readonly ai: AiModule;
+  /** What the AI module logged (debug level), to assert that no content was written. */
+  readonly aiLogs: LogSink;
   /** Register and log in a fresh user; resolves with their bearer header. */
   signIn(label?: string): Promise<{ readonly userId: string; readonly auth: string }>;
   get(path: string, auth: string): request.Test;
@@ -79,6 +85,8 @@ export async function buildCatalogTestApp(options: {
   readonly anilist?: (request: RecordedRequest) => Response | Promise<Response>;
   readonly jikan?: (request: RecordedRequest) => Response | Promise<Response>;
   readonly fallback?: boolean;
+  /** A scripted model provider and AI settings; without a provider the AI module is `off`. */
+  readonly ai?: { readonly provider?: ModelProvider; readonly env?: Record<string, string> };
 }): Promise<CatalogTestApp> {
   const time = new ManualTime();
   const anilist = new FakeNet(options.anilist ?? recordedAniList);
@@ -99,6 +107,9 @@ export async function buildCatalogTestApp(options: {
   const logger = createLogger({ level: 'silent', destination: new LogSink() });
   let titlesModule: TitlesModule | undefined;
   let importModule: ImportModule | undefined;
+  let aiModule: AiModule | undefined;
+  const aiLogs = new LogSink();
+  const aiLogger = createLogger({ level: 'debug', destination: aiLogs });
   const app = await buildAuthTestApp({
     db: options.db,
     extraRouters: (auth, context) => [
@@ -118,6 +129,14 @@ export async function buildCatalogTestApp(options: {
         authenticated: auth.authenticated,
         rateLimitStore: context.rateLimitStore,
       })).router,
+      (aiModule = createAiModule({
+        config: loadAiConfig({ NODE_ENV: 'test', ...options.ai?.env }),
+        db: options.db,
+        logger: aiLogger,
+        authenticated: auth.authenticated,
+        rateLimitStore: context.rateLimitStore,
+        provider: options.ai?.provider,
+      })).router,
       (titlesModule = createTitlesModule({
         config: testConfig(),
         db: options.db,
@@ -128,8 +147,8 @@ export async function buildCatalogTestApp(options: {
       })).router,
     ],
   });
-  if (titlesModule === undefined || importModule === undefined) {
-    throw new Error('the titles module was not built');
+  if (titlesModule === undefined || importModule === undefined || aiModule === undefined) {
+    throw new Error('a module was not built');
   }
   return {
     ...app,
@@ -140,6 +159,8 @@ export async function buildCatalogTestApp(options: {
     titles: titlesModule.service,
     libraryImport: importModule.service,
     logger,
+    ai: aiModule,
+    aiLogs,
     async signIn(label = 'catalog') {
       const credentials = newCredentials(label);
       await register(app.app, credentials);

@@ -36,9 +36,9 @@ function scripted(answers: (Response | Error | ((seen: Seen) => Response | Promi
   const queue = [...answers];
   const fetchFn: typeof fetch = async (input, init) => {
     const entry: Seen = {
-      url: String(input),
+      url: input instanceof Request ? input.url : String(input),
       headers: new Headers(init?.headers),
-      body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+      body: JSON.parse(String(init?.body as string)) as Record<string, unknown>,
     };
     seen.push(entry);
     const next = queue.shift();
@@ -62,7 +62,7 @@ function nvidia(
     timeoutMs: 1_000,
     primaryTimeoutMs: 500,
     fetch: net.fetch,
-    sleep: async () => undefined,
+    sleep: () => Promise.resolve(),
     ...(extra.now === undefined ? {} : { now: extra.now }),
     log: (event) => warnings.push(event),
   });
@@ -148,14 +148,14 @@ describe('NVIDIA provider (OpenAI-compatible chat endpoint)', () => {
       timeoutMs: 1_000,
       primaryTimeoutMs: 20,
       fetch: async (input, init) =>
-        String(init?.body).includes('"model":"m1"')
+        String(init?.body as string).includes('"model":"m1"')
           ? new Promise<Response>((_, reject) => {
               init?.signal?.addEventListener('abort', () => {
                 reject(init.signal?.reason as Error);
               });
             })
           : queue.fetch(input, init),
-      sleep: async () => undefined,
+      sleep: () => Promise.resolve(),
     });
     const started = Date.now();
     const result = await provider.complete(request);
@@ -178,7 +178,7 @@ describe('NVIDIA provider (OpenAI-compatible chat endpoint)', () => {
       timeoutMs: 30,
       primaryTimeoutMs: 30,
       fetch: slow,
-      sleep: async () => undefined,
+      sleep: () => Promise.resolve(),
     });
     await expect(provider.complete(request)).rejects.toMatchObject({ kind: 'timeout' });
   });
@@ -202,7 +202,7 @@ describe('NVIDIA provider (OpenAI-compatible chat endpoint)', () => {
       timeoutMs: 1_000,
       primaryTimeoutMs: 1_000,
       fetch: slow,
-      sleep: async () => undefined,
+      sleep: () => Promise.resolve(),
     });
     await expect(
       provider.complete({ ...request, signal: controller.signal }),

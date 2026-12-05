@@ -5,6 +5,7 @@ import { createDbCheck, dbNotConfigured } from './lib/dbCheck.js';
 import { createLogger } from './lib/logger.js';
 import { createShutdown } from './lib/shutdown.js';
 import { MemoryRateLimitStore } from './middleware/rateLimit.js';
+import { createAiModule, loadAiConfig, type AiConfig } from './modules/ai/index.js';
 import { createAuthModule } from './modules/auth/index.js';
 import { createAccountModule } from './modules/account/index.js';
 import { createJobScheduler } from './jobs/index.js';
@@ -27,7 +28,17 @@ function loadConfigOrExit(): AppConfig {
   }
 }
 
+function loadAiConfigOrExit(): AiConfig {
+  try {
+    return loadAiConfig();
+  } catch (error) {
+    console.error(error instanceof EnvError ? error.message : error);
+    process.exit(1);
+  }
+}
+
 const config = loadConfigOrExit();
+const aiConfig = loadAiConfigOrExit();
 const logger = createLogger({ level: config.logLevel });
 
 // Creating the handle does not connect, so the API still boots while the database is down and
@@ -95,6 +106,24 @@ const scheduler =
       });
 scheduler?.start();
 
+const ai =
+  db === undefined || auth === undefined
+    ? undefined
+    : createAiModule({
+        config: aiConfig,
+        db: db.client,
+        logger,
+        authenticated: auth.authenticated,
+        rateLimitStore,
+      });
+if (ai !== undefined) {
+  // Names the route and models, never a URL or a key.
+  logger.info(
+    { ai: ai.state, route: aiConfig.nvidia?.route, models: aiConfig.nvidia?.models },
+    'model provider',
+  );
+}
+
 const account =
   db === undefined || auth === undefined
     ? undefined
@@ -121,6 +150,7 @@ const app = createApp({
           ...(inbox === undefined ? [] : [inbox.router]),
           ...(account === undefined ? [] : [account.router]),
           ...(libraryImport === undefined ? [] : [libraryImport.router]),
+          ...(ai === undefined ? [] : [ai.router]),
         ),
       }),
 });
