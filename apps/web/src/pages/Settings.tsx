@@ -10,6 +10,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { ImportSection } from '../components/ImportSection';
+import { AiSection } from '../components/AiSettings';
 import { Button, Field, Notice, Select } from '../components/ui';
 import { describeError } from '../lib/errors';
 import { usePageTitle } from '../lib/page';
@@ -87,6 +88,7 @@ export function SettingsPage() {
         <>
           <ProfileSection />
           <ThemeSection />
+          <AiSection />
           <ExportSection />
           <ImportSection />
           <ShareSection />

@@ -52,7 +52,7 @@
 | Topic | Requirement |
 |---|---|
 | Data minimisation | Collect email, display name and what the user enters. No tracking pixels, ad SDKs or third-party analytics (D-21). |
-| Purpose | Data used only to operate the product; never sold or shared. |
+| Purpose | Data used only to operate the product; never sold. Library data (titles, statuses, ratings, favourites, genres; never email, name, reviews, notes or credentials) is sent to the configured AI model provider only for a feature the user has switched on with consent, and stops when they switch it off. |
 | Analytics | Aggregate counts from own DB; no per-user behavioural profiling beyond what the product needs. |
 | Logs | No passwords, tokens, reviews or full emails in logs; request IDs only. |
 | Access & portability | JSON/CSV export (FR-EXPT). |

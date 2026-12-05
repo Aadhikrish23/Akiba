@@ -344,6 +344,7 @@ describe('the jobs (T23)', () => {
       'inbox-fanout',
       'metadata-refresh',
       'account-cleanup',
+      'ai-retention',
     ]);
   });
 });

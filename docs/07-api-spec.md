@@ -88,6 +88,22 @@ Import files are never trusted: a `DOCTYPE`/`ENTITY` is refused, the unpacked si
 | `GET /me/share` · `PUT /me/share` · `DELETE /me/share` | Status (never the token), create/regenerate with `{ scope: { statuses, showRatings, showReviews } }` (needs a verified email; the response is the only one that carries the token), revoke (idempotent). The old link stops working the moment it is replaced or revoked |
 | `GET /shared/:token` 🔓 | Read-only public list per scope: `{ owner: { displayName }, scope, data, nextCursor }`. 60/min per IP; every bad token is the same 404; `noindex`, `no-referrer`, `no-store`; adult titles and removed entries are left out; ratings and reviews are absent unless the scope shows them |
 
+## 6a. AI features (authenticated; proposed addendum, see [PRD §12](03-prd.md))
+| Method & path | Purpose |
+|---|---|
+| `GET /me/ai-consent` · `PUT /me/ai-consent` | The caller's per-feature choices (all off until they opt in), the accepted policy version, the current policy text and version, and whether this server has a model provider at all. `PUT` takes `{ recommendations, assistant?, policyVersion }` for the version the user was shown (the policy text is version 2 since the assistant) (a stale version gets 409); turning a feature off deletes the saved AI text for it |
+| `GET /ai/status` | `{ available, recommendations, assistant, quota: { limit, used, resetsAt } }`: whether model-written text can run for this user now and how much of today's allowance is left (resets 00:00 UTC) |
+| `GET /ai/recommendations?limit=` | "For you": `{ data: [{ title, reason, source: engine|ai }], meta: { state, aiWritten, aiUnavailable, generatedAt } }`. `limit` 1 to 24, default 12. Works with no consent and no provider (`source: engine`). 30/min per user |
+| `POST /ai/recommendations/dismiss` · `DELETE /ai/recommendations/dismiss/:titleId` | "Not interested" `{ titleId }` (204, idempotent) and its undo |
+| `POST /ai/chat` | One assistant turn: `{ message (1 to 1000 chars), conversationId? }` gives `{ data: { conversationId, userMessage, message, notice } }`. A message carries `cards` (catalog rows), `actions` (proposals) and `aiWritten`. `notice` is `not_configured` or `no_consent` when the answer did not come from a model (then no conversation is created). 429 `AI_QUOTA_EXCEEDED` when today’s allowance is spent. 20/min per user. Plain JSON, no streaming. Never changes the library: changes come back as proposals |
+| `GET /ai/conversations` | The caller’s 30 most recent chats `{ data: [{ id, title, updatedAt }] }` |
+| `GET /ai/conversations/:id` · `DELETE /ai/conversations/:id` | The messages of one chat (with their proposals as they are now); delete it with its undo history (204). Another user’s id is a 404 |
+| `POST /ai/actions/:id/confirm` | The only way a proposal is applied: runs each step through the library service and returns the action `{ id, status, steps[{ tool, title, description, outcome, note }], expiresAt, undoableUntil }`. 409 `AI_ACTION_NOT_PENDING` if it was already answered or has expired. Steps that no longer apply (title removed, progress already further) are reported per step, never forced |
+| `POST /ai/actions/:id/cancel` | Cancel a proposal; nothing changes. Same 409 rule |
+| `POST /ai/actions/:id/undo` | Within 24 hours of confirming: compensate each applied step in reverse. 409 `AI_UNDO_EXPIRED` after that, 409 `AI_UNDO_CONFLICT` if a title was changed after the action (it is left as it is) |
+
+Model features answer **429** (`Daily AI limit reached`) when the daily allowance is spent; "For you" instead falls back to code-built reasons and reports `aiUnavailable: quota`.
+
 ## 7. Operations
 `GET /health` (liveness) · `GET /ready` (DB + source-adapter status).
 

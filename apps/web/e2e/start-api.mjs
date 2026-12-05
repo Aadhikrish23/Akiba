@@ -37,6 +37,8 @@ const child = spawn(process.execPath, [server], {
     SOURCE_ANILIST_URL: 'http://127.0.0.1:3200/graphql',
     SOURCE_JIKAN_URL: 'http://127.0.0.1:3200/v4',
     SOURCE_TIMEOUT_MS: '3000',
+    // The assistant spec runs the whole path with a scripted stand-in model: no live call, no key.
+    AI_PROVIDER: 'fake',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });

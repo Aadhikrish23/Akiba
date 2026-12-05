@@ -2,6 +2,7 @@ import { HOME_MAX_PINS, HOME_RECENT, type LibraryEntry, type Notification } from
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { AskAssistant } from '../components/AskAssistant';
 import { HomeBoard } from '../components/HomeBoard';
 import { WeekStrip } from '../components/WeekStrip';
 import { Button, Notice } from '../components/ui';
@@ -83,6 +84,9 @@ export function HomePage() {
                 : `${entries.length} shows are waiting for their next stamp.`}
             </p>
           )}
+          <div>
+            <AskAssistant prompt="What should I watch tonight?" />
+          </div>
         </div>
         <section aria-labelledby="continue-heading" className="grid gap-4">
           <h2 id="continue-heading" className="h-section">

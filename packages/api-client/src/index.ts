@@ -102,9 +102,11 @@ import {
   type EpisodeInfoResponse,
   type TitleCharactersResponse,
 } from '@akiba/shared';
+import { createAiApi, type AiApi } from './ai.js';
 import { ApiError, ContractError, NetworkError, NotSignedInError } from './errors.js';
 
 export { ApiError, ContractError, NetworkError, NotSignedInError } from './errors.js';
+export type { AiApi } from './ai.js';
 export { describeError, describeIssues, fieldLabel, type Described } from './describe.js';
 
 /** Where a mobile client keeps its refresh token (SecureStore on a device). Web/desktop never use it. */
@@ -279,6 +281,7 @@ export interface ApiClient {
   readonly library: LibraryApi;
   readonly history: { list(params?: Partial<HistoryQuery>): Promise<HistoryResponse> };
   readonly account: AccountApi;
+  readonly ai: AiApi;
   /** `GET /me`. Refreshes the session first if needed. */
   me(): Promise<MeResponse>;
   /**
@@ -894,6 +897,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       },
     },
     account,
+    ai: createAiApi({ get, send: (method, path, body) => send(method, path, body) }),
     me,
 
     async restoreSession() {

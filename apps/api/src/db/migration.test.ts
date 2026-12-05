@@ -3,8 +3,15 @@ import { createTestDatabase, type TestDatabase } from '../testing/database.js';
 import { insertTitle } from '../testing/fixtures.js';
 import { runPrisma } from '../testing/prismaCli.js';
 
-/** Every M1 table of doc 06 §2 (join tables included). */
+/** Every table of doc 06 (M1 §2, join tables included, and the AI tables of §9). */
 const DOC_06_TABLES = [
+  'ai_action',
+  'ai_consent',
+  'ai_conversation',
+  'ai_dismissal',
+  'ai_message',
+  'ai_recommendation_cache',
+  'ai_usage',
   'airing_episode',
   'character',
   'character_voice_actor',

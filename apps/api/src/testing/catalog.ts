@@ -1,9 +1,11 @@
 import request from 'supertest';
 import type { DbClient } from '../db/index.js';
 import { createLogger } from '../lib/logger.js';
+import { createAiModule, type AiModule, type ModelProvider } from '../modules/ai/index.js';
+import { loadAiConfig } from '../modules/ai/config.js';
 import { createAccountModule } from '../modules/account/index.js';
 import { createInboxModule } from '../modules/inbox/index.js';
-import { createLibraryModule } from '../modules/library/index.js';
+import { createLibraryModule, type LibraryModule } from '../modules/library/index.js';
 import { createImportModule, type ImportModule } from '../modules/libraryImport/index.js';
 import { createTitlesModule, type TitlesModule } from '../modules/titles/index.js';
 import { createAniListAdapter } from '../sources/anilist/anilistAdapter.js';
@@ -40,6 +42,10 @@ export interface CatalogTestApp extends AuthTestApp {
   /** The library import, for the job that looks up titles (`resolvePending`). */
   readonly libraryImport: ImportModule['service'];
   readonly logger: ReturnType<typeof createLogger>;
+  /** The AI module (consent, quota, For you), over the provider the test gave it (none = off). */
+  readonly ai: AiModule;
+  /** What the AI module logged (debug level), to assert that no content was written. */
+  readonly aiLogs: LogSink;
   /** Register and log in a fresh user; resolves with their bearer header. */
   signIn(label?: string): Promise<{ readonly userId: string; readonly auth: string }>;
   get(path: string, auth: string): request.Test;
@@ -79,6 +85,13 @@ export async function buildCatalogTestApp(options: {
   readonly anilist?: (request: RecordedRequest) => Response | Promise<Response>;
   readonly jikan?: (request: RecordedRequest) => Response | Promise<Response>;
   readonly fallback?: boolean;
+  /** A scripted model provider and AI settings; without a provider the AI module is `off`. */
+  readonly ai?: {
+    readonly provider?: ModelProvider;
+    readonly env?: Record<string, string>;
+    /** The AI module's clock (proposal expiry, the undo window); the library keeps the real one. */
+    readonly now?: () => Date;
+  };
 }): Promise<CatalogTestApp> {
   const time = new ManualTime();
   const anilist = new FakeNet(options.anilist ?? recordedAniList);
@@ -99,6 +112,10 @@ export async function buildCatalogTestApp(options: {
   const logger = createLogger({ level: 'silent', destination: new LogSink() });
   let titlesModule: TitlesModule | undefined;
   let importModule: ImportModule | undefined;
+  let aiModule: AiModule | undefined;
+  let libraryModule: LibraryModule | undefined;
+  const aiLogs = new LogSink();
+  const aiLogger = createLogger({ level: 'debug', destination: aiLogs });
   const app = await buildAuthTestApp({
     db: options.db,
     extraRouters: (auth, context) => [
@@ -109,7 +126,8 @@ export async function buildCatalogTestApp(options: {
         rateLimitStore: context.rateLimitStore,
       }).router,
       // The library runs on the real clock: its ordering and dates are what its tests check.
-      createLibraryModule({ db: options.db, authenticated: auth.authenticated }).router,
+      (libraryModule = createLibraryModule({ db: options.db, authenticated: auth.authenticated }))
+        .router,
       createInboxModule({ db: options.db, authenticated: auth.authenticated }).router,
       (importModule = createImportModule({
         db: options.db,
@@ -117,6 +135,23 @@ export async function buildCatalogTestApp(options: {
         logger,
         authenticated: auth.authenticated,
         rateLimitStore: context.rateLimitStore,
+      })).router,
+      (aiModule = createAiModule({
+        config: loadAiConfig({ NODE_ENV: 'test', ...options.ai?.env }),
+        db: options.db,
+        logger: aiLogger,
+        authenticated: auth.authenticated,
+        rateLimitStore: context.rateLimitStore,
+        provider: options.ai?.provider,
+        ...(options.ai?.now === undefined ? {} : { now: options.ai.now }),
+        library: libraryModule.service,
+        // The assistant searches the same catalogue the titles routes serve.
+        titles: {
+          search: (userId, query) => {
+            if (titlesModule === undefined) throw new Error('titles module not built yet');
+            return titlesModule.service.search(userId, query);
+          },
+        },
       })).router,
       (titlesModule = createTitlesModule({
         config: testConfig(),
@@ -128,8 +163,8 @@ export async function buildCatalogTestApp(options: {
       })).router,
     ],
   });
-  if (titlesModule === undefined || importModule === undefined) {
-    throw new Error('the titles module was not built');
+  if (titlesModule === undefined || importModule === undefined || aiModule === undefined) {
+    throw new Error('a module was not built');
   }
   return {
     ...app,
@@ -140,6 +175,8 @@ export async function buildCatalogTestApp(options: {
     titles: titlesModule.service,
     libraryImport: importModule.service,
     logger,
+    ai: aiModule,
+    aiLogs,
     async signIn(label = 'catalog') {
       const credentials = newCredentials(label);
       await register(app.app, credentials);
