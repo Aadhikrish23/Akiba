@@ -13,6 +13,7 @@ import { useAuth } from '../auth/AuthContext';
 import { ForYouRail } from '../components/ForYouRail';
 import { TitleResults } from '../components/TitleResults';
 import { SearchField, Select } from '../components/ui';
+import { AskAssistant } from '../components/AskAssistant';
 import { usePageTitle } from '../lib/page';
 import { KIND_LABEL, SEASON_LABEL, STATUS_LABEL, useTitleList } from '../lib/titles';
 
@@ -117,28 +118,31 @@ export function DiscoverPage() {
     <div className="grid gap-8">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <h1 className="h-title">Discover</h1>
-        {/* Quiet but findable: a bordered pill with an icon and the season it opens on, not a
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <AskAssistant prompt="What should I watch tonight?" />
+          {/* Quiet but findable: a bordered pill with an icon and the season it opens on, not a
             small underlined link lost at the edge of the page. */}
-        <Link
-          to="/discover/season"
-          className="border-rule bg-raised text-ink hover:border-ink hover:bg-raised-2 inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] pr-4 pl-3.5 text-sm font-medium"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-            className="size-4 fill-none stroke-current"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+          <Link
+            to="/discover/season"
+            className="border-rule bg-raised text-ink hover:border-ink hover:bg-raised-2 inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] pr-4 pl-3.5 text-sm font-medium"
           >
-            <rect x="3.5" y="5" width="17" height="15" rx="2.5" />
-            <path d="M3.5 10h17M8 3v4M16 3v4" />
-          </svg>
-          Seasonal chart
-          <span className="text-mute font-normal">
-            {SEASON_LABEL[now.season]} {now.year}
-          </span>
-        </Link>
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              className="size-4 fill-none stroke-current"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <rect x="3.5" y="5" width="17" height="15" rx="2.5" />
+              <path d="M3.5 10h17M8 3v4M16 3v4" />
+            </svg>
+            Seasonal chart
+            <span className="text-mute font-normal">
+              {SEASON_LABEL[now.season]} {now.year}
+            </span>
+          </Link>
+        </div>
       </div>
 
       <form

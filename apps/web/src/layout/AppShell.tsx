@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { Button, Notice } from '../components/ui';
+import { AiAccessProvider, useAiAccess } from '../lib/aiAccess';
 import { describeError } from '../lib/errors';
 import { InboxProvider, badgeText, useInbox } from '../lib/inbox';
 
@@ -97,6 +98,17 @@ const NAV: readonly NavItem[] = [
   },
 ];
 
+const ASSISTANT_ITEM: NavItem = {
+  to: '/assistant',
+  label: 'Assistant',
+  icon: (
+    <Icon>
+      <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
+      <path d="M8.5 9.5h7M8.5 12.5h4" />
+    </Icon>
+  ),
+};
+
 /**
  * The signed-in frame (doc 08 §4): a left rail from 880 px up, a slim top bar and a bottom tab bar
  * below it. It is one `nav`, restyled by width, so there is one set of links to read and test.
@@ -130,6 +142,7 @@ export function AppShell() {
 
   return (
     <InboxProvider>
+      <AiAccessProvider>
       <div className="min-h-dvh min-[880px]:grid min-[880px]:grid-cols-[104px_1fr]">
         <a
           href="#main"
@@ -150,26 +163,7 @@ export function AppShell() {
               秋
             </span>
           </Link>
-          <nav
-            aria-label="Main"
-            className="border-rule bg-paper fixed inset-x-0 bottom-0 z-40 flex justify-around border-t px-1.5 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[880px]:static min-[880px]:z-auto min-[880px]:flex-col min-[880px]:items-center min-[880px]:justify-start min-[880px]:gap-1 min-[880px]:border-0 min-[880px]:bg-transparent min-[880px]:p-0"
-          >
-            {NAV.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end === true}
-                className={({ isActive }) =>
-                  `relative flex flex-1 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-xs font-medium min-[880px]:w-[76px] min-[880px]:flex-none ${
-                    item.phoneHidden === true ? 'max-[879px]:hidden' : ''
-                  } ${isActive ? 'bg-raised text-accent' : 'text-mute hover:text-ink'}`
-                }
-              >
-                {item.icon}
-                {item.to === '/inbox' ? <InboxLabel label={item.label} /> : item.label}
-              </NavLink>
-            ))}
-          </nav>
+          <MainNav />
           <div className="ml-auto flex items-center gap-x-4 text-sm min-[880px]:mt-auto min-[880px]:ml-0 min-[880px]:grid min-[880px]:justify-items-center min-[880px]:gap-0.5 min-[880px]:text-center">
             <span
               className="text-mute max-w-[8rem] truncate text-xs max-[419px]:sr-only min-[880px]:max-w-[88px]"
@@ -205,8 +199,36 @@ export function AppShell() {
             </div>
           </main>
         </div>
-      </div>
+      </AiAccessProvider>
     </InboxProvider>
+  );
+}
+
+/** The main navigation. "Assistant" appears only when it can be used (AI configured and turned on). */
+function MainNav() {
+  const { access } = useAiAccess();
+  const items = access === 'on' ? [...NAV.slice(0, 3), ASSISTANT_ITEM, ...NAV.slice(3)] : NAV;
+  return (
+    <nav
+      aria-label="Main"
+      className="border-rule bg-paper fixed inset-x-0 bottom-0 z-40 flex justify-around border-t px-1.5 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[880px]:static min-[880px]:z-auto min-[880px]:flex-col min-[880px]:items-center min-[880px]:justify-start min-[880px]:gap-1 min-[880px]:border-0 min-[880px]:bg-transparent min-[880px]:p-0"
+    >
+      {items.map((item) => (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.end === true}
+          className={({ isActive }) =>
+            `relative flex flex-1 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-xs font-medium min-[880px]:w-[76px] min-[880px]:flex-none ${
+              item.phoneHidden === true ? 'max-[879px]:hidden' : ''
+            } ${isActive ? 'bg-raised text-accent' : 'text-mute hover:text-ink'}`
+          }
+        >
+          {item.icon}
+          {item.to === '/inbox' ? <InboxLabel label={item.label} /> : item.label}
+        </NavLink>
+      ))}
+    </nav>
   );
 }
 

@@ -227,13 +227,13 @@ describe('For you rail on Discover', () => {
 // ── Settings ─────────────────────────────────────────────────────────────────
 
 const POLICY = {
-  version: 1,
+  version: 2,
   items: ['What is sent: titles and ratings.', 'What is never sent: reviews and notes.'],
 };
-const consentBody = (recommendations: boolean, available = true) => ({
+const consentBody = (recommendations: boolean, available = true, assistant = false) => ({
   data: {
-    features: { recommendations },
-    acceptedPolicyVersion: recommendations ? 1 : null,
+    features: { recommendations, assistant },
+    acceptedPolicyVersion: recommendations || assistant ? 2 : null,
     policy: POLICY,
     available,
   },
@@ -242,6 +242,7 @@ const statusBody = {
   data: {
     available: true,
     recommendations: false,
+    assistant: false,
     quota: { limit: 30, used: 4, resetsAt: '2026-12-08T00:00:00.000Z' },
   },
 };
@@ -292,7 +293,8 @@ describe('Settings: AI features', () => {
     });
     expect(app.calls.find((call) => call.method === 'PUT')?.body).toEqual({
       recommendations: true,
-      policyVersion: 1,
+      assistant: false,
+      policyVersion: 2,
     });
     expect((toggle as HTMLInputElement).checked).toBe(true);
   });
@@ -367,6 +369,6 @@ describe('Settings: AI features', () => {
     await within(section).findByRole('alert');
     up = true;
     await app.user.click(within(section).getByRole('button', { name: 'Try again' }));
-    expect(await within(section).findByRole('checkbox')).toBeTruthy();
+    expect(await within(section).findAllByRole('checkbox')).toHaveLength(2);
   });
 });
