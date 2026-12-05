@@ -88,6 +88,16 @@ Import files are never trusted: a `DOCTYPE`/`ENTITY` is refused, the unpacked si
 | `GET /me/share` · `PUT /me/share` · `DELETE /me/share` | Status (never the token), create/regenerate with `{ scope: { statuses, showRatings, showReviews } }` (needs a verified email; the response is the only one that carries the token), revoke (idempotent). The old link stops working the moment it is replaced or revoked |
 | `GET /shared/:token` 🔓 | Read-only public list per scope: `{ owner: { displayName }, scope, data, nextCursor }`. 60/min per IP; every bad token is the same 404; `noindex`, `no-referrer`, `no-store`; adult titles and removed entries are left out; ratings and reviews are absent unless the scope shows them |
 
+## 6a. AI features (authenticated; proposed addendum, see [PRD §12](03-prd.md))
+| Method & path | Purpose |
+|---|---|
+| `GET /me/ai-consent` · `PUT /me/ai-consent` | The caller's per-feature choices (all off until they opt in), the accepted policy version, the current policy text and version, and whether this server has a model provider at all. `PUT` takes `{ recommendations, policyVersion }` for the version the user was shown (a stale version gets 409); turning a feature off deletes the saved AI text for it |
+| `GET /ai/status` | `{ available, recommendations, quota: { limit, used, resetsAt } }`: whether model-written text can run for this user now and how much of today's allowance is left (resets 00:00 UTC) |
+| `GET /ai/recommendations?limit=` | "For you": `{ data: [{ title, reason, source: engine|ai }], meta: { state, aiWritten, aiUnavailable, generatedAt } }`. `limit` 1 to 24, default 12. Works with no consent and no provider (`source: engine`). 30/min per user |
+| `POST /ai/recommendations/dismiss` · `DELETE /ai/recommendations/dismiss/:titleId` | "Not interested" `{ titleId }` (204, idempotent) and its undo |
+
+Model features answer **429** (`Daily AI limit reached`) when the daily allowance is spent; "For you" instead falls back to code-built reasons and reports `aiUnavailable: quota`.
+
 ## 7. Operations
 `GET /health` (liveness) · `GET /ready` (DB + source-adapter status).
 

@@ -56,6 +56,12 @@ erDiagram
 **import_job**: `id`, `user_id` (cascade on delete), `source` (`akiba_json|akiba_csv|myanimelist_xml|anilist_xml`), `policy` (`keep_mine|newer_wins|overwrite`), `status` (`running|done`), `total`, `added`, `updated`, `skipped`, `not_found`, `failed` (counters; CHECK `>= 0`), `warnings` (text[]), `created_at`, `finished_at`.
 **import_item**: one row for every title of an import that could not be matched locally. `id`, `job_id` (cascade), `user_id`, `position` (row in the file, `>= 1`), `name`, `anilist_id` / `mal_id` / `kitsu_id` (nullable), `state` (`pending|added|updated|skipped|not_found|failed`), `reason`, `row` (jsonb: the validated row, so it can be applied once the title is known), `attempts` (CHECK `>= 0`), `last_attempt_at`. Looked up in batches by the `import-resolve` job; the job is `done` when no item is `pending`. Rows with no usable ID are counted `not_found` straight away; a title a file lists twice is imported once and the repeat is `skipped`.
 
+### AI (optional features; proposed addendum)
+**ai_consent**: `user_id` (PK), `recommendations` (bool, default false), `policy_version`, `consented_at`, `updated_at`. Deleted with the user.
+**ai_usage**: (`user_id`, `day` UTC date) PK, `requests`, `input_tokens`, `output_tokens`; check: all counts ≥ 0. Incremented atomically (`INSERT … ON CONFLICT … WHERE used < limit`) so parallel calls cannot pass the daily cap.
+**ai_recommendation_cache**: (`user_id`, `kind`, `input_hash`) PK, `payload` (jsonb: validated ranking and reasons), `model`, `generated_at`, `expires_at` (index). The hash covers the exact prompt, so a meaningful library change misses the cache. Rows are deleted when consent is revoked.
+**ai_dismissal**: (`user_id`, `title_id`) PK, `created_at`; "not interested" in a pick.
+
 ## 3. Event types and payloads
 | `type` | Payload |
 |---|---|

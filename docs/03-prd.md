@@ -113,3 +113,18 @@ All v0.1–v0.4 acceptance criteria pass; NFR targets in the [SRS](04-srs.md) me
 
 ## 11. Open items
 See [Decisions §4](02-decisions.md). Recommendation engine design is a separate PRD addendum before post-MVP work.
+
+## 12. Addendum: AI features (first slice, proposed; owner approval pending)
+Source: [plans/ai-modules.md](plans/ai-modules.md). Everything here is optional: with no AI configured, or with no consent, Akiba behaves as before and the "For you" picks still work.
+| ID | Requirement |
+|---|---|
+| FR-AI-001 | The server builds a taste profile from the user's own list by code (statuses, ratings, favourites, genres; tags are not stored, so genres only). |
+| FR-AI-002 | "For you" candidates are real catalog titles that are not on the user's shelf, not dismissed, and respect the adult setting. Each card carries a reason built from the user's data. |
+| FR-AI-003 | The picks work without consent and without a model call; the UI does not mention AI when the reasons come from code. |
+| FR-AI-004 | Sending list data to the model provider needs the user's explicit, per-feature consent, recorded against a versioned policy text. A consent given to an older version no longer counts. |
+| FR-AI-005 | Turning consent off stops sending at once and deletes the saved AI-written text for that user. |
+| FR-AI-006 | The model may only re-rank and rephrase the candidate IDs the server gave it. Output is validated strictly; an unknown or repeated ID, or an over-long reason, rejects the answer and the code-built reasons are used. Cards are always rendered from catalog rows. |
+| FR-AI-007 | Reasons written by the model are marked "AI-written" wherever they appear. |
+| FR-AI-008 | Model calls have a daily per-user limit; when it is used up the picks continue with code-built reasons and the status endpoint says when the count resets. |
+| FR-AI-009 | A user can dismiss a pick ("not interested"); the dismissal persists and can be undone. |
+| FR-AI-010 | Untrusted text (titles, genres) reaches the model only inside escaped `<data>` blocks, within a size budget, by local ids; never email, name, reviews, notes or credentials. |
