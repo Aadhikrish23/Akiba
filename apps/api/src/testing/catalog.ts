@@ -4,6 +4,7 @@ import { createLogger } from '../lib/logger.js';
 import { createAccountModule } from '../modules/account/index.js';
 import { createInboxModule } from '../modules/inbox/index.js';
 import { createLibraryModule } from '../modules/library/index.js';
+import { createImportModule, type ImportModule } from '../modules/libraryImport/index.js';
 import { createTitlesModule, type TitlesModule } from '../modules/titles/index.js';
 import { createAniListAdapter } from '../sources/anilist/anilistAdapter.js';
 import { SourceGateway } from '../sources/gateway.js';
@@ -36,6 +37,8 @@ export interface CatalogTestApp extends AuthTestApp {
   readonly time: ManualTime;
   /** The discovery service, for the jobs that use it (metadata refresh). */
   readonly titles: TitlesModule['service'];
+  /** The library import, for the job that looks up titles (`resolvePending`). */
+  readonly libraryImport: ImportModule['service'];
   readonly logger: ReturnType<typeof createLogger>;
   /** Register and log in a fresh user; resolves with their bearer header. */
   signIn(label?: string): Promise<{ readonly userId: string; readonly auth: string }>;
@@ -95,6 +98,7 @@ export async function buildCatalogTestApp(options: {
   });
   const logger = createLogger({ level: 'silent', destination: new LogSink() });
   let titlesModule: TitlesModule | undefined;
+  let importModule: ImportModule | undefined;
   const app = await buildAuthTestApp({
     db: options.db,
     extraRouters: (auth, context) => [
@@ -107,6 +111,13 @@ export async function buildCatalogTestApp(options: {
       // The library runs on the real clock: its ordering and dates are what its tests check.
       createLibraryModule({ db: options.db, authenticated: auth.authenticated }).router,
       createInboxModule({ db: options.db, authenticated: auth.authenticated }).router,
+      (importModule = createImportModule({
+        db: options.db,
+        gateway,
+        logger,
+        authenticated: auth.authenticated,
+        rateLimitStore: context.rateLimitStore,
+      })).router,
       (titlesModule = createTitlesModule({
         config: testConfig(),
         db: options.db,
@@ -117,7 +128,9 @@ export async function buildCatalogTestApp(options: {
       })).router,
     ],
   });
-  if (titlesModule === undefined) throw new Error('the titles module was not built');
+  if (titlesModule === undefined || importModule === undefined) {
+    throw new Error('the titles module was not built');
+  }
   return {
     ...app,
     anilist,
@@ -125,6 +138,7 @@ export async function buildCatalogTestApp(options: {
     gateway,
     time,
     titles: titlesModule.service,
+    libraryImport: importModule.service,
     logger,
     async signIn(label = 'catalog') {
       const credentials = newCredentials(label);

@@ -1,5 +1,6 @@
 import type { DbClient } from '../db/index.js';
 import type { Logger } from '../lib/logger.js';
+import type { ImportService } from '../modules/libraryImport/index.js';
 import type { TitlesService } from '../modules/titles/index.js';
 import type { SourceGateway } from '../sources/index.js';
 import { syncAiring } from './airingSync.js';
@@ -22,6 +23,8 @@ export interface JobsOptions {
   readonly db: DbClient;
   readonly gateway: SourceGateway;
   readonly titles: TitlesService;
+  /** The library import's lookup step; without it the `import-resolve` job is not scheduled. */
+  readonly libraryImport?: Pick<ImportService, 'resolvePending'>;
   readonly logger: Logger;
   readonly now?: () => Date;
   readonly timers?: Timers;
@@ -36,7 +39,9 @@ export interface JobsOptions {
  *  - `metadata-refresh` (every 6 h): re-read shelved titles whose copy has outlived its time to
  *    live (6 h while airing, 7 days once over), so an airing title is refreshed several times a day
  *    and a finished one about weekly, with a request budget per run;
- *  - `account-cleanup` (daily): expired tokens, and accounts past their deletion grace period.
+ *  - `account-cleanup` (daily): expired tokens, and accounts past their deletion grace period;
+ *  - `import-resolve` (every 30 s, when the library import is wired): looks up the titles of
+ *    uploaded lists that Akiba has not seen yet, in batches within the sources' rate limits.
  *
  * `mapping-refresh` (weekly) is still the `mapping:import` command, run by hand or by the host's
  * own cron: it downloads a dataset and belongs to a deployment decision (doc 10 §M7).
@@ -44,7 +49,7 @@ export interface JobsOptions {
 export function createJobs(options: JobsOptions): Job[] {
   const now = options.now ?? (() => new Date());
   const { db } = options;
-  return [
+  const jobs: Job[] = [
     {
       name: 'airing-sync',
       everyMs: 15 * MINUTE,
@@ -83,6 +88,16 @@ export function createJobs(options: JobsOptions): Job[] {
       },
     },
   ];
+  const libraryImport = options.libraryImport;
+  if (libraryImport !== undefined) {
+    jobs.push({
+      name: 'import-resolve',
+      everyMs: 30_000,
+      firstRunAfterMs: 15_000,
+      run: async () => ({ ...(await libraryImport.resolvePending()) }),
+    });
+  }
+  return jobs;
 }
 
 export function createJobScheduler(options: JobsOptions): Scheduler {

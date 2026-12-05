@@ -41,7 +41,12 @@ describe('loadEnv', () => {
         hibpEnabled: false,
       },
       email: { provider: 'console', devPrintLinks: false, webBaseUrl: 'http://localhost:5173' },
-      sources: { anilistUrl: undefined, jikanUrl: undefined, timeoutMs: 5_000 },
+      sources: {
+        anilistUrl: undefined,
+        jikanUrl: undefined,
+        kitsuUrl: undefined,
+        timeoutMs: 5_000,
+      },
       jobs: { enabled: false },
     });
   });
@@ -290,6 +295,7 @@ describe('loadEnv: metadata sources (T12)', () => {
     expect(config.sources).toEqual({
       anilistUrl: 'http://localhost:4000/graphql',
       jikanUrl: 'https://jikan.internal/v4',
+      kitsuUrl: undefined,
       timeoutMs: 2500,
     });
   });

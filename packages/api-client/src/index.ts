@@ -12,11 +12,14 @@ import {
   resetPasswordResponseSchema,
   verifyEmailResponseSchema,
   genresResponseSchema,
+  episodeInfoResponseSchema,
   deleteAccountResponseSchema,
   historyResponseSchema,
   libraryCountsSchema,
   libraryEntryResponseSchema,
+  homeOrderResponseSchema,
   libraryListResponseSchema,
+  scheduleResponseSchema,
   progressResponseSchema,
   restoreAccountResponseSchema,
   shareCreatedSchema,
@@ -36,7 +39,14 @@ import {
   studioResponseSchema,
   titleCharactersResponseSchema,
   acceptedResponseSchema,
+  importJobResponseSchema,
+  importListResponseSchema,
+  importPreviewResponseSchema,
   type AcceptedResponse,
+  type ImportJob,
+  type ImportPolicy,
+  type ImportPreview,
+  type ImportSource,
   type AuthUser,
   type ChangePasswordRequest,
   type ForgotPasswordRequest,
@@ -46,6 +56,9 @@ import {
   type Platform,
   type ReadyResponse,
   type RefreshResponse,
+  type ScheduleBreak,
+  type ScheduleQuery,
+  type ScheduleSlot,
   type RegisterRequest,
   type RegisterResponse,
   type ResetPasswordRequest,
@@ -86,6 +99,7 @@ import {
   type FranchiseResponse,
   type StudioResponse,
   type StudioTitlesQuery,
+  type EpisodeInfoResponse,
   type TitleCharactersResponse,
 } from '@akiba/shared';
 import { ApiError, ContractError, NetworkError, NotSignedInError } from './errors.js';
@@ -175,6 +189,8 @@ export interface TitlesApi {
   relations(titleId: string): Promise<RelationsResponse>;
   /** The main cast with voice actors (`GET /titles/:titleId/characters`). */
   characters(titleId: string): Promise<TitleCharactersResponse>;
+  /** The name and synopsis of one episode (`GET /titles/:titleId/episodes/:episode`). */
+  episode(titleId: string, episode: number): Promise<EpisodeInfoResponse>;
   genres(): Promise<string[]>;
 }
 
@@ -201,11 +217,21 @@ export interface LibraryApi {
   list(params?: Partial<LibraryListQuery>): Promise<LibraryListResponse>;
   favorites(params?: Partial<LibraryListQuery>): Promise<LibraryListResponse>;
   counts(): Promise<LibraryCounts>;
+  /**
+   * The episodes of your Watching and Planned titles that air in `[from, to)` (ISO, UTC, at most 43
+   * days), as announced, plus the releasing ones that have no upcoming episode on record.
+   */
+  schedule(query: ScheduleQuery): Promise<{ slots: ScheduleSlot[]; onBreak: ScheduleBreak[] }>;
   get(entryId: string): Promise<LibraryEntryResponse['data']>;
   /** 409 `ALREADY_IN_LIBRARY` (with `entryId`) if it is already there. */
   add(titleId: string, status: EntryStatus): Promise<LibraryEntryResponse['data']>;
   update(entryId: string, changes: UpdateEntryRequest): Promise<LibraryEntryResponse['data']>;
   remove(entryId: string): Promise<void>;
+  /**
+   * Save Home's arrangement in one request: `entryIds` are the pinned shows, featured first (at most
+   * `HOME_MAX_PINS`, all Watching). Every other entry is unpinned. Resolves to the saved order.
+   */
+  setHomeOrder(entryIds: readonly string[]): Promise<string[]>;
   progress(entryId: string, request: ProgressRequest): Promise<ProgressResponse>;
   setEpisodesTotal(entryId: string, total: number): Promise<LibraryEntryResponse['data']>;
   clearEpisodesTotal(entryId: string): Promise<LibraryEntryResponse['data']>;
@@ -218,6 +244,18 @@ export interface AccountApi {
   /** Asks for the password again; schedules erasure after the grace period. */
   deleteAccount(password: string): Promise<DeleteAccountResponse>;
   exportFile(format: 'json' | 'csv'): Promise<DownloadedFile>;
+  /**
+   * Read a list file (Akiba's export, MyAnimeList's or AniList's XML, `.gz` too) and say what an
+   * import would do. Nothing is saved. The file is sent as it is.
+   */
+  previewImport(source: ImportSource, file: Blob): Promise<ImportPreview>;
+  /** Import the file; matched titles are on the shelf when this resolves, the rest are looked up in the background. */
+  startImport(source: ImportSource, policy: ImportPolicy, file: Blob): Promise<ImportJob>;
+  getImport(importId: string): Promise<ImportJob>;
+  /** The newest few imports, newest first (to pick up one that was started before the page was closed). */
+  listImports(): Promise<ImportJob[]>;
+  /** The titles an import could not find, as a CSV. */
+  importReport(importId: string): Promise<DownloadedFile>;
   getShare(): Promise<ShareStatus>;
   putShare(scope: ShareScope): Promise<ShareCreated>;
   revokeShare(): Promise<void>;
@@ -259,6 +297,8 @@ export interface ApiClient {
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+/** An import reads a file of up to 5 MB and may write thousands of rows before it answers. */
+const UPLOAD_TIMEOUT_MS = 120_000;
 /** An access token this close to expiry is renewed before use, not after a 401. */
 const EXPIRY_MARGIN_MS = 30_000;
 
@@ -278,6 +318,10 @@ interface CallOptions {
   readonly authenticated?: boolean;
   /** Resolve with the body as text plus its headers (a file download), not as JSON. */
   readonly raw?: boolean;
+  /** Send this file as the raw request body (an import) instead of JSON. */
+  readonly upload?: Blob;
+  /** Overrides the default timeout (an upload and its processing take longer than a read). */
+  readonly timeoutMs?: number;
 }
 
 function retryAfterSeconds(response: Response): number | undefined {
@@ -375,8 +419,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       [CLIENT_HEADER]: clientHeader,
     };
     if (bearer !== undefined) headers['Authorization'] = `Bearer ${bearer}`;
-    let body: string | undefined;
-    if (req.body !== undefined) {
+    let body: string | Blob | undefined;
+    if (req.upload !== undefined) {
+      headers['Content-Type'] = 'application/octet-stream';
+      body = req.upload;
+    } else if (req.body !== undefined) {
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify(req.body);
     }
@@ -384,7 +431,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       controller.abort();
-    }, timeoutMs);
+    }, req.timeoutMs ?? timeoutMs);
     try {
       let response: Response;
       let text: string;
@@ -630,6 +677,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       const path = `/titles/${id(titleId)}/characters`;
       return parse(titleCharactersResponseSchema, path, await get(path));
     },
+    async episode(titleId, episode) {
+      const path = `/titles/${id(titleId)}/episodes/${String(Math.trunc(episode))}`;
+      return parse(episodeInfoResponseSchema, path, await get(path));
+    },
     async genres() {
       return parse(genresResponseSchema, '/genres', await get('/genres')).data;
     },
@@ -702,12 +753,25 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     async counts() {
       return parse(libraryCountsSchema, '/library/counts', await get('/library/counts')).data;
     },
+    async schedule(query) {
+      const response = parse(
+        scheduleResponseSchema,
+        '/library/schedule',
+        await get('/library/schedule', query),
+      );
+      return { slots: response.data, onBreak: response.onBreak };
+    },
     get: (entryId) => entryOf(entryPath(entryId), get(entryPath(entryId))),
     add: (titleId, status) => entryOf('/library', send('POST', '/library', { titleId, status })),
     update: (entryId, changes) =>
       entryOf(entryPath(entryId), send('PATCH', entryPath(entryId), changes)),
     async remove(entryId) {
       await send('DELETE', entryPath(entryId));
+    },
+    async setHomeOrder(entryIds) {
+      const path = '/library/home-order';
+      return parse(homeOrderResponseSchema, path, await send('PUT', path, { entryIds })).data
+        .entryIds;
     },
     async progress(entryId, request) {
       const path = `${entryPath(entryId)}/progress`;
@@ -748,6 +812,52 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         text: raw.text,
         contentType: raw.contentType,
         filename: filenameOf(raw.disposition, `akiba-export.${format}`),
+      };
+    },
+    async previewImport(source, file) {
+      return parse(
+        importPreviewResponseSchema,
+        '/me/import/preview',
+        await call({
+          method: 'POST',
+          path: withQuery('/me/import/preview', { source }),
+          authenticated: true,
+          upload: file,
+          timeoutMs: UPLOAD_TIMEOUT_MS,
+        }),
+      ).data;
+    },
+    async startImport(source, policy, file) {
+      return parse(
+        importJobResponseSchema,
+        '/me/import',
+        await call({
+          method: 'POST',
+          path: withQuery('/me/import', { source, policy }),
+          authenticated: true,
+          upload: file,
+          timeoutMs: UPLOAD_TIMEOUT_MS,
+        }),
+      ).data;
+    },
+    async getImport(importId) {
+      const path = `/me/import/${id(importId)}`;
+      return parse(importJobResponseSchema, path, await get(path)).data;
+    },
+    async listImports() {
+      return parse(importListResponseSchema, '/me/import', await get('/me/import')).data;
+    },
+    async importReport(importId) {
+      const raw = (await call({
+        method: 'GET',
+        path: `/me/import/${id(importId)}/report.csv`,
+        authenticated: true,
+        raw: true,
+      })) as RawBody;
+      return {
+        text: raw.text,
+        contentType: raw.contentType,
+        filename: filenameOf(raw.disposition, 'akiba-import-not-found.csv'),
       };
     },
     async getShare() {

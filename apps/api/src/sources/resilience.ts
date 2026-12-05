@@ -1,4 +1,4 @@
-import { SourceError, type BreakerState, type SourceName } from './types.js';
+import { SourceError, type BreakerState, type ProviderName } from './types.js';
 
 /**
  * The resilience toolkit of the source layer (doc 05 §4): per-source token bucket, circuit
@@ -72,7 +72,7 @@ export class TokenBucket {
 // ── Circuit breaker ───────────────────────────────────────────────────────
 
 export interface CircuitBreakerOptions {
-  readonly source: SourceName;
+  readonly source: ProviderName;
   /** Consecutive failures that open the breaker. Default 5. */
   readonly failureThreshold?: number;
   /** How long it stays open. Default 60 s. */
@@ -87,7 +87,7 @@ export interface CircuitBreakerOptions {
  * (half-open): success closes the breaker, failure opens it again.
  */
 export class CircuitBreaker {
-  readonly #source: SourceName;
+  readonly #source: ProviderName;
   readonly #threshold: number;
   readonly #openMs: number;
   readonly #now: Clock;
@@ -222,11 +222,13 @@ export class Coalescer {
 // ── HTTP ──────────────────────────────────────────────────────────────────
 
 export interface HttpOptions {
-  readonly source: SourceName;
+  readonly source: ProviderName;
   readonly fetch?: typeof fetch;
   /** Default 5 s (doc 05 §4). */
   readonly timeoutMs?: number;
   readonly userAgent?: string;
+  /** Default `application/json` (JSON:API services insist on their own type). */
+  readonly accept?: string;
 }
 
 function parseRetryAfter(response: Response): number | undefined {
@@ -265,7 +267,7 @@ export function createHttpJson(options: HttpOptions) {
       let response: Response;
       let text: string;
       try {
-        const headers: Record<string, string> = { Accept: 'application/json' };
+        const headers: Record<string, string> = { Accept: options.accept ?? 'application/json' };
         if (options.userAgent !== undefined) headers['User-Agent'] = options.userAgent;
         if (init.body !== undefined) headers['Content-Type'] = 'application/json';
         response = await fetchImpl(url, {
@@ -336,7 +338,7 @@ export function createHttpJson(options: HttpOptions) {
 // ── Composition ───────────────────────────────────────────────────────────
 
 export interface ResilientClientOptions {
-  readonly source: SourceName;
+  readonly source: ProviderName;
   readonly bucket: TokenBucket;
   readonly breaker: CircuitBreaker;
   readonly sleep?: Sleep;

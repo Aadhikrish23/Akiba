@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Akiba · feedback round · proposed fixes (mock)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@300..900&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../desktop-redesign/ticket-night.css">
+<style>
+  body { padding: 32px clamp(16px, 4vw, 56px) 80px; max-width: 1180px; margin: 0 auto; }
+  h1 { font: 900 clamp(36px, 5vw, 60px)/.95 var(--display); text-transform: uppercase; margin: 0 0 8px; }
+  .lede { color: var(--mute); max-width: 70ch; margin: 0 0 36px; }
+  section { margin: 0 0 64px; padding-top: 28px; border-top: 1.5px solid var(--rule); }
+  h2 { font: 800 28px/1 var(--display); text-transform: uppercase; letter-spacing: .03em; margin: 0 0 6px; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  h2 .n { color: var(--punch); }
+  .why { color: var(--mute); margin: 0 0 18px; max-width: 78ch; }
+  .why b, .note b { color: var(--text); font-weight: 500; }
+  .note { color: var(--mute); font-size: 13.5px; margin: 14px 0 0; max-width: 78ch; }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; align-items: start; }
+  .lab { font: 700 11px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--mute); margin: 0 0 8px; display: block; }
+  .lab.new { color: var(--punch); }
+  .box { border: 1.5px solid var(--rule); border-radius: 14px; background: var(--night-2); padding: 18px; }
+  .btn { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1.5px solid var(--rule); background: transparent; color: var(--text); font: 700 14px var(--sans); cursor: pointer; }
+  .btn.fill { background: var(--punch); color: var(--on-punch); border-color: var(--punch); }
+  .btn.sm { min-height: 36px; padding: 0 14px; font-size: 13px; }
+  .grip { width: 28px; height: 36px; display: grid; place-items: center; color: var(--mute); cursor: grab; letter-spacing: -2px; font-size: 18px; user-select: none; }
+  .cov { background: var(--night-3); border-radius: 8px; overflow: hidden; aspect-ratio: 2/3; }
+  .cov img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .tag { font: 700 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+
+  /* 1 home */
+  .hero { display: grid; grid-template-columns: 150px 1fr; gap: 20px; background: #e4a128; color: var(--ink); border-radius: 14px; padding: 18px; position: relative; filter: drop-shadow(0 16px 18px oklch(0% 0 0 / .35)); }
+  .hero h3 { font: 900 38px/.95 var(--display); text-transform: uppercase; margin: 4px 0 8px; }
+  .hero p { margin: 0 0 12px; font-size: 14px; max-width: 54ch; }
+  .hero .grip { color: oklch(19% .04 265 / .6); position: absolute; top: 10px; right: 10px; }
+  .hero .btn { border-color: var(--ink); color: var(--ink); }
+  .hero .btn.fill { background: var(--ink); color: var(--punch); }
+  .drop { margin: 14px 0 6px; border: 2px dashed var(--punch); border-radius: 14px; padding: 12px; text-align: center; color: var(--punch); font-weight: 700; font-size: 14px; background: oklch(90% .15 165 / .07); }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 14px; }
+  .mini { display: grid; grid-template-columns: 56px 1fr auto; gap: 12px; align-items: center; border: 1.5px solid var(--rule); border-radius: 12px; padding: 10px 8px 10px 4px; background: var(--night-2); }
+  .mini b { font-weight: 500; display: block; line-height: 1.2; }
+  .mini span { color: var(--mute); font-size: 12.5px; }
+  .mini.lift { transform: rotate(-2deg) translateY(-6px); box-shadow: 0 20px 30px -10px oklch(0% 0 0 / .7); border-color: var(--punch); }
+  .mini .menu { display: grid; gap: 4px; }
+
+  /* 2 episode count + 3 rating */
+  .shelf { background: #e4a128; color: var(--ink); border-radius: 14px; padding: 16px 18px; display: grid; gap: 12px; max-width: 360px; }
+  .shelf .stepper { display: flex; align-items: center; gap: 10px; }
+  .shelf .stepper b { font: 900 40px/1 var(--display); }
+  .shelf .plus { width: 52px; height: 52px; border-radius: 50%; background: var(--ink); color: var(--punch); display: grid; place-items: center; font: 900 28px var(--display); }
+  .old-link { text-decoration: underline; font-size: 13.5px; }
+  .ghost { appearance: none; display: inline-flex; gap: 6px; align-items: center; min-height: 40px; padding: 0 14px; border: 1.5px solid var(--ink); border-radius: 999px; background: transparent; color: var(--ink); font: 700 13px var(--sans); }
+  .rate { position: relative; display: inline-block; }
+  .rate .btn { background: var(--night-2); }
+  .menu-open { margin-top: 8px; width: 230px; background: var(--night-2); border: 1.5px solid var(--rule); border-radius: 14px; padding: 6px; box-shadow: 0 20px 34px -12px oklch(0% 0 0 / .7); display: grid; }
+  .menu-open div { display: flex; justify-content: space-between; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 9px; font-weight: 500; }
+  .menu-open div .s { color: var(--mute); font-size: 12.5px; }
+  .menu-open div.sel { background: var(--night-3); font-weight: 700; }
+  .menu-open div.sel::after { content: "✓"; color: var(--punch); }
+  .native { background: #fff; color: #111; border: 1px solid #aaa; width: 230px; font: 14px Arial; box-shadow: 0 4px 8px #0006; }
+  .native div { padding: 5px 8px; } .native .on { background: #0a64d6; color: #fff; }
+
+  /* 4 timeline */
+  .cal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .month { border: 1.5px solid var(--rule); border-radius: 12px; padding: 12px; background: var(--night-2); }
+  .month h4 { margin: 0 0 8px; font: 800 18px var(--display); text-transform: uppercase; letter-spacing: .04em; }
+  .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; font-size: 11px; text-align: center; color: var(--mute); }
+  .days i { font-style: normal; aspect-ratio: 1; display: grid; place-items: center; border-radius: 6px; }
+  .days i.real { background: var(--punch); color: var(--on-punch); font-weight: 700; }
+  .days i.fake { border: 1.5px dashed var(--mute); color: var(--text); }
+  .brk { margin: 8px 0 0; padding: 8px 10px; border-radius: 9px; background: var(--night-3); font-size: 12.5px; }
+  .brk b { color: var(--punch); font-weight: 700; }
+  .none { margin: 8px 0 0; color: var(--mute); font-size: 12.5px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--mute); margin-top: 10px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; margin-right: 6px; vertical-align: -2px; }
+
+  /* 6 title page phones */
+  .phones { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .phone { width: 280px; border: 2px solid var(--rule); border-radius: 26px; padding: 12px; background: var(--night); }
+  .phone .blk { border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 12.5px; background: var(--night-2); border: 1.5px solid var(--rule); position: relative; }
+  .phone .blk em { position: absolute; right: 10px; top: 8px; font: 700 10.5px var(--sans); color: var(--mute); font-style: normal; letter-spacing: .06em; }
+  .phone .blk b { display: block; font: 800 15px var(--display); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 4px; }
+  .phone .shelfblk { background: #e4a128; color: var(--ink); border-color: #e4a128; }
+  .phone .shelfblk em { color: oklch(19% .04 265 / .65); }
+  .phone .chips2 { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .phone .chips2 span { border: 1.5px solid currentColor; border-radius: 999px; padding: 3px 9px; font-size: 11.5px; font-weight: 700; }
+  .total { margin-top: 8px; font: 700 12px var(--sans); color: var(--mute); }
+  .total b { color: var(--punch); font-size: 16px; }
+
+  /* 7 completed */
+  .done-line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .sel-fake { display: inline-flex; gap: 8px; align-items: center; min-height: 40px; padding: 0 14px; border: 1.5px solid var(--rule); border-radius: 10px; font-weight: 700; }
+  .badge { background: var(--punch); color: var(--on-punch); border-radius: 6px; padding: 3px 8px; }
+  .poster { position: relative; width: 120px; }
+  .poster .cov { box-shadow: 0 14px 18px -8px oklch(0% 0 0 / .6); }
+  .poster .tick { position: absolute; right: 6px; top: 6px; width: 28px; height: 28px; border-radius: 50%; background: var(--punch); color: var(--on-punch); display: grid; place-items: center; font-weight: 900; }
+  .poster .oldtag { position: absolute; left: 6px; bottom: 6px; background: oklch(0% 0 0 / .75); padding: 3px 7px; border-radius: 5px; }
+
+  /* 8 import */
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; counter-reset: s; }
+  .steps .box { counter-increment: s; }
+  .steps .box::before { content: "Step " counter(s); font: 700 11px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--punch); }
+  .src { display: grid; gap: 8px; margin: 10px 0 14px; }
+  .src label { display: flex; justify-content: space-between; gap: 10px; align-items: center; border: 1.5px solid var(--rule); border-radius: 10px; padding: 10px 12px; }
+  .src label.on { border-color: var(--punch); background: oklch(90% .15 165 / .07); }
+  .src small { color: var(--mute); }
+  .drop2 { border: 2px dashed var(--rule); border-radius: 12px; padding: 18px; text-align: center; color: var(--mute); }
+  .counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; text-align: center; }
+  .counts div { border-radius: 10px; background: var(--night-3); padding: 10px 4px; }
+  .counts b { display: block; font: 900 30px/1 var(--display); }
+  .counts span { font-size: 12px; color: var(--mute); }
+  .pol { display: grid; gap: 6px; font-size: 13.5px; margin-bottom: 12px; }
+  .bar { height: 8px; background: var(--night-3); border-radius: 4px; overflow: hidden; margin: 10px 0; }
+  .bar i { display: block; height: 100%; width: 72%; background: var(--punch); }
+  table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.t td { padding: 7px 4px; border-top: 1px solid var(--rule); }
+  table.t td:last-child { text-align: right; color: var(--mute); }
+</style>
+</head>
+<body>
+<h1>Proposed fixes</h1>
+<p class="lede">Eight items from your review, each with the problem, how I'd fix it and a picture. Nothing here is built yet. The rating control, the search clear button, the seasonal chart and the episode-count link are already being fixed separately, so their sections show the direction only.</p>
+
+<!-- 1 -->
+<section>
+  <h2><span class="n">1</span> Homepage: drag a favourite up to the big ticket</h2>
+  <p class="why"><b>Now:</b> the big ticket is just the most recently updated show you're watching. <b>Fix:</b> you pin shows in the order you like; the first pin is the big ticket, unpinned shows follow by recent activity. Drag by the grip handle, and every small ticket also has a <b>Make featured</b> button, which is the keyboard and screen-reader way and works on phones too. The choice is saved to your account, so it follows you across devices.</p>
+  <div class="box">
+    <div class="hero">
+      <span class="grip" title="Drag to reorder">⋮⋮</span>
+      <div class="cov"><img src="../desktop-redesign/covers/100166.jpg" alt=""></div>
+      <div>
+        <span class="tag">Featured · Ep 1,173 of ?</span>
+        <h3>One Piece</h3>
+        <p>Synopsis, next episode and the quick +1 live here, only for the featured show.</p>
+        <button class="btn fill sm">+1 episode</button> <button class="btn sm">Watch</button>
+      </div>
+    </div>
+    <div class="drop">Drop here to make it the featured ticket</div>
+    <div class="row">
+      <div class="mini lift"><span class="grip">⋮⋮</span><div class="cov" style="width:44px"><img src="../desktop-redesign/covers/101922.jpg" alt=""></div><div><b>Frieren</b><span>Ep 24 of 28</span></div></div>
+      <div class="mini"><span class="grip">⋮⋮</span><div class="cov" style="width:44px"><img src="../desktop-redesign/covers/104276.jpg" alt=""></div><div><b>Dandadan</b><span>Ep 9 of 12</span></div><button class="btn sm">★ Make featured</button></div>
+      <div class="mini"><span class="grip">⋮⋮</span><div class="cov" style="width:44px"><img src="../desktop-redesign/covers/105156.jpg" alt=""></div><div><b>Solo Leveling</b><span>Ep 3 of 12</span></div><button class="btn sm">★ Make featured</button></div>
+    </div>
+  </div>
+  <p class="note"><b>Build:</b> a new <code>homeRank</code> field on each library entry (one database migration), drag via the @dnd-kit library (touch and keyboard built in, announces "Frieren moved to featured"), buttons as the always-available path, Home loads pinned shows plus the latest few. Drag is tested in the browser suite, the buttons in unit tests.</p>
+</section>
+
+<!-- 2 -->
+<section>
+  <h2><span class="n">2</span> "Episode count looks wrong?" gets a real button</h2>
+  <p class="why">An underlined sentence reads as decoration. It becomes a small outlined button with a pencil icon that opens the same fix (type the right total, we remember it), and it shows the number it is about, so the reason it exists is visible.</p>
+  <div class="pair">
+    <div><span class="lab">Before</span><div class="shelf"><div class="stepper"><b>1,173</b><span>/ 1,180</span></div><a class="old-link">Episode count looks wrong?</a></div></div>
+    <div><span class="lab new">After</span><div class="shelf"><div class="stepper"><b>1,173</b><span>/ 1,180</span></div><span class="ghost">✎ Total 1,180 · Fix</span></div></div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section>
+  <h2><span class="n">3</span> Rating: a themed menu instead of the white browser list</h2>
+  <p class="why">One button showing the current score, opening a dark menu like the Watch menu, with a short word beside each number. Arrow keys, Home/End and Escape work, and it is easy to hit on a phone.</p>
+  <div class="pair">
+    <div><span class="lab">Before</span><div class="native"><div>Not rated</div><div>10 · Masterpiece</div><div class="on">9</div><div>8</div><div>7</div></div></div>
+    <div><span class="lab new">After</span>
+      <div class="rate"><span class="btn">Rating · 9 ▾</span>
+        <div class="menu-open">
+          <div>10 <span class="s">Masterpiece</span></div><div class="sel">9 <span class="s">Great</span></div><div>8 <span class="s">Very good</span></div><div>7 <span class="s">Good</span></div><div>6 <span class="s">Fine</span></div><div>Clear rating</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section>
+  <h2><span class="n">4</span> Airing timeline: stop inventing episodes</h2>
+  <p class="why"><b>It is a real bug.</b> We only store about a week of real air dates. For a show with no known episode total, the calendar then fills every following Sunday for up to three years, and it never knows about breaks. AniList's real schedule for One Piece has a 14-week break after episode 1180, and its announced dates stop at 28 Feb 2027. <b>Fix:</b> the calendar shows only real announced dates (we'll fetch about 12 weeks ahead, and for planned shows too). Past the last announced date it says so instead of guessing, and the schedule drops dates that AniList later removes or moves.</p>
+  <div class="pair">
+    <div><span class="lab">Before (today's behaviour)</span>
+      <div class="cal">
+        <div class="month"><h4>Jan</h4><div class="days"><i class="fake">3</i><i class="fake">10</i><i class="fake">17</i><i class="fake">24</i><i class="fake">31</i></div></div>
+        <div class="month"><h4>Feb</h4><div class="days"><i class="fake">7</i><i class="fake">14</i><i class="fake">21</i><i class="fake">28</i></div></div>
+        <div class="month"><h4>2028…</h4><div class="days"><i class="fake">~</i><i class="fake">~</i><i class="fake">~</i><i class="fake">~</i></div></div>
+      </div>
+      <p class="note">Every Sunday to 2029, even across the break.</p>
+    </div>
+    <div><span class="lab new">After</span>
+      <div class="cal">
+        <div class="month"><h4>Dec</h4><div class="brk"><b>On a break.</b> Next: ep 1181 on 3 Jan</div></div>
+        <div class="month"><h4>Jan</h4><div class="days"><i class="real">3</i><i class="real">10</i><i class="real">17</i><i class="real">24</i><i class="real">31</i></div></div>
+        <div class="month"><h4>Mar</h4><p class="none">No dates announced yet.</p></div>
+      </div>
+      <div class="legend"><span><i style="background:var(--punch)"></i>Announced</span><span><i style="border:1.5px dashed var(--mute)"></i>Guess (removed)</span></div>
+    </div>
+  </div>
+  <p class="note"><b>Build:</b> raise the look-ahead, sync planned shows, delete future rows AniList no longer lists, and drop the 3-year projection (at most a 4-week "expected" fallback when no break is known). The title page and Schedule say "On a break / no date announced". I rewrite the tests that currently lock the projection in, and add ones for a break, a long-runner and removed dates.</p>
+</section>
+
+<section>
+  <h2><span class="n">5</span> Seasonal chart</h2>
+  <p class="why">Being fixed by the other agent: a clearer heading, more size and contrast, but still below the main content. I'll show you the result in the browser rather than a mock.</p>
+</section>
+
+<!-- 6 -->
+<section>
+  <h2><span class="n">6</span> Title page from the Library: far too long on a phone</h2>
+  <p class="why">Measured on a phone (390px): the page is about <b>2,650px</b> tall. The "On your shelf" panel alone is <b>800px</b>, so the synopsis starts almost two screens down. On desktop (1,172px) it's fine, so the fix is for narrow screens. <b>Fix:</b> a compact shelf that keeps status, rating, favourite and progress with +1, and tucks the rest (review, alerts, episode count, viewings, remove) behind a <b>More</b> row. Cast starts with 4 and the facts get tighter. Estimated saving about 900px, so the page is about <b>1,750px</b>.</p>
+  <div class="phones">
+    <div><span class="lab">Before · 2,650px</span>
+      <div class="phone">
+        <div class="blk">Header · cover, title, Watch<em>275</em></div>
+        <div class="blk shelfblk" style="height:190px"><b>On your shelf</b>Status · Rating · Favourite · Alerts · +1 · Edit episode count · Review box · Viewings · Remove<em>800</em></div>
+        <div class="blk">Synopsis + facts<em>514</em></div>
+        <div class="blk">Characters (8) + Show all<em>745</em></div>
+      </div>
+    </div>
+    <div><span class="lab new">After · about 1,750px</span>
+      <div class="phone">
+        <div class="blk">Header · cover, title, Watch<em>275</em></div>
+        <div class="blk shelfblk"><b>On your shelf</b>
+          <div class="chips2"><span>Watching ▾</span><span>★ 9 ▾</span><span>♥</span></div>
+          <div class="total">+1 · <b>1,173</b> / 1,180</div>
+          <div class="chips2"><span>More ▾</span></div><em>220</em></div>
+        <div class="blk">Synopsis + facts (tighter)<em>440</em></div>
+        <div class="blk">Characters (4) + Show all<em>420</em></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7 -->
+<section>
+  <h2><span class="n">7</span> Completed: say it once</h2>
+  <p class="why">Today a finished title says "Completed" in the status dropdown and again in a badge or a line next to it. <b>Fix:</b> on the title page the dropdown is the only "Completed" word, and the line under it becomes "Finished 1 Dec 2026 · 28 of 28 episodes" (with Rewatch). On posters and tickets a small ✓ on the cover replaces the word, with the full text kept for screen readers.</p>
+  <div class="pair">
+    <div><span class="lab">Before</span><div class="box">
+      <div class="done-line"><span class="sel-fake">Completed ▾</span><span class="badge tag">Completed</span></div>
+      <p class="note" style="margin-top:10px">Completed 28 of 28 episodes. <u>Rewatch</u></p>
+      <div class="poster" style="margin-top:14px"><div class="cov"><img src="../desktop-redesign/covers/101922.jpg" alt=""></div><span class="oldtag tag">Completed</span></div>
+    </div></div>
+    <div><span class="lab new">After</span><div class="box">
+      <div class="done-line"><span class="sel-fake">Completed ▾</span></div>
+      <p class="note" style="margin-top:10px">Finished 1 Dec 2026 · 28 of 28 episodes. <u>Rewatch</u></p>
+      <div class="poster" style="margin-top:14px"><div class="cov"><img src="../desktop-redesign/covers/101922.jpg" alt=""></div><span class="tick">✓</span></div>
+    </div></div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section>
+  <h2><span class="n">8</span> Import: bring a list in</h2>
+  <p class="why"><b>Feasible.</b> There is no import today. Our export already carries the AniList and MAL ids, and our statuses and 1–10 scores match MyAnimeList's, so matching is direct. <b>Supported:</b> Akiba's own JSON and CSV (round trip), and MyAnimeList's XML export (also .xml.gz). AniList's export is partial (its scores follow your scoring setting, so I'd warn before rescaling). Kitsu, Simkl and Anime-Planet I couldn't verify, so they come later. Lives in Settings beside Export. Nothing is saved until you confirm.</p>
+  <div class="steps">
+    <div class="box">
+      <h3 style="margin:6px 0 0;font:800 20px var(--display);text-transform:uppercase">Choose a file</h3>
+      <div class="src">
+        <label class="on"><span>Akiba export <small>.json or .csv</small></span><span>●</span></label>
+        <label><span>MyAnimeList <small>.xml / .xml.gz</small></span><span>○</span></label>
+        <label><span>AniList <small>partial, scores need a check</small></span><span>○</span></label>
+      </div>
+      <div class="drop2">Drop a file or <u>browse</u><br><small>Up to 5 MB, 5,000 titles</small></div>
+    </div>
+    <div class="box">
+      <h3 style="margin:6px 0 0;font:800 20px var(--display);text-transform:uppercase">Preview</h3>
+      <div class="counts"><div><b>412</b><span>Will add</span></div><div><b>38</b><span>Already have</span></div><div><b>9</b><span>Not found</span></div></div>
+      <div class="pol"><label>○ Keep what I have</label><label>● Newer change wins</label><label>○ Overwrite from file</label></div>
+      <span class="btn fill">Import 412 titles</span>
+    </div>
+    <div class="box">
+      <h3 style="margin:6px 0 0;font:800 20px var(--display);text-transform:uppercase">Report</h3>
+      <div class="bar"><i></i></div>
+      <p class="note" style="margin:0">Adding titles, 72% done. You can leave this page.</p>
+      <table class="t"><tr><td>Added</td><td>297</td></tr><tr><td>Skipped (already had)</td><td>38</td></tr><tr><td>Not found</td><td>9 · <u>Download list</u></td></tr></table>
+    </div>
+  </div>
+  <p class="note"><b>Build:</b> a preview call that matches by id locally (no waiting on the network), a confirm call that adds the matched rows with their real start and finish dates, and a background step that fetches any unknown titles in batches within the AniList and Jikan rate limits (about 20 calls for 1,000 titles instead of 17 minutes). XML is parsed with doctype and entities refused, uploads are size-capped and every field validated. One database table and one job to add.</p>
+</section>
+
+</body>
+</html>

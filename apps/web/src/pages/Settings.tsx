@@ -9,6 +9,7 @@ import {
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { ImportSection } from '../components/ImportSection';
 import { Button, Field, Notice, Select } from '../components/ui';
 import { describeError } from '../lib/errors';
 import { usePageTitle } from '../lib/page';
@@ -44,13 +45,32 @@ function Feedback({ feedback }: { feedback: ReturnType<typeof useFeedback> }) {
   );
 }
 
-const timeZones = (): string[] => {
+/** "GMT+9" for a zone, so the list says what each name means. */
+function offsetOf(zone: string): string {
   try {
-    return Intl.supportedValuesOf('timeZone');
+    return (
+      new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
+        .formatToParts(new Date())
+        .find((part) => part.type === 'timeZoneName')?.value ?? ''
+    );
   } catch {
-    return [];
+    return '';
   }
-};
+}
+
+/** Every zone the browser knows, plus the one saved on the account (an old free-text value stays selectable). */
+function zoneOptions(saved: string): { value: string; label: string }[] {
+  let names: string[];
+  try {
+    names = Intl.supportedValuesOf('timeZone');
+  } catch {
+    names = [];
+  }
+  const all = new Set(['UTC', ...names, saved]);
+  return [...all]
+    .sort()
+    .map((value) => ({ value, label: `${value} (${offsetOf(value) || 'UTC'})` }));
+}
 
 /** Settings (FR-ACCT-001, FR-EXPT-001, FR-SHARE-001/002, FR-ACCT-002): profile, theme, export, share, delete. */
 export function SettingsPage() {
@@ -58,7 +78,7 @@ export function SettingsPage() {
   const { profile } = useAuth();
   return (
     <div className="grid max-w-3xl gap-12">
-      <h1 className="font-serif text-2xl font-semibold tracking-tight">Settings</h1>
+      <h1 className="h-title">Settings</h1>
       {profile === null ? (
         <p role="status" aria-busy="true" className="text-mute">
           Loading your settings…
@@ -68,6 +88,7 @@ export function SettingsPage() {
           <ProfileSection />
           <ThemeSection />
           <ExportSection />
+          <ImportSection />
           <ShareSection />
           <DeleteSection />
         </>
@@ -87,7 +108,7 @@ function Section({
 }) {
   return (
     <section aria-labelledby={id} className="border-rule grid gap-4 border-t pt-6">
-      <h2 id={id} className="font-serif text-xl font-semibold">
+      <h2 id={id} className="h-section">
         {title}
       </h2>
       {children}
@@ -99,21 +120,24 @@ function ProfileSection() {
   const { profile, updateProfile } = useAuth();
   const feedback = useFeedback();
   const [name, setName] = useState(profile?.displayName ?? '');
-  const [zone, setZone] = useState(profile?.timeZone ?? 'UTC');
   // The two switches answer at once; the save happens behind them.
   const [alerts, setAlerts] = useState(profile?.alertsEnabled ?? true);
   const [adult, setAdult] = useState(profile?.showAdult ?? false);
   const [busy, setBusy] = useState(false);
   if (profile === null) return null;
 
-  const save = (changes: Parameters<typeof updateProfile>[0]) => {
+  // `revert` puts a switch back to what it was when its save fails (the error is still shown).
+  const save = (changes: Parameters<typeof updateProfile>[0], revert?: () => void) => {
     feedback.clear();
     setBusy(true);
     updateProfile(changes)
       .then(() => {
         feedback.ok('Saved.');
       })
-      .catch(feedback.fail)
+      .catch((error: unknown) => {
+        revert?.();
+        feedback.fail(error);
+      })
       .finally(() => {
         setBusy(false);
       });
@@ -152,41 +176,29 @@ function ProfileSection() {
             save({ titleLanguage: event.target.value as TitleLanguage });
           }}
         />
-        <form
-          onSubmit={(event: FormEvent) => {
-            event.preventDefault();
-            save({ timeZone: zone });
-          }}
-          className="flex items-end gap-2"
-        >
-          <div className="flex-1">
-            <Field
-              label="Time zone"
-              list="zones"
-              value={zone}
-              onChange={(event) => {
-                setZone(event.target.value);
-              }}
-              hint="Air times are shown in this zone."
-            />
-            <datalist id="zones">
-              {timeZones().map((value) => (
-                <option key={value} value={value} />
-              ))}
-            </datalist>
-          </div>
-          <Button type="submit" busy={busy}>
-            Save
-          </Button>
-        </form>
+        <div className="grid gap-1.5">
+          <Select
+            label="Time zone"
+            anyLabel=""
+            value={profile.timeZone}
+            options={zoneOptions(profile.timeZone)}
+            onChange={(event) => {
+              save({ timeZone: event.target.value });
+            }}
+          />
+          <p className="text-mute text-sm">Air times are shown in this zone.</p>
+        </div>
       </div>
       <label className="flex items-center gap-2">
         <input
           type="checkbox"
           checked={alerts}
           onChange={(event) => {
+            const previous = alerts;
             setAlerts(event.target.checked);
-            save({ alertsEnabled: event.target.checked });
+            save({ alertsEnabled: event.target.checked }, () => {
+              setAlerts(previous);
+            });
           }}
         />
         Tell me when a new episode of a show I am watching airs
@@ -196,8 +208,11 @@ function ProfileSection() {
           type="checkbox"
           checked={adult}
           onChange={(event) => {
+            const previous = adult;
             setAdult(event.target.checked);
-            save({ showAdult: event.target.checked });
+            save({ showAdult: event.target.checked }, () => {
+              setAdult(previous);
+            });
           }}
           className="mt-1"
         />

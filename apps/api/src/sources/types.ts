@@ -8,6 +8,8 @@
 export type BreakerState = 'closed' | 'open' | 'half_open';
 
 export type SourceName = 'anilist' | 'jikan';
+/** Everyone Akiba asks something of: the title sources, and Kitsu for episodes only. */
+export type ProviderName = SourceName | 'kitsu';
 
 /** Which ID namespace a number belongs to. Jikan serves MyAnimeList data, so its IDs are `mal`. */
 export type IdNamespace = 'anilist' | 'mal' | 'kitsu';
@@ -38,6 +40,12 @@ export interface SourceDate {
 
 /** What search and browse return for each title: enough for a card. */
 export interface SourceTitle {
+  /** How the source says this title relates to others (AniList lists send them, so seasons can be grouped). */
+  readonly relations?: readonly SourceRelation[];
+  /** The Crunchyroll series page, when the source lists one (undefined: the source does not say). */
+  readonly crunchyrollUrl?: string | null;
+  /** Every streaming service the source lists for the show (undefined: the source does not say). */
+  readonly streamingLinks?: readonly { readonly site: string; readonly url: string }[];
   readonly source: SourceName;
   readonly externalIds: ExternalIds;
   readonly kind: TitleKind;
@@ -48,6 +56,8 @@ export interface SourceTitle {
   /** Plain text (markup removed). */
   readonly synopsis: string | null;
   readonly coverUrl: string | null;
+  /** `#rrggbb`, lower case, or null when the source has no colour for the cover. */
+  readonly coverColor: string | null;
   readonly bannerUrl: string | null;
   /** The source's own format label, verbatim. */
   readonly format: string | null;
@@ -78,6 +88,9 @@ export interface SourceRelationTarget {
   readonly externalIds: ExternalIds;
   readonly kind: TitleKind | null;
   readonly title: string | null;
+  /** What the relation edge also tells about the other title, when the source says. */
+  readonly titleEnglish?: string | null;
+  readonly coverUrl?: string | null;
 }
 
 export interface SourceRelation {
@@ -120,6 +133,8 @@ export interface SourceTitleDetail extends SourceTitle {
   readonly characters: readonly SourceCharacter[];
   /** The next episode to air, when the source knows. */
   readonly nextAiring: SourceAiringSlot | null;
+  /** Crunchyroll watch pages of single episodes, as far as the source lists them. */
+  readonly crunchyrollEpisodes?: readonly { readonly episode: number; readonly url: string }[];
 }
 
 /** One scheduled episode of one title (the title is named in the ID namespace of its source). */
@@ -153,6 +168,19 @@ export interface TitleFilters {
   readonly includeAdult?: boolean;
 }
 
+/** A place that can describe one episode, asked by MyAnimeList id. */
+export interface EpisodeSource {
+  readonly name: ProviderName;
+  getEpisode(malId: string, episode: number): Promise<SourceEpisode | null>;
+}
+
+/** What a source says about one episode. Either field may be missing. */
+export interface SourceEpisode {
+  readonly episode: number;
+  readonly name: string | null;
+  readonly synopsis: string | null;
+}
+
 export interface SourceAdapter {
   readonly name: SourceName;
   /** What this source can answer; the gateway only asks for what is listed. */
@@ -170,6 +198,14 @@ export interface SourceAdapter {
     to: Date,
   ): Promise<readonly SourceAiringEpisode[]>;
   getGenres(): Promise<readonly string[]>;
+  /**
+   * Many titles by their own IDs at once (`by` says whose IDs they are), at most 50 per request to
+   * the source. IDs the source does not know are simply absent from the answer. Only sources with
+   * a bulk lookup have it.
+   */
+  getTitlesByIds?(by: 'anilist' | 'mal', ids: readonly string[]): Promise<readonly SourceTitle[]>;
+  /** The name and synopsis of one episode; `null` when the source has none. Only some sources do. */
+  getEpisode?(externalId: string, episode: number): Promise<SourceEpisode | null>;
 }
 
 export type SourceErrorKind =
@@ -197,14 +233,14 @@ export const SOURCE_FAILURE_KINDS: ReadonlySet<SourceErrorKind> = new Set([
 ]);
 
 export class SourceError extends Error {
-  readonly source: SourceName;
+  readonly source: ProviderName;
   readonly kind: SourceErrorKind;
   readonly status: number | undefined;
   /** The wait the source asked for (`Retry-After`), in ms. */
   readonly retryAfterMs: number | undefined;
 
   constructor(options: {
-    readonly source: SourceName;
+    readonly source: ProviderName;
     readonly kind: SourceErrorKind;
     readonly message: string;
     readonly status?: number | undefined;

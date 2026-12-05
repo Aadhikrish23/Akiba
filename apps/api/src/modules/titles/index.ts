@@ -46,6 +46,11 @@ export function createTitlesModule(options: TitlesModuleOptions): TitlesModule {
         userAgent: USER_AGENT,
         ...(config.sources.jikanUrl === undefined ? {} : { url: config.sources.jikanUrl }),
       },
+      kitsu: {
+        timeoutMs: config.sources.timeoutMs,
+        userAgent: USER_AGENT,
+        ...(config.sources.kitsuUrl === undefined ? {} : { url: config.sources.kitsuUrl }),
+      },
       onFallback: ({ operation, primaryError }) => {
         logger.warn(
           { operation, kind: primaryError.kind, source: primaryError.source },

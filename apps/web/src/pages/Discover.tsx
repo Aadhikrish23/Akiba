@@ -1,4 +1,5 @@
 import {
+  seasonOf,
   TITLE_KINDS,
   TITLE_SORTS,
   TITLE_STATUSES,
@@ -6,13 +7,13 @@ import {
   type TitleSort,
   type TitleStatus,
 } from '@akiba/shared';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { TitleResults } from '../components/TitleResults';
-import { Button, Field, Select } from '../components/ui';
+import { SearchField, Select } from '../components/ui';
 import { usePageTitle } from '../lib/page';
-import { KIND_LABEL, STATUS_LABEL, useTitleList } from '../lib/titles';
+import { KIND_LABEL, SEASON_LABEL, STATUS_LABEL, useTitleList } from '../lib/titles';
 
 const SORT_LABEL: Record<TitleSort, string> = {
   popularity: 'Most popular',
@@ -27,6 +28,9 @@ const asStatus = (value: string | null): TitleStatus | undefined =>
 const asSort = (value: string | null): TitleSort | undefined =>
   (TITLE_SORTS as readonly string[]).includes(value ?? '') ? (value as TitleSort) : undefined;
 
+/** How long typing must pause before the search runs (Enter searches at once). */
+const SEARCH_DELAY_MS = 300;
+
 /**
  * Discover (FR-DISC-001, -002, -006): search by name, or browse with filters. The whole state is in
  * the URL, so the back button, a reload and a copied link all show the same list.
@@ -34,6 +38,7 @@ const asSort = (value: string | null): TitleSort | undefined =>
 export function DiscoverPage() {
   usePageTitle('Discover');
   const { client } = useAuth();
+  const now = seasonOf(new Date());
   const [params, setParams] = useSearchParams();
   const q = (params.get('q') ?? '').trim();
   const format = asKind(params.get('format'));
@@ -42,8 +47,10 @@ export function DiscoverPage() {
   const genre = params.get('genre') ?? '';
 
   const [draft, setDraft] = useState(q);
+  // A change to the address (back, a link, Clear search) shows in the box. What you are typing is
+  // left alone: the search trims it, so a trailing space must not be taken away mid-word.
   useEffect(() => {
-    setDraft(q);
+    setDraft((current) => (current.trim() === q ? current : q));
   }, [q]);
   const [genres, setGenres] = useState<string[]>([]);
   useEffect(() => {
@@ -76,14 +83,29 @@ export function DiscoverPage() {
         }),
   );
 
-  const update = (changes: Record<string, string | undefined>) => {
-    const next = new URLSearchParams(params);
-    for (const [name, value] of Object.entries(changes)) {
-      if (value === undefined || value === '') next.delete(name);
-      else next.set(name, value);
-    }
-    setParams(next, { replace: true });
-  };
+  const update = useCallback(
+    (changes: Record<string, string | undefined>) => {
+      const next = new URLSearchParams(params);
+      for (const [name, value] of Object.entries(changes)) {
+        if (value === undefined || value === '') next.delete(name);
+        else next.set(name, value);
+      }
+      setParams(next, { replace: true });
+    },
+    [params, setParams],
+  );
+
+  // Search as you type: once typing pauses, the box is the search.
+  useEffect(() => {
+    const wanted = draft.trim();
+    if (wanted === q) return;
+    const timer = setTimeout(() => {
+      update({ q: wanted });
+    }, SEARCH_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [draft, q, update]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -92,10 +114,29 @@ export function DiscoverPage() {
 
   return (
     <div className="grid gap-8">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h1 className="font-serif text-2xl font-semibold tracking-tight">Discover</h1>
-        <Link to="/discover/season" className="text-sm underline underline-offset-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h1 className="h-title">Discover</h1>
+        {/* Quiet but findable: a bordered pill with an icon and the season it opens on, not a
+            small underlined link lost at the edge of the page. */}
+        <Link
+          to="/discover/season"
+          className="border-rule bg-raised text-ink hover:border-ink hover:bg-raised-2 inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] pr-4 pl-3.5 text-sm font-medium"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            className="size-4 fill-none stroke-current"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <rect x="3.5" y="5" width="17" height="15" rx="2.5" />
+            <path d="M3.5 10h17M8 3v4M16 3v4" />
+          </svg>
           Seasonal chart
+          <span className="text-mute font-normal">
+            {SEASON_LABEL[now.season]} {now.year}
+          </span>
         </Link>
       </div>
 
@@ -105,34 +146,20 @@ export function DiscoverPage() {
         onSubmit={submit}
         className="grid max-w-5xl gap-4"
       >
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-[14rem] flex-1">
-            <Field
-              label="Search by name"
-              type="search"
-              name="q"
-              value={draft}
-              onChange={(event) => {
-                setDraft(event.target.value);
-              }}
-              autoComplete="off"
-            />
-          </div>
-          <Button type="submit" variant="primary">
-            Search
-          </Button>
-          {searching && (
-            <Button
-              type="button"
-              onClick={() => {
-                update({ q: undefined });
-              }}
-            >
-              Clear search
-            </Button>
-          )}
-        </div>
-        <div className="grid gap-3 min-[560px]:grid-cols-2 min-[880px]:grid-cols-4">
+        <SearchField
+          label="Search by name"
+          name="q"
+          value={draft}
+          onChange={(event) => {
+            setDraft(event.target.value);
+          }}
+          onClear={() => {
+            setDraft('');
+            update({ q: undefined });
+          }}
+          autoComplete="off"
+        />
+        <div className="grid grid-cols-2 gap-3 min-[880px]:grid-cols-4">
           <Select
             label="Format"
             anyLabel="Any format"
@@ -184,11 +211,12 @@ export function DiscoverPage() {
       </form>
 
       <section aria-labelledby="results-heading" className="grid gap-4">
-        <h2 id="results-heading" className="font-serif text-xl font-semibold">
+        <h2 id="results-heading" className="h-section">
           {searching ? `Results for “${q}”` : 'Browse'}
         </h2>
         <TitleResults
           state={state}
+          groupSeasons
           label={searching ? 'Search results' : 'Titles'}
           onRetry={retry}
           onLoadMore={loadMore}

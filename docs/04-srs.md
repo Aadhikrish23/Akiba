@@ -114,7 +114,7 @@ Web: evergreen Chrome, Firefox, Safari, Edge. Mobile: iOS and Android via Expo. 
 | ID | Requirement | Pri |
 |---|---|---|
 | FR-EXPT-001 | The system shall export all user data as JSON and library data as CSV. | MVP |
-| FR-EXPT-002 | Export shall be reimportable by Akiba's own format (import UI is post-MVP). | MVP |
+| FR-EXPT-002 | Export shall be reimportable by Akiba's own format (import: Settings → Import a list; also reads MyAnimeList's XML and AniList's partial XML). | MVP |
 | FR-SHARE-001 | The system shall let a verified user create one read-only share link (unguessable token) exposing selected scope (library statuses, ratings yes/no, reviews yes/no). | MVP |
 | FR-SHARE-002 | The user shall be able to revoke/regenerate the link; revocation is immediate. | MVP |
 | FR-SHARE-003 | Shared view shall not expose email, account ID, events or non-selected data. | MVP |

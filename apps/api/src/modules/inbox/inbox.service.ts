@@ -124,8 +124,10 @@ export function createInboxService(options: {
   }
 
   async function markAllRead(userId: string): Promise<ReadAllResponse> {
+    // Only what the list and the count show: hidden adult notifications stay unread.
+    const adult = await adultFor(userId);
     const result = await db.notification.updateMany({
-      where: { userId, readAt: null },
+      where: { userId, readAt: null, ...visible(adult) },
       data: { readAt: now() },
     });
     return { data: { updated: result.count } };

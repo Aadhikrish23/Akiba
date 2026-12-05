@@ -203,6 +203,20 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
     expect(await screen.findByText('On hold')).toBeTruthy();
   });
 
+  it('marks a completed title with a check on the cover, keeping the word for screen readers', async () => {
+    const { container } = renderApp({
+      route: '/discover',
+      handler: server((call) =>
+        call.path.includes('/titles/browse')
+          ? list([card(1, { libraryStatus: 'completed' })])
+          : json(200, { data: [] }),
+      ),
+    });
+    expect(await screen.findByText('Completed')).toBeTruthy();
+    expect(screen.getByText('Completed').closest('.cover-tick')).not.toBeNull();
+    expect(container.querySelector('.poster__tag')).toBeNull();
+  });
+
   it('reports a catalog outage plainly and lets the user retry', async () => {
     let healthy = false;
     const app = renderApp({
@@ -226,6 +240,106 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
   });
 });
 
+describe('Discover: the seasons of one show are one tile', () => {
+  const FRANCHISE = '00000000-0000-4000-8000-0000000000f1';
+  const info = {
+    id: FRANCHISE,
+    size: 4,
+    seasons: 3,
+    titleRomaji: 'My Hero Academia',
+    titleEnglish: 'Boku no Hero Academia (English)',
+    titleNative: null,
+  };
+  const seasons = [10, 11, 12].map((n) => card(n, { franchise: info, seasonYear: 2016 + n - 10 }));
+  const catalog = server((call) => {
+    if (call.path.endsWith('/genres')) return json(200, { data: [] });
+    if (call.path.includes('/titles/search')) return list([...seasons, card(20)]);
+    return undefined;
+  });
+  const tileName = 'Franchise My Hero Academia 3 seasons · 1 movie, special or spin-off';
+
+  it('shows the seasons as one tile named after the first, not one card each', async () => {
+    renderApp({ route: '/discover?q=hero', handler: catalog });
+    const tile = await screen.findByRole('link', { name: tileName });
+    expect(tile.getAttribute('href')).toBe(`/franchise/${FRANCHISE}`);
+    // The seasons are behind it, not beside it: only the other show is a card of its own.
+    expect(screen.queryByRole('link', { name: 'Show 10' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Show 20' })).toBeTruthy();
+  });
+
+  it('is a plain link: nothing expands, and no season is fetched until the page is opened', async () => {
+    const app = renderApp({ route: '/discover?q=hero', handler: catalog });
+    await screen.findByRole('link', { name: tileName });
+    expect(app.to('/franchises/').length).toBe(0);
+    expect(screen.queryByRole('button', { name: /My Hero Academia/ })).toBeNull();
+  });
+
+  it('says how many of it you have in your library', async () => {
+    renderApp({
+      route: '/discover?q=hero',
+      handler: server((call) => {
+        if (call.path.endsWith('/genres')) return json(200, { data: [] });
+        if (call.path.includes('/titles/search')) {
+          return list([
+            card(10, {
+              franchise: info,
+              libraryStatus: 'completed',
+              libraryEntryId: '00000000-aaaa-4000-8000-0000000000e1',
+            }),
+            card(11, { franchise: info }),
+          ]);
+        }
+        return undefined;
+      }),
+    });
+    expect(await screen.findByRole('link', { name: `${tileName} 1 in your library` })).toBeTruthy();
+  });
+
+  it('shows a title whose franchise has only itself on the page as the franchise tile all the same', async () => {
+    renderApp({
+      route: '/discover?q=hero',
+      handler: server((call) => {
+        if (call.path.endsWith('/genres')) return json(200, { data: [] });
+        if (call.path.includes('/titles/search')) {
+          return list([card(10, { franchise: info }), card(20)]);
+        }
+        return undefined;
+      }),
+    });
+    expect(await screen.findByRole('link', { name: /^Franchise My Hero Academia / })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Show 10' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Show 20' })).toBeTruthy();
+  });
+
+  it("stacks the franchise's own covers on the tile, however many of its titles are on the page", async () => {
+    const covered = { ...info, covers: ['https://img.example/a.jpg', 'https://img.example/b.jpg'] };
+    const { container } = renderApp({
+      route: '/discover?q=hero',
+      handler: server((call) => {
+        if (call.path.endsWith('/genres')) return json(200, { data: [] });
+        if (call.path.includes('/titles/search')) return list([card(10, { franchise: covered })]);
+        return undefined;
+      }),
+    });
+    await screen.findByRole('link', { name: /^Franchise My Hero Academia / });
+    const covers = [...container.querySelectorAll('.ftile__art img')].map((img) =>
+      img.getAttribute('src'),
+    );
+    // Always a stack of three: the two covers known are repeated to fill it.
+    expect(covers).toEqual([
+      'https://img.example/a.jpg',
+      'https://img.example/b.jpg',
+      'https://img.example/a.jpg',
+    ]);
+  });
+
+  it('has no axe violations', async () => {
+    const app = renderApp({ route: '/discover?q=hero', handler: catalog });
+    await screen.findByRole('link', { name: tileName });
+    expect(await violations(app.container)).toEqual([]);
+  });
+});
+
 describe('Discover: search (FR-DISC-001)', () => {
   const catalog = server((call) => {
     if (call.path.endsWith('/genres')) return json(200, { data: ['Action'] });
@@ -245,6 +359,35 @@ describe('Discover: search (FR-DISC-001)', () => {
     expect(await screen.findByRole('list', { name: 'Search results' })).toBeTruthy();
   });
 
+  it('searches as you type: once typing pauses, with no Enter, and not for every letter', async () => {
+    const app = renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    await app.user.type(screen.getByLabelText('Search by name'), 'naruto');
+    expect(await screen.findByRole('heading', { name: 'Results for “naruto”' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Search results' })).toBeTruthy();
+    expect(app.to('/titles/search').map((call) => query(call).get('q'))).toEqual(['naruto']);
+  });
+
+  it('does not take away a space you just typed, so a second word can follow', async () => {
+    const app = renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    const box = screen.getByLabelText<HTMLInputElement>('Search by name');
+    await app.user.type(box, 'my hero ');
+    await screen.findByRole('heading', { name: 'Results for “my hero”' });
+    expect(box.value).toBe('my hero ');
+    await app.user.type(box, 'academia');
+    await screen.findByRole('heading', { name: 'Results for “my hero academia”' });
+    expect(box.value).toBe('my hero academia');
+  });
+
+  it('emptying the box returns to browsing', async () => {
+    const app = renderApp({ route: '/discover?q=attack', handler: catalog });
+    await screen.findByRole('list', { name: 'Search results' });
+    await app.user.clear(screen.getByLabelText('Search by name'));
+    expect(await screen.findByRole('heading', { name: 'Browse' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
+  });
+
   it('turns off the filters search cannot use, and says why', async () => {
     renderApp({ route: '/discover?q=attack', handler: catalog });
     await screen.findByRole('list', { name: 'Search results' });
@@ -254,11 +397,49 @@ describe('Discover: search (FR-DISC-001)', () => {
     expect(screen.getByText(/apply when browsing/)).toBeTruthy();
   });
 
-  it('"Clear search" returns to browsing', async () => {
+  it('"Clear search" returns to browsing, empties the box and puts the cursor back in it', async () => {
     const app = renderApp({ route: '/discover?q=attack', handler: catalog });
     await screen.findByRole('list', { name: 'Search results' });
     await app.user.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(await screen.findByRole('heading', { name: 'Browse' })).toBeTruthy();
+    const box = screen.getByLabelText<HTMLInputElement>('Search by name');
+    expect(box.value).toBe('');
+    expect(document.activeElement).toBe(box);
+    // Nothing left to clear, so the button goes too.
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+  });
+
+  it('has exactly one clear control, which appears with the first letter and works by keyboard', async () => {
+    const app = renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    const box = screen.getByLabelText<HTMLInputElement>('Search by name');
+    await app.user.type(box, 'nar');
+    // Not yet searched (the pause has not passed), but the box already has something to clear.
+    expect(screen.getAllByRole('button', { name: 'Clear search' })).toHaveLength(1);
+    await app.user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Clear search' }));
+    await app.user.keyboard('{Enter}');
+    expect(box.value).toBe('');
+    expect(document.activeElement).toBe(box);
+    expect(await screen.findByRole('heading', { name: 'Browse' })).toBeTruthy();
+  });
+
+  it('a new search after clearing is not undone by the old one', async () => {
+    const app = renderApp({ route: '/discover?q=attack', handler: catalog });
+    await screen.findByRole('list', { name: 'Search results' });
+    await app.user.click(screen.getByRole('button', { name: 'Clear search' }));
+    await screen.findByRole('heading', { name: 'Browse' });
+    await app.user.type(screen.getByLabelText('Search by name'), 'naruto');
+    expect(await screen.findByRole('heading', { name: 'Results for “naruto”' })).toBeTruthy();
+  });
+
+  it('opens the seasonal chart from a visible link that names the season it opens on', async () => {
+    renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    const link = screen.getByRole('link', { name: /^Seasonal chart/ });
+    expect(link.getAttribute('href')).toBe('/discover/season');
+    expect(link.textContent).toMatch(/Seasonal chart\s*(Winter|Spring|Summer|Fall) \d{4}/);
   });
 
   it('says so when a search finds nothing', async () => {
@@ -379,15 +560,58 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
     expect(screen.getByText('First paragraph.')).toBeTruthy();
     expect(screen.getByText('Second paragraph.')).toBeTruthy();
     // Facts as a definition list (term + value pairs).
-    expect(screen.getByText('Episodes').nextElementSibling?.textContent).toBe('12');
+    expect(screen.getByText('Episodes').nextElementSibling?.textContent).toBe('12 × 24 min');
     expect(screen.getByText('Season').nextElementSibling?.textContent).toBe('Fall 2024');
-    // Related titles, grouped, each a card linking to its own page.
+    // Related titles sit behind a tab; grouped, each a card linking to its own page.
+    await app.user.click(await screen.findByRole('tab', { name: /^Related titles/ }));
     expect(await screen.findByRole('heading', { level: 3, name: 'Before this' })).toBeTruthy();
     expect(screen.getByRole('heading', { level: 3, name: 'After this' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'The Next Season' }).getAttribute('href')).toBe(
       '/title/00000000-0000-4000-8000-000000000006',
     );
     expect(app.to(ID).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('opens on the characters; related titles are one tab away, and the counts are in the tabs', async () => {
+    const app = renderApp({ route: `/title/${ID}`, handler: catalog() });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Show 2' })).toBeTruthy();
+    const characters = await screen.findByRole('tab', { name: /^Characters/ });
+    expect(characters.getAttribute('aria-selected')).toBe('true');
+    const related = await screen.findByRole('tab', { name: /^Related titles\s*2$/ });
+    expect(related.getAttribute('aria-selected')).toBe('false');
+    expect(screen.queryByRole('heading', { level: 3, name: 'Before this' })).toBeNull();
+    await app.user.click(related);
+    expect(related.getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByRole('heading', { level: 3, name: 'After this' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Characters' })).toBeNull();
+  });
+
+  it('filters related titles by kind of relation', async () => {
+    const app = renderApp({ route: `/title/${ID}`, handler: catalog() });
+    await app.user.click(await screen.findByRole('tab', { name: /^Related titles/ }));
+    expect(await screen.findByRole('heading', { level: 3, name: 'Before this' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 3, name: 'After this' })).toBeTruthy();
+    const chips = screen.getByRole('group', { name: 'Kind of relation' });
+    await app.user.click(within(chips).getByRole('button', { name: 'After this · 1' }));
+    expect(screen.queryByRole('heading', { level: 3, name: 'Before this' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'The Next Season' })).toBeTruthy();
+    await app.user.click(within(chips).getByRole('button', { name: 'All · 2' }));
+    expect(screen.getByRole('heading', { level: 3, name: 'Before this' })).toBeTruthy();
+  });
+
+  it('folds a long synopsis, and the rest is one click away', async () => {
+    const app = renderApp({
+      route: `/title/${ID}`,
+      handler: catalog({
+        synopsis: `${'A long first paragraph. '.repeat(20)}\n\nThe last paragraph.`,
+      }),
+    });
+    const more = await screen.findByRole('button', { name: 'Read the rest' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    await app.user.click(more);
+    expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe(
+      'true',
+    );
   });
 
   it('shows when the next episode airs', async () => {
@@ -404,13 +628,32 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
     expect(airing.querySelector('time')?.getAttribute('datetime')).toBe('2026-11-20T15:00:00.000Z');
   });
 
+  it('says a releasing show is on a break when no next episode is announced', async () => {
+    renderApp({
+      route: `/title/${ID}`,
+      handler: catalog({ status: 'releasing', nextAiring: null }),
+    });
+    expect(await screen.findByRole('heading', { name: 'Show 2' })).toBeTruthy();
+    expect(screen.getByText('On a break · next episode date not announced')).toBeTruthy();
+    expect(screen.queryByText(/airs/)).toBeNull();
+  });
+
+  it('says nothing about a break for a finished show, or one with a next episode', async () => {
+    renderApp({
+      route: `/title/${ID}`,
+      handler: catalog({ status: 'finished', nextAiring: null }),
+    });
+    expect(await screen.findByRole('heading', { name: 'Show 2' })).toBeTruthy();
+    expect(screen.queryByText(/On a break/)).toBeNull();
+  });
+
   it('labels a saved copy (FR-DISC-010)', async () => {
     renderApp({ route: `/title/${ID}`, handler: catalog({}, { stale: true, source: 'cache' }) });
     expect(await screen.findByText(/This is the copy saved earlier/)).toBeTruthy();
   });
 
   it('a failed relation lookup does not hide the page', async () => {
-    renderApp({
+    const app = renderApp({
       route: `/title/${ID}`,
       handler: server((call) => {
         if (call.path.endsWith('/relations')) return problem(503, 'SOURCES_UNAVAILABLE');
@@ -419,6 +662,7 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
       }),
     });
     expect(await screen.findByRole('heading', { level: 1, name: 'Show 2' })).toBeTruthy();
+    await app.user.click(await screen.findByRole('tab', { name: /^Related titles/ }));
     expect(await screen.findByText('Related titles could not be loaded just now.')).toBeTruthy();
   });
 
@@ -447,6 +691,7 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
 
   it('is free of automatically detectable accessibility problems', async () => {
     const app = renderApp({ route: `/title/${ID}`, handler: catalog() });
+    await app.user.click(await screen.findByRole('tab', { name: /^Related titles/ }));
     await screen.findByRole('heading', { level: 3, name: 'Before this' });
     expect(await violations(app.container)).toEqual([]);
   });

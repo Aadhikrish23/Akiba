@@ -1,10 +1,12 @@
 import {
   SourceError,
   type BreakerState,
+  type EpisodeSource,
   type ExternalIds,
   type PageRequest,
   type SourceAdapter,
   type SourceAiringEpisode,
+  type SourceEpisode,
   type SourceName,
   type SourcePage,
   type SourceRelation,
@@ -39,6 +41,8 @@ export class SourcesUnavailableError extends Error {
 export interface SourceGatewayOptions {
   readonly primary: SourceAdapter;
   readonly fallback?: SourceAdapter;
+  /** Asked about episodes before the adapters that also can. */
+  readonly episodes?: EpisodeSource;
   readonly onFallback?: (event: {
     readonly operation: string;
     readonly primaryError: SourceError;
@@ -59,11 +63,13 @@ export class SourceGateway {
   readonly #primary: SourceAdapter;
   readonly #fallback: SourceAdapter | undefined;
   readonly #onFallback: SourceGatewayOptions['onFallback'];
+  readonly #episodes: EpisodeSource | undefined;
 
   constructor(options: SourceGatewayOptions) {
     this.#primary = options.primary;
     this.#fallback = options.fallback;
     this.#onFallback = options.onFallback;
+    this.#episodes = options.episodes;
   }
 
   status(): SourceStatus {
@@ -133,6 +139,22 @@ export class SourceGateway {
     );
   }
 
+  /**
+   * Titles by their own IDs, many at once (the library import). Only AniList can do this; if it
+   * cannot answer, the caller waits and asks again.
+   */
+  async getTitlesByIds(
+    by: 'anilist' | 'mal',
+    ids: readonly string[],
+  ): Promise<Sourced<readonly SourceTitle[]>> {
+    return this.#read(
+      'getTitlesByIds',
+      (adapter) =>
+        (adapter.getTitlesByIds as NonNullable<SourceAdapter['getTitlesByIds']>)(by, ids),
+      (adapter) => adapter.getTitlesByIds !== undefined,
+    );
+  }
+
   getRelations(ids: ExternalIds): Promise<Sourced<readonly SourceRelation[]>> {
     return this.#read(
       'getRelations',
@@ -152,6 +174,42 @@ export class SourceGateway {
       (adapter) => adapter.getAiring(externalIds, from, to),
       (adapter) => adapter.capabilities.airing,
     );
+  }
+
+  /**
+   * One episode's name and synopsis: the episode source first, then the adapters that publish them
+   * (Jikan). The next one is asked when one has nothing or cannot be reached; "nothing" is the answer
+   * if at least one of them could say so, and only when none could is it a failure.
+   */
+  async getEpisode(
+    ids: ExternalIds,
+    episode: number,
+  ): Promise<{ readonly data: SourceEpisode | null }> {
+    const malId = ids.mal;
+    const sources: EpisodeSource[] = [
+      ...(this.#episodes === undefined ? [] : [this.#episodes]),
+      ...[this.#primary, this.#fallback].flatMap((adapter) => {
+        if (adapter?.getEpisode === undefined) return [];
+        const ask = adapter.getEpisode.bind(adapter);
+        return [{ name: adapter.name, getEpisode: ask }];
+      }),
+    ];
+    const failures: SourceError[] = [];
+    let answered = false;
+    if (malId !== undefined) {
+      for (const source of sources) {
+        try {
+          const data = await source.getEpisode(malId, episode);
+          if (data !== null) return { data };
+          answered = true;
+        } catch (error) {
+          if (!(error instanceof SourceError)) throw error;
+          failures.push(error);
+        }
+      }
+    }
+    if (!answered && malId !== undefined) throw new SourcesUnavailableError(failures);
+    return { data: null };
   }
 
   getGenres(): Promise<Sourced<readonly string[]>> {

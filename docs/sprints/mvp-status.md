@@ -79,6 +79,6 @@ work.
 - Studio pages list only works Akiba has seen; casts exist only for titles fetched through AniList.
 - An episode that aired more than 3 days before it was first seen is marked handled without
   notifying anyone.
-- The airing sync asks only about titles someone is Watching whose status can still air.
+- The airing sync asks only about titles someone is Watching or has Planned whose status can still air, looks 12 weeks ahead, and deletes future rows AniList no longer lists. The Schedule shows stored rows only (no projected weekly slots); shows with no upcoming episode are listed as "On a break".
 - Export on mobile goes through the system share sheet as text; very large libraries may exceed what
   a receiving app accepts.
