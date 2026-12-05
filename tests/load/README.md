@@ -1,0 +1,3 @@
+# Akiba Load Testing
+
+Run only on staging. Uses k6 and pre-provisioned test access tokens. The read-only load scenario covers `/v1/me`, library, history, inbox, and title discovery. Start with 1 VU, then 10, then 100. The bulk script creates planned library entries and is guarded by `ENABLE_WRITES=true`; provide at least 500 unique user/title assignments across 100 test users. Never run write scenarios against production. See commands in this directory's README after adding the suite.
