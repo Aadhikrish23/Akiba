@@ -143,61 +143,62 @@ export function AppShell() {
   return (
     <InboxProvider>
       <AiAccessProvider>
-      <div className="min-h-dvh min-[880px]:grid min-[880px]:grid-cols-[104px_1fr]">
-        <a
-          href="#main"
-          className="bg-ink text-paper absolute -top-20 left-2 z-50 rounded-sm px-4 py-2 focus:top-2"
-        >
-          Skip to content
-        </a>
-        <header
-          className="border-rule flex items-center gap-x-4 border-b min-[880px]:sticky min-[880px]:top-0 min-[880px]:h-dvh min-[880px]:flex-col min-[880px]:items-center min-[880px]:justify-start min-[880px]:gap-1 min-[880px]:border-r min-[880px]:border-b-0 min-[880px]:py-5"
-          style={{ padding: '10px var(--gutter)' }}
-        >
-          <Link
-            to="/"
-            aria-label="Akiba"
-            className="bg-accent text-on-accent grid size-11 shrink-0 -rotate-3 place-items-center rounded-md font-display text-3xl leading-none font-black min-[880px]:mb-5 min-[880px]:size-[52px]"
+        <div className="min-h-dvh min-[880px]:grid min-[880px]:grid-cols-[104px_1fr]">
+          <a
+            href="#main"
+            className="bg-ink text-paper absolute -top-20 left-2 z-50 rounded-sm px-4 py-2 focus:top-2"
           >
-            <span lang="ja" aria-hidden="true">
-              秋
-            </span>
-          </Link>
-          <MainNav />
-          <div className="ml-auto flex items-center gap-x-4 text-sm min-[880px]:mt-auto min-[880px]:ml-0 min-[880px]:grid min-[880px]:justify-items-center min-[880px]:gap-0.5 min-[880px]:text-center">
-            <span
-              className="text-mute max-w-[8rem] truncate text-xs max-[419px]:sr-only min-[880px]:max-w-[88px]"
-              data-testid="account-name"
+            Skip to content
+          </a>
+          <header
+            className="border-rule flex items-center gap-x-4 border-b min-[880px]:sticky min-[880px]:top-0 min-[880px]:h-dvh min-[880px]:flex-col min-[880px]:items-center min-[880px]:justify-start min-[880px]:gap-1 min-[880px]:border-r min-[880px]:border-b-0 min-[880px]:py-5"
+            style={{ padding: '10px var(--gutter)' }}
+          >
+            <Link
+              to="/"
+              aria-label="Akiba"
+              className="bg-accent text-on-accent grid size-11 shrink-0 -rotate-3 place-items-center rounded-md font-display text-3xl leading-none font-black min-[880px]:mb-5 min-[880px]:size-[52px]"
             >
-              {state.user.displayName ?? state.user.email}
-            </span>
-            <span className="flex gap-4 min-[880px]:hidden">
-              <Link
-                to="/settings"
-                className="inline-flex min-h-8 items-center underline underline-offset-4"
+              <span lang="ja" aria-hidden="true">
+                秋
+              </span>
+            </Link>
+            <MainNav />
+            <div className="ml-auto flex items-center gap-x-4 text-sm min-[880px]:mt-auto min-[880px]:ml-0 min-[880px]:grid min-[880px]:justify-items-center min-[880px]:gap-0.5 min-[880px]:text-center">
+              <span
+                className="text-mute max-w-[8rem] truncate text-xs max-[419px]:sr-only min-[880px]:max-w-[88px]"
+                data-testid="account-name"
               >
-                Settings
-              </Link>
-            </span>
-            <Button variant="link" onClick={signOut} className="min-h-8 whitespace-nowrap">
-              Log out
-            </Button>
-          </div>
-        </header>
-        <div className="min-w-0 pb-24 min-[880px]:pb-0">
-          {!state.user.emailVerified && <VerifyBanner />}
-          {signOutError !== null && (
-            <div style={{ padding: '16px var(--gutter) 0' }}>
-              <Notice tone="error">{signOutError}</Notice>
+                {state.user.displayName ?? state.user.email}
+              </span>
+              <span className="flex gap-4 min-[880px]:hidden">
+                <Link
+                  to="/settings"
+                  className="inline-flex min-h-8 items-center underline underline-offset-4"
+                >
+                  Settings
+                </Link>
+              </span>
+              <Button variant="link" onClick={signOut} className="min-h-8 whitespace-nowrap">
+                Log out
+              </Button>
             </div>
-          )}
-          <main id="main" tabIndex={-1} style={{ padding: '28px var(--gutter)' }}>
-            {/* One centred column for every screen, so wide windows have equal margins; a page
+          </header>
+          <div className="min-w-0 pb-24 min-[880px]:pb-0">
+            {!state.user.emailVerified && <VerifyBanner />}
+            {signOutError !== null && (
+              <div style={{ padding: '16px var(--gutter) 0' }}>
+                <Notice tone="error">{signOutError}</Notice>
+              </div>
+            )}
+            <main id="main" tabIndex={-1} style={{ padding: '28px var(--gutter)' }}>
+              {/* One centred column for every screen, so wide windows have equal margins; a page
                 that is narrower than the column sits in its middle. */}
-            <div className="mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full">
-              <Outlet />
-            </div>
-          </main>
+              <div className="mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full">
+                <Outlet />
+              </div>
+            </main>
+          </div>
         </div>
       </AiAccessProvider>
     </InboxProvider>
