@@ -325,7 +325,7 @@ for (const [name, message, check, history = []] of SCENARIOS) {
   const prompt = buildAssistantPrompt({ shelf: SHELF, history, message, today: TODAY });
   const started = Date.now();
   let verdict;
-  let detail = '';
+  let detail;
   let model = '';
   try {
     const result = await planTurn({
