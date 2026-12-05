@@ -958,3 +958,105 @@ describe("@akiba/api-client: Home's arrangement", () => {
     await expect(client.library.setHomeOrder([A])).rejects.toBeInstanceOf(ContractError);
   });
 });
+
+describe('@akiba/api-client: AI (consent, status, For you)', () => {
+  const card = {
+    id: '3f2b8c1e-5a47-4d0e-9d57-0c5d9a3b7e11',
+    kind: 'tv',
+    titleRomaji: 'Sousou no Frieren',
+    titleEnglish: null,
+    titleNative: null,
+    coverUrl: null,
+    format: 'TV',
+    status: 'finished',
+    episodesTotal: 28,
+    season: 'fall',
+    seasonYear: 2023,
+    averageScore: 90,
+    libraryStatus: null,
+    libraryEntryId: null,
+  };
+  const consent = {
+    features: { recommendations: false },
+    acceptedPolicyVersion: null,
+    policy: { version: 1, items: ['What is sent.'] },
+    available: true,
+  };
+  const signedIn = (handler: Handler) =>
+    setup((request, index) => {
+      if (request.url.endsWith('/auth/refresh')) return json(200, tokens('access-1'));
+      return handler(request, index);
+    });
+
+  it('reads and sets consent with the policy version, and parses the answer', async () => {
+    const { client, calls } = signedIn((request) =>
+      json(200, {
+        data: { ...consent, features: { recommendations: request.method === 'PUT' } },
+      }),
+    );
+    await expect(client.ai.consent()).resolves.toMatchObject({
+      features: { recommendations: false },
+      policy: { version: 1 },
+    });
+    await expect(
+      client.ai.setConsent({ recommendations: true, policyVersion: 1 }),
+    ).resolves.toMatchObject({ features: { recommendations: true } });
+    const put = calls.at(-1);
+    expect(put?.method).toBe('PUT');
+    expect(put?.url).toContain('/me/ai-consent');
+    expect(put?.body).toEqual({ recommendations: true, policyVersion: 1 });
+    expect(put?.headers['authorization']).toBe('Bearer access-1');
+  });
+
+  it('surfaces an outdated policy as an ApiError the screen can recognise', async () => {
+    const { client } = signedIn(() => problem(409, 'AI_POLICY_OUTDATED'));
+    await expect(
+      client.ai.setConsent({ recommendations: true, policyVersion: 0 }),
+    ).rejects.toMatchObject({ status: 409, code: 'AI_POLICY_OUTDATED' });
+  });
+
+  it('reads the status, with the quota reset time', async () => {
+    const { client } = signedIn(() =>
+      json(200, {
+        data: {
+          available: true,
+          recommendations: true,
+          quota: { limit: 30, used: 2, resetsAt: '2026-12-08T00:00:00.000Z' },
+        },
+      }),
+    );
+    await expect(client.ai.status()).resolves.toMatchObject({ quota: { used: 2 } });
+  });
+
+  it('asks for the picks with only the parameters that are set, and validates the reply', async () => {
+    const body = {
+      data: [{ title: card, reason: 'Because you rated X 9.', source: 'engine' }],
+      meta: {
+        state: 'ok',
+        aiWritten: false,
+        aiUnavailable: null,
+        generatedAt: '2026-12-07T10:00:00.000Z',
+      },
+    };
+    const { client, calls } = signedIn(() => json(200, body));
+    await expect(client.ai.recommendations({ limit: 6 })).resolves.toMatchObject({
+      data: [{ source: 'engine' }],
+    });
+    expect(new URL(calls.at(-1)?.url ?? '').searchParams.get('limit')).toBe('6');
+    await client.ai.recommendations();
+    expect(new URL(calls.at(-1)?.url ?? '').search).toBe('');
+
+    const changed = signedIn(() => json(200, { ...body, data: [{ title: card, reason: '' }] }));
+    await expect(changed.client.ai.recommendations()).rejects.toBeInstanceOf(ContractError);
+  });
+
+  it('dismisses with a body and undoes with a DELETE, escaping the id', async () => {
+    const { client, calls } = signedIn(() => new Response(null, { status: 204 }));
+    await expect(client.ai.dismiss(card.id)).resolves.toBeUndefined();
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { titleId: card.id } });
+    expect(calls.at(-1)?.url).toContain('/ai/recommendations/dismiss');
+    await expect(client.ai.undismiss('a/b')).resolves.toBeUndefined();
+    expect(calls.at(-1)?.method).toBe('DELETE');
+    expect(calls.at(-1)?.url).toContain('/ai/recommendations/dismiss/a%2Fb');
+  });
+});
