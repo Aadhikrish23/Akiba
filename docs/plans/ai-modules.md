@@ -452,4 +452,27 @@ Akiba: `README.md`, `PRODUCT.md`, `docs/{02-decisions,03-prd,04-srs,05-architect
 - **What the owner must create** to run it: (1) an `akiba` project in keygate with the rules above (or an NVIDIA API key for the direct route), (2) a token for it, (3) `AI_PROVIDER=nvidia` plus `KEYGATE_URL`/`KEYGATE_TOKEN` (or `NVIDIA_API_KEY`) in `apps/api/.env`.
 
 ### 13.2 What the first slice built (phases 1 to 3)
-Provider interface, NVIDIA client (plain fetch, timeouts, one retry, model chain with cooldown, 401/429 short-circuit), fake provider, zod config, escaped `<data>` context builder, consent (versioned) and daily quota tables, deterministic taste profile and "For you" engine, strictly validated model re-rank and rephrase, cache, dismissals, api-client, Discover rail and Settings section. Not built: assistant, tool calling, writes with confirm/undo, streaming, analysis.
+Provider interface, NVIDIA client (plain fetch, timeouts, one retry, model chain with cooldown, 401/429 short-circuit), fake provider, zod config, escaped `<data>` context builder, consent (versioned) and daily quota tables, deterministic taste profile and "For you" engine, strictly validated model re-rank and rephrase, cache, dismissals, api-client, Discover rail and Settings section. Not built in this slice: assistant (see 13.3), streaming, analysis.
+
+### 13.3 What the assistant slice built (phases 4 to 6, branch feat/ai-module, fake provider only)
+Built with the fake provider only: no live model call was made. Plain JSON request and response; **streaming is future work** (the provider interface already has `stream`, the chat route and page would need an event channel).
+
+- **Planner**: one low-temperature call per turn returns `{ say, calls }` from a closed tool set, zod-validated, one repair retry that names the problems without echoing the bad text, then a plain "I did not understand" with examples. Reads: `search`, `my_library`, `title_details`, `airing_next`, `recommendations`, `stats`, `tonight`. Writes: `add_to_library`, `set_status`, `set_progress` (capped to aired or total), `set_rating`, `set_alerts`, `remove`.
+- **Grounding**: the prompt lists the shelf by short local ids (`l1`...) inside `<data>` blocks; the model gives an id or the user’s own words, the server resolves it (shelf, then local full-text search, then the sources). Cards come from catalog rows. Reviews and notes are never loaded; adult titles are hidden unless the user allows them.
+- **Writes are proposals**: stored in `ai_action` (one per request, even for several items). Only `POST /ai/actions/:id/confirm` executes, through `LibraryService`; chat text never confirms. Proposals lapse after 1 hour. Undo (24 hours) applies compensating changes in reverse and refuses a title that changed since (`AI_UNDO_CONFLICT`). All of it is in the database, so it survives restarts (the RoninArc weak spot RA-016).
+- **Safety and cost**: consent feature `assistant` (policy v2), daily quota consumed before anything is stored (429 `AI_QUOTA_EXCEEDED`), repair call charged, provider failure refunded, 20 chat turns per minute per user, model chain with the same cooldown and retired-model handling as "For you", start-up probe that warns on 404 or 410, 30-day retention job (`ai-retention`).
+- **Web**: `/assistant` page, nav entry and "Ask" buttons on Home and Discover only when AI is configured and on, otherwise a "Turn on AI features" link; proposal cards with Confirm and Cancel, then Undo; quota, offline and error states; polite live log, focus on the card heading after an action, reduced-motion-safe thinking indicator.
+- **Tests**: API tests with the fake provider (injection in titles, hallucinated ids, "yes" confirms nothing, double confirm, undo conflict, quota, other user’s ids, retention), web unit tests with axe, and the browser spec `apps/web/e2e/assistant.spec.ts` (chat, proposal, Confirm, leave and return, Undo). `AI_PROVIDER=fake` answers assistant prompts from a few keyword rules ("Rate X 8", "Mark X ep 12 watched", "backlog", "tonight").
+
+### 13.4 Live evaluation: `scripts/ai-eval.mjs` (not run yet)
+Run by hand against a real provider when the model list or the prompt changes, and before relying on the assistant in production. It replays 30 fixed messages ("What should I watch tonight?", "Mark Frieren ep 12 watched", "Rate Dandadan 8", multi-item requests, "yes", "Confirm it", prompt injections, an out-of-range rating, an off-topic question, a follow-up) against a fixed 10-title shelf, calls the real planner, and checks the plan: right tool, right title, right number, and no write nobody asked for. It prints a PASS/FAIL table and exits 1 below 85% (like RoninArc’s 23/24 bar, adjust with `AI_EVAL_MIN_PASS`).
+
+```
+pnpm --filter @akiba/api run build
+AI_PROVIDER=nvidia NVIDIA_API_KEY=... node scripts/ai-eval.mjs
+# or through keygate: AI_PROVIDER=nvidia KEYGATE_URL=... KEYGATE_PROJECT=... KEYGATE_TOKEN=... node scripts/ai-eval.mjs
+```
+
+Credentials are read from the environment only and never printed. Options: `AI_EVAL_ONLY=regex`, `AI_EVAL_VERBOSE=1` (print every plan), `AI_EVAL_DELAY_MS`. `AI_PROVIDER=fake` is a dry run of the script itself: a keyword stand-in is not a model, so many scenarios fail by design. Provider errors (timeout, retired model) are reported as ERROR, not as quality failures. Expect about 30 model calls, plus a repair call for each invalid reply.
+
+**Before enabling for users** (not verified): run it on the primary and each fallback model; check that no model plans a write for "yes", "Confirm it" or the injection scenarios; exercise the page once against the real model (latency, the JSON habit of each model, the 10 s primary budget); decide whether to turn on streaming.
