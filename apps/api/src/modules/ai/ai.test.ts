@@ -176,8 +176,8 @@ describe('AI module (consent, quota, For you)', () => {
       expect(stale.body.code).toBe('AI_POLICY_OUTDATED');
       for (const body of [
         { recommendations: true },
-        { recommendations: true, policyVersion: 1, assistant: true },
-        { recommendations: 'yes', policyVersion: 1 },
+        { recommendations: true, policyVersion: AI_POLICY_VERSION, tools: true },
+        { recommendations: 'yes', policyVersion: AI_POLICY_VERSION },
       ]) {
         const res = await request(t.app)
           .put('/v1/me/ai-consent')
@@ -705,7 +705,9 @@ describe('AI module (consent, quota, For you)', () => {
     it('requires a signed-in user on every AI route', async () => {
       const calls = [
         request(t.app).get('/v1/me/ai-consent'),
-        request(t.app).put('/v1/me/ai-consent').send({ recommendations: true, policyVersion: 1 }),
+        request(t.app)
+          .put('/v1/me/ai-consent')
+          .send({ recommendations: true, policyVersion: AI_POLICY_VERSION }),
         request(t.app).get('/v1/ai/status'),
         request(t.app).get('/v1/ai/recommendations'),
         request(t.app)

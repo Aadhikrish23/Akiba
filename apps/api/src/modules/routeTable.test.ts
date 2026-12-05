@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access -- supertest response bodies are untyped JSON; this suite reads them field by field */
+import { AI_POLICY_VERSION } from '@akiba/shared';
 import type { Express } from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -111,10 +112,17 @@ const CATALOG_PARAMS = new Set([
  * assertion until it is listed here, which is the moment to decide how it is attacked.
  */
 const AI_ROUTES = [
+  'DELETE /v1/ai/conversations/:id',
   'DELETE /v1/ai/recommendations/dismiss/:titleId',
+  'GET /v1/ai/conversations',
+  'GET /v1/ai/conversations/:id',
   'GET /v1/ai/recommendations',
   'GET /v1/ai/status',
   'GET /v1/me/ai-consent',
+  'POST /v1/ai/actions/:id/cancel',
+  'POST /v1/ai/actions/:id/confirm',
+  'POST /v1/ai/actions/:id/undo',
+  'POST /v1/ai/chat',
   'POST /v1/ai/recommendations/dismiss',
   'PUT /v1/me/ai-consent',
 ];
@@ -334,7 +342,7 @@ describe('route table access control (T20, doc 11 §3.2)', () => {
     await request(t.app)
       .put('/v1/me/ai-consent')
       .set('Authorization', owner.auth)
-      .send({ recommendations: true, policyVersion: 1 });
+      .send({ recommendations: true, policyVersion: AI_POLICY_VERSION });
     await request(t.app)
       .post('/v1/ai/recommendations/dismiss')
       .set('Authorization', owner.auth)
@@ -369,7 +377,7 @@ describe('route table access control (T20, doc 11 §3.2)', () => {
     await request(t.app)
       .put('/v1/me/ai-consent')
       .set('Authorization', intruder.auth)
-      .send({ recommendations: false, policyVersion: 1 });
+      .send({ recommendations: false, policyVersion: AI_POLICY_VERSION });
     expect(
       (await request(t.app).get('/v1/me/ai-consent').set('Authorization', owner.auth)).body.data
         .features.recommendations,

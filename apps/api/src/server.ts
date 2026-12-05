@@ -107,7 +107,7 @@ const scheduler =
 scheduler?.start();
 
 const ai =
-  db === undefined || auth === undefined
+  db === undefined || auth === undefined || titles === undefined || library === undefined
     ? undefined
     : createAiModule({
         config: aiConfig,
@@ -115,6 +115,8 @@ const ai =
         logger,
         authenticated: auth.authenticated,
         rateLimitStore,
+        library: library.service,
+        titles: titles.service,
       });
 if (ai !== undefined) {
   // Names the route and models, never a URL or a key.
@@ -157,6 +159,8 @@ const app = createApp({
 
 const server = app.listen(config.port, () => {
   logger.info({ port: config.port, nodeEnv: config.nodeEnv }, 'api listening');
+  // Once, after boot, and never blocking it: warns about a configured model the provider retired.
+  if (aiConfig.provider === 'nvidia') void ai?.checkModels();
 });
 
 server.on('error', (error) => {

@@ -41,9 +41,12 @@ export function createConsentService(options: {
 
   const read = async (userId: string): Promise<AiConsent> => {
     const row = await db.aiConsent.findUnique({ where: { userId } });
-    const enabled = row !== null && row.policyVersion === AI_POLICY_VERSION && row.recommendations;
+    const current = row !== null && row.policyVersion === AI_POLICY_VERSION;
     return {
-      features: { recommendations: enabled },
+      features: {
+        recommendations: current && row.recommendations,
+        assistant: current && row.assistant,
+      },
       acceptedPolicyVersion: row?.policyVersion ?? null,
       policy: { version: AI_POLICY_VERSION, items: [...AI_POLICY_ITEMS] },
       available: options.available,
@@ -56,23 +59,21 @@ export function createConsentService(options: {
       if (request.policyVersion !== AI_POLICY_VERSION) throw policyOutdated();
       const at = now();
       await db.$transaction(async (tx) => {
-        await tx.aiConsent.upsert({
-          where: { userId },
-          create: {
-            userId,
-            recommendations: request.recommendations,
-            policyVersion: AI_POLICY_VERSION,
-            consentedAt: request.recommendations ? at : null,
-            updatedAt: at,
-          },
-          update: {
-            recommendations: request.recommendations,
-            policyVersion: AI_POLICY_VERSION,
-            consentedAt: request.recommendations ? at : null,
-            updatedAt: at,
-          },
-        });
+        // A choice left out stays as it was, but only if it was made under the current policy.
+        const before = await tx.aiConsent.findUnique({ where: { userId } });
+        const keep = before !== null && before.policyVersion === AI_POLICY_VERSION;
+        const assistant = request.assistant ?? (keep && before.assistant);
+        const data = {
+          recommendations: request.recommendations,
+          assistant,
+          policyVersion: AI_POLICY_VERSION,
+          consentedAt: request.recommendations || assistant ? at : null,
+          updatedAt: at,
+        };
+        await tx.aiConsent.upsert({ where: { userId }, create: { userId, ...data }, update: data });
         if (!request.recommendations) await tx.aiRecCache.deleteMany({ where: { userId } });
+        // Turning the assistant off deletes its chats and, with them, the undo history.
+        if (!assistant) await tx.aiConversation.deleteMany({ where: { userId } });
       });
       return read(userId);
     },

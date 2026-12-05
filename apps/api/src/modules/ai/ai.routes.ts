@@ -1,4 +1,5 @@
 import {
+  chatRequestSchema,
   dismissRecommendationRequestSchema,
   putAiConsentRequestSchema,
   recommendationsQuerySchema,
@@ -7,11 +8,14 @@ import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { getAuth } from '../../middleware/auth.js';
 import { getValidated, validate } from '../../middleware/validate.js';
+import type { ActionsService } from './assistant/actions.js';
+import type { AssistantService } from './assistant/service.js';
 import type { ConsentService } from './consent.js';
 import type { RecommendationsService } from './recommendations/service.js';
 import type { UsageService } from './usage.js';
 
 const titleParams = { params: z.object({ titleId: z.uuid() }) };
+const idParams = { params: z.object({ id: z.uuid() }) };
 
 /**
  * AI routes (doc 07 §8). Every one is authenticated and scoped by the caller's ID from the verified
@@ -22,10 +26,14 @@ export function createAiRouter(options: {
   readonly authenticated: readonly RequestHandler[];
   /** Per-user limiter for the routes that can reach a model (in addition to the daily quota). */
   readonly limiter: RequestHandler;
+  /** Stricter per-user limiter for chat turns (each one is a model call). */
+  readonly chatLimiter: RequestHandler;
   readonly available: boolean;
   readonly consent: ConsentService;
   readonly usage: UsageService;
   readonly recommendations: RecommendationsService;
+  readonly assistant: AssistantService;
+  readonly actions: ActionsService;
 }): Router {
   const router = Router();
   const guarded: RequestHandler[] = [
@@ -48,14 +56,16 @@ export function createAiRouter(options: {
 
   router.get('/ai/status', ...guarded, async (_req, res) => {
     const { userId } = getAuth(res);
-    const [quota, enabled] = await Promise.all([
+    const [quota, enabled, assistantOn] = await Promise.all([
       options.usage.status(userId),
       options.consent.isEnabled(userId, 'recommendations'),
+      options.consent.isEnabled(userId, 'assistant'),
     ]);
     res.json({
       data: {
         available: options.available,
         recommendations: options.available && enabled,
+        assistant: options.available && assistantOn,
         quota: {
           limit: quota.limit,
           used: quota.used,
@@ -99,6 +109,48 @@ export function createAiRouter(options: {
       res.status(204).end();
     },
   );
+
+  const chatSchemas = { body: chatRequestSchema };
+  router.post(
+    '/ai/chat',
+    ...guarded,
+    options.chatLimiter,
+    validate(chatSchemas),
+    async (_req, res) => {
+      const { body } = getValidated(res, chatSchemas);
+      res.json(await options.assistant.chat(getAuth(res).userId, body));
+    },
+  );
+
+  router.get('/ai/conversations', ...guarded, async (_req, res) => {
+    res.json({ data: await options.assistant.listConversations(getAuth(res).userId) });
+  });
+
+  router.get('/ai/conversations/:id', ...guarded, validate(idParams), async (_req, res) => {
+    const { params } = getValidated(res, idParams);
+    res.json(await options.assistant.getConversation(getAuth(res).userId, params.id));
+  });
+
+  router.delete('/ai/conversations/:id', ...guarded, validate(idParams), async (_req, res) => {
+    const { params } = getValidated(res, idParams);
+    await options.assistant.deleteConversation(getAuth(res).userId, params.id);
+    res.status(204).end();
+  });
+
+  // Only these three routes change the library on the assistant's behalf, and only a button in
+  // the app calls them: nothing typed into the chat reaches them.
+  router.post('/ai/actions/:id/confirm', ...guarded, validate(idParams), async (_req, res) => {
+    const { params } = getValidated(res, idParams);
+    res.json({ data: await options.actions.confirm(getAuth(res).userId, params.id) });
+  });
+  router.post('/ai/actions/:id/cancel', ...guarded, validate(idParams), async (_req, res) => {
+    const { params } = getValidated(res, idParams);
+    res.json({ data: await options.actions.cancel(getAuth(res).userId, params.id) });
+  });
+  router.post('/ai/actions/:id/undo', ...guarded, validate(idParams), async (_req, res) => {
+    const { params } = getValidated(res, idParams);
+    res.json({ data: await options.actions.undo(getAuth(res).userId, params.id) });
+  });
 
   return router;
 }

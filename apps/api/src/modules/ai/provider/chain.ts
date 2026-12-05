@@ -28,6 +28,8 @@ export interface ModelChain {
   run<T>(attempt: (model: string, primary: boolean) => Promise<T>): Promise<T>;
   /** For tests and health: which models are usable at `now`. */
   state(): { usable: string[]; retired: string[]; cooling: string[] };
+  /** A health check found the model gone (404/410): skip it until restart. */
+  markRetired(model: string): void;
 }
 
 export function createModelChain(options: ChainOptions): ModelChain {
@@ -68,6 +70,9 @@ export function createModelChain(options: ChainOptions): ModelChain {
         last ??
         new ProviderError('unavailable', 'no model is available right now (all are cooling down)')
       );
+    },
+    markRetired(model) {
+      retired.add(model);
     },
     state() {
       return {

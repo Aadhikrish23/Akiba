@@ -16,7 +16,15 @@ import type { LibraryFact, ScoredCandidate } from './types.js';
 import { validateRecommendationAnswer, type ValidatedPick } from './validate.js';
 
 export interface RecommendationsService {
-  list(userId: string, query: { readonly limit: number }): Promise<RecommendationsResponse>;
+  /**
+   * `useModel: false` never calls the model (the assistant asks for the deterministic picks and
+   * words them itself, so one chat turn is one model call).
+   */
+  list(
+    userId: string,
+    query: { readonly limit: number },
+    options?: { readonly useModel?: boolean },
+  ): Promise<RecommendationsResponse>;
   dismiss(userId: string, titleId: string): Promise<void>;
   undismiss(userId: string, titleId: string): Promise<void>;
 }
@@ -156,7 +164,7 @@ export function createRecommendationsService(options: {
   }
 
   return {
-    async list(userId, query) {
+    async list(userId, query, listOptions = {}) {
       const generatedAt = now().toISOString();
       const user = await db.user.findUnique({
         where: { id: userId },
@@ -215,7 +223,10 @@ export function createRecommendationsService(options: {
       const scored = scoreCandidates(candidates, profile);
       if (scored.length === 0) return empty('ok');
 
-      const ai = await aiPicks(userId, scored, profile, query.limit);
+      const ai =
+        listOptions.useModel === false
+          ? { unavailable: null }
+          : await aiPicks(userId, scored, profile, query.limit);
       const aiReason = new Map<string, string>();
       const order: string[] = [];
       if ('picks' in ai) {

@@ -57,8 +57,17 @@ const FINISH: Record<string, CompletionResult['finishReason']> = {
  * `chat_template_kwargs.thinking = false` stops hybrid-reasoning models from spending the token
  * budget on visible reasoning (RoninArc found this necessary).
  */
+/** What a health probe found for one configured model. */
+export interface ModelProbe {
+  readonly model: string;
+  readonly status: 'ok' | 'retired' | 'unauthorized' | 'rate_limited' | 'unavailable';
+  readonly httpStatus: number | undefined;
+}
+
 export function createNvidiaProvider(options: NvidiaProviderOptions): ModelProvider & {
   readonly chain: ModelChain;
+  /** One tiny call per configured model: finds a model the provider retired without anyone noticing. */
+  probeModels(): Promise<ModelProbe[]>;
 } {
   const doFetch = options.fetch ?? fetch;
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -203,6 +212,36 @@ export function createNvidiaProvider(options: NvidiaProviderOptions): ModelProvi
   return {
     name: 'nvidia',
     chain,
+    async probeModels() {
+      const found: ModelProbe[] = [];
+      for (const model of options.models) {
+        try {
+          await once(
+            model,
+            {
+              feature: 'health',
+              messages: [{ role: 'user', content: 'ping' }],
+              maxOutputTokens: 1,
+            },
+            options.timeoutMs,
+          );
+          found.push({ model, status: 'ok', httpStatus: undefined });
+        } catch (error) {
+          if (!(error instanceof ProviderError)) throw error;
+          const status =
+            error.kind === 'timeout' || error.kind === 'bad_response' ? 'unavailable' : error.kind;
+          found.push({
+            model,
+            status: status === 'aborted' ? 'unavailable' : status,
+            httpStatus: error.status,
+          });
+          if (error.kind === 'retired') chain.markRetired(model);
+          // The same key fails the same way on every model: stop instead of spending the rest.
+          if (error.kind === 'unauthorized' || error.kind === 'rate_limited') break;
+        }
+      }
+      return found;
+    },
     complete: (request) =>
       chain.run((model, primary) =>
         withRetry(model, request, primary ? options.primaryTimeoutMs : options.timeoutMs),

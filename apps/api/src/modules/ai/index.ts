@@ -3,9 +3,14 @@ import type { DbClient } from '../../db/index.js';
 import type { Logger } from '../../lib/logger.js';
 import { getAuth } from '../../middleware/auth.js';
 import { createRateLimiter, type RateLimitStore } from '../../middleware/rateLimit.js';
+import type { LibraryService } from '../library/index.js';
+import type { TitlesService } from '../titles/index.js';
 import { createAiRouter } from './ai.routes.js';
+import { createActionsService, type ActionsService } from './assistant/actions.js';
+import { createAssistantService, type AssistantService } from './assistant/service.js';
 import type { AiConfig } from './config.js';
 import { createConsentService, type ConsentService } from './consent.js';
+import { checkModelChain } from './provider/health.js';
 import { createFakeProvider } from './provider/fake.js';
 import { createNvidiaProvider } from './provider/nvidia.js';
 import type { ModelProvider } from './provider/types.js';
@@ -22,6 +27,9 @@ export interface AiModuleOptions {
   /** From the auth module: access token, live session, per-user limits. */
   readonly authenticated: readonly RequestHandler[];
   readonly rateLimitStore: RateLimitStore;
+  /** The assistant applies confirmed changes through the library service, like any other client. */
+  readonly library: LibraryService;
+  readonly titles: Pick<TitlesService, 'search'>;
   /** Tests pass a scripted provider; production builds one from the config (or none: `off`). */
   readonly provider?: ModelProvider | undefined;
   readonly now?: () => Date;
@@ -32,6 +40,10 @@ export interface AiModule {
   readonly provider: ModelProvider | undefined;
   readonly consent: ConsentService;
   readonly usage: UsageService;
+  readonly assistant: AssistantService;
+  readonly actions: ActionsService;
+  /** Probe each configured model once and log a warning for any the provider retired. */
+  checkModels(): Promise<unknown>;
   /** `off` when no model is configured: the app still runs and the deterministic picks work. */
   readonly state: 'on' | 'off';
 }
@@ -85,6 +97,18 @@ export function createAiModule(options: AiModuleOptions): AiModule {
     cacheHours: config.recommendationCacheHours,
     ...now,
   });
+  const actions = createActionsService({ db, library: options.library, ...now });
+  const assistant = createAssistantService({
+    db,
+    provider,
+    consent,
+    usage,
+    actions,
+    titles: options.titles,
+    recommendations,
+    logger,
+    ...now,
+  });
   return {
     router: createAiRouter({
       authenticated: options.authenticated,
@@ -95,7 +119,16 @@ export function createAiModule(options: AiModuleOptions): AiModule {
         store: options.rateLimitStore,
         keyGenerator: (req) => getAuth(req.res as Response).userId,
       }),
+      chatLimiter: createRateLimiter({
+        name: 'ai-chat',
+        windowMs: 60_000,
+        max: 20,
+        store: options.rateLimitStore,
+        keyGenerator: (req) => getAuth(req.res as Response).userId,
+      }),
       available: provider !== undefined,
+      assistant,
+      actions,
       consent,
       usage,
       recommendations,
@@ -103,6 +136,9 @@ export function createAiModule(options: AiModuleOptions): AiModule {
     provider,
     consent,
     usage,
+    assistant,
+    actions,
+    checkModels: () => checkModelChain(provider, logger),
     state: provider === undefined ? 'off' : 'on',
   };
 }
