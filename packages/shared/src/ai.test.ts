@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACTION_STATUSES,
   AI_POLICY_ITEMS,
+  ASSISTANT_MESSAGE_MAX_LENGTH,
+  ASSISTANT_WRITE_TOOLS,
   AI_POLICY_VERSION,
   RECOMMENDATION_REASON_MAX_LENGTH,
+  assistantActionSchema,
+  assistantWriteToolSchema,
+  chatRequestSchema,
   dismissRecommendationRequestSchema,
   putAiConsentRequestSchema,
   recommendationSchema,
@@ -51,9 +57,17 @@ describe('AI contracts', () => {
       putAiConsentRequestSchema.safeParse({
         recommendations: true,
         policyVersion: 1,
-        assistant: true,
+        tools: true,
       }).success,
     ).toBe(false);
+    // The assistant switch is optional: a client that only knows "For you" still works.
+    expect(
+      putAiConsentRequestSchema.safeParse({
+        recommendations: true,
+        assistant: true,
+        policyVersion: 1,
+      }).success,
+    ).toBe(true);
     expect(
       putAiConsentRequestSchema.safeParse({ recommendations: 'yes', policyVersion: 1 }).success,
     ).toBe(false);
@@ -99,6 +113,67 @@ describe('AI contracts', () => {
     expect(recommendationsQuerySchema.safeParse({ limit: '0' }).success).toBe(false);
     expect(recommendationsQuerySchema.safeParse({ limit: '25' }).success).toBe(false);
     expect(recommendationsQuerySchema.safeParse({ kind: 'tonight' }).success).toBe(false);
+  });
+
+  it('bounds a chat message and refuses unknown fields', () => {
+    expect(chatRequestSchema.safeParse({ message: '  Rate Dandadan 8  ' })).toMatchObject({
+      success: true,
+      data: { message: 'Rate Dandadan 8' },
+    });
+    expect(chatRequestSchema.safeParse({ message: '' }).success).toBe(false);
+    expect(chatRequestSchema.safeParse({ message: '   ' }).success).toBe(false);
+    expect(
+      chatRequestSchema.safeParse({ message: 'x'.repeat(ASSISTANT_MESSAGE_MAX_LENGTH + 1) })
+        .success,
+    ).toBe(false);
+    expect(chatRequestSchema.safeParse({ message: 'hi', conversationId: 'abc' }).success).toBe(
+      false,
+    );
+    expect(chatRequestSchema.safeParse({ message: 'hi', confirm: true }).success).toBe(false);
+  });
+
+  it('knows exactly six write tools, and no confirm among them', () => {
+    expect([...ASSISTANT_WRITE_TOOLS].sort()).toEqual([
+      'add_to_library',
+      'remove',
+      'set_alerts',
+      'set_progress',
+      'set_rating',
+      'set_status',
+    ]);
+    expect(assistantWriteToolSchema.safeParse('confirm').success).toBe(false);
+    expect(ACTION_STATUSES).toEqual([
+      'proposed',
+      'confirmed',
+      'cancelled',
+      'expired',
+      'undone',
+      'failed',
+    ]);
+  });
+
+  it('parses a proposal and refuses a step with a rating outside 1 to 10', () => {
+    const step = {
+      tool: 'set_rating',
+      title: card,
+      description: 'Rate it',
+      rating: 8,
+      outcome: null,
+      note: null,
+    };
+    const proposal = {
+      id: '5a1c4c34-9a35-4e0b-8a56-7d4a1c1d2e00',
+      status: 'proposed',
+      steps: [step],
+      createdAt: '2026-12-08T10:00:00.000Z',
+      expiresAt: '2026-12-08T11:00:00.000Z',
+      undoableUntil: null,
+    };
+    expect(assistantActionSchema.safeParse(proposal).success).toBe(true);
+    expect(
+      assistantActionSchema.safeParse({ ...proposal, steps: [{ ...step, rating: 11 }] }).success,
+    ).toBe(false);
+    expect(assistantActionSchema.safeParse({ ...proposal, status: 'applied' }).success).toBe(false);
   });
 
   it('requires a UUID to dismiss', () => {
