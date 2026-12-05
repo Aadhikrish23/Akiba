@@ -31,10 +31,56 @@ export interface FakeProvider extends ModelProvider {
  */
 export function defaultFakeReply(request: CompletionRequest): string {
   const prompt = request.messages.map((message) => message.content).join('\n');
+  const open = '<message><data>';
+  const from = prompt.indexOf(open);
+  if (from !== -1) {
+    const to = prompt.indexOf('</data></message>', from);
+    return assistantFakeReply(prompt.slice(from + open.length, to === -1 ? undefined : to));
+  }
   const ids = [...prompt.matchAll(/<item id="(c\d+)">/g)].map((match) => match[1]);
   return JSON.stringify({
     picks: ids.map((id) => ({ id, reason: `Chosen by the fake model for ${id}.` })),
   });
+}
+
+const plan = (say: string, ...calls: object[]): string => JSON.stringify({ say, calls });
+
+/**
+ * A few keyword rules that stand in for a model when the assistant runs with `AI_PROVIDER=fake`
+ * (development and the browser tests): "Rate X 8", "Mark X ep 12 watched", "backlog", "tonight".
+ * Anything else gets a polite answer with no tool calls. It only ever proposes; nothing here can
+ * confirm a change.
+ */
+export function assistantFakeReply(message: string): string {
+  const words = message.split(' ').filter((word) => word !== '');
+  const first = words[0]?.toLowerCase();
+  const last = words[words.length - 1] ?? '';
+  const lastNumber = Number(last);
+  if (first === 'rate' && words.length >= 3 && Number.isInteger(lastNumber)) {
+    return plan('I can rate that for you.', {
+      tool: 'set_rating',
+      title: words.slice(1, -1).join(' '),
+      rating: lastNumber,
+    });
+  }
+  const episode = Number(words[words.length - 2]);
+  const marker = (words[words.length - 3] ?? '').toLowerCase();
+  if (
+    first === 'mark' &&
+    last.toLowerCase() === 'watched' &&
+    Number.isInteger(episode) &&
+    (marker === 'ep' || marker === 'episode')
+  ) {
+    return plan('', { tool: 'set_progress', title: words.slice(1, -3).join(' '), episode });
+  }
+  const lower = message.toLowerCase();
+  if (lower.includes('backlog')) {
+    return plan('', { tool: 'my_library', status: 'planned', limit: 8 });
+  }
+  if (lower.includes('tonight') || lower.includes('what should i watch')) {
+    return plan('', { tool: 'tonight' });
+  }
+  return plan('I can help with your anime list.');
 }
 
 /**

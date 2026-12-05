@@ -33,7 +33,7 @@ const card = (n: number) => ({
 const step = (outcome: 'done' | 'failed' | null = null) => ({
   tool: 'set_rating',
   title: card(1),
-  description: 'Rate Pick 1 8 out of 10',
+  description: 'Rate Pick 1 8/10',
   rating: 8,
   outcome,
   note: null,
@@ -296,7 +296,7 @@ describe('Assistant: proposals', () => {
     const app = await openAssistant(server({ chat: () => json(200, chatBody(proposalReply())) }));
     await send(app, 'Rate Pick 1 8');
     const proposal = await screen.findByRole('region', { name: 'Proposed change' });
-    expect(within(proposal).getByText('Rate Pick 1 8 out of 10')).toBeTruthy();
+    expect(within(proposal).getByText('Rate Pick 1 8/10')).toBeTruthy();
     expect(within(proposal).getByText(/Nothing has changed yet/)).toBeTruthy();
     expect(within(proposal).getByRole('button', { name: 'Confirm' })).toBeTruthy();
     expect(within(proposal).getByRole('button', { name: 'Cancel' })).toBeTruthy();

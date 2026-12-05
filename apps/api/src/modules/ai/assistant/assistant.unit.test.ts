@@ -3,7 +3,7 @@ import { createLogger } from '../../../lib/logger.js';
 import { LogSink } from '../../../testing/harness.js';
 import { checkModelChain } from '../provider/health.js';
 import { createNvidiaProvider } from '../provider/nvidia.js';
-import { createFakeProvider } from '../provider/fake.js';
+import { assistantFakeReply, createFakeProvider } from '../provider/fake.js';
 import { nameScore, isLocalId } from './names.js';
 import { planTurn } from './planner.js';
 import { extractJson, parsePlan } from './plan.js';
@@ -264,5 +264,42 @@ describe('model health check at start-up', () => {
     const results = await provider.probeModels();
     expect(results).toHaveLength(1);
     expect(results[0]?.status).toBe('unauthorized');
+  });
+});
+
+describe('the keyword stand-in used with AI_PROVIDER=fake', () => {
+  it('turns the sample requests into valid plans and never anything else', () => {
+    for (const [message, tool] of [
+      ['Rate Dandadan 8', 'set_rating'],
+      ['Mark Frieren ep 12 watched', 'set_progress'],
+      ['Show my backlog', 'my_library'],
+      ['What should I watch tonight?', 'tonight'],
+    ] as const) {
+      const parsed = parsePlan(assistantFakeReply(message));
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) expect(parsed.plan.calls.map((call) => call.tool)).toEqual([tool]);
+    }
+    const chat = parsePlan(assistantFakeReply('yes'));
+    expect(chat.ok && chat.plan.calls).toEqual([]);
+  });
+
+  it('is picked by the default reply when the prompt is an assistant prompt', async () => {
+    const prompt = buildAssistantPrompt({
+      shelf: [item()],
+      history: [],
+      message: 'Rate Frieren 9',
+      today: new Date('2026-12-08T00:00:00Z'),
+    });
+    const result = await createFakeProvider().complete({
+      feature: 'assistant',
+      maxOutputTokens: 100,
+      temperature: 0,
+      messages: [
+        { role: 'system', content: prompt.system },
+        { role: 'user', content: prompt.user },
+      ],
+    });
+    const parsed = parsePlan(result.text);
+    expect(parsed.ok && parsed.plan.calls[0]).toMatchObject({ tool: 'set_rating', rating: 9 });
   });
 });
