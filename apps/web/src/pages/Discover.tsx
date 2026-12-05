@@ -10,6 +10,7 @@ import {
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { ForYouRail } from '../components/ForYouRail';
 import { TitleResults } from '../components/TitleResults';
 import { SearchField, Select } from '../components/ui';
 import { usePageTitle } from '../lib/page';
@@ -209,6 +210,8 @@ export function DiscoverPage() {
           </p>
         )}
       </form>
+
+      {!searching && <ForYouRail />}
 
       <section aria-labelledby="results-heading" className="grid gap-4">
         <h2 id="results-heading" className="h-section">
