@@ -148,6 +148,45 @@ enum NotificationKind {
   @@map("notification_kind")
 }
 
+/// What kind of file a library import read.
+enum ImportSource {
+  akiba_json
+  akiba_csv
+  myanimelist_xml
+  /// AniList's export, read as MyAnimeList-style XML (scores follow the user's AniList setting).
+  anilist_xml
+
+  @@map("import_source")
+}
+
+/// What happens to a title the user already has when the file also lists it.
+enum ImportPolicy {
+  keep_mine
+  newer_wins
+  overwrite
+
+  @@map("import_policy")
+}
+
+enum ImportStatus {
+  running
+  done
+
+  @@map("import_status")
+}
+
+enum ImportItemState {
+  /// Not in the catalog yet: waiting for the `import-resolve` job to look it up.
+  pending
+  added
+  updated
+  skipped
+  not_found
+  failed
+
+  @@map("import_item_state")
+}
+
 // ─────────────────────── Identity and auth ───────────────────────
 
 model User {
@@ -177,6 +216,8 @@ model User {
   events         Event[]
   notifications  Notification[]
   shareLink      ShareLink?
+  importJobs     ImportJob[]
+  importItems    ImportItem[]
 
   @@index([purgeAfter])
   @@map("user")
@@ -534,6 +575,10 @@ model LibraryEntry {
   isFavorite            Boolean     @default(false) @map("is_favorite")
   /// Null = follow the user's setting.
   alertsEnabled         Boolean?    @map("alerts_enabled")
+  /// Place on Home's "Continue watching" board: 0 is the featured ticket, 1, 2, ... the small ones.
+  /// Null = not pinned (the show follows the pins, by recent activity). Ranks of a user's
+  /// watching entries are kept 0..n-1 by the service. CHECK: 0-11 (`HOME_MAX_PINS`).
+  homeRank              Int?        @map("home_rank") @db.SmallInt
   notes                 String?
   startedAt             DateTime?   @map("started_at") @db.Timestamptz(3)
   completedAt           DateTime?   @map("completed_at") @db.Timestamptz(3)
@@ -621,6 +666,63 @@ model Notification {
   @@index([episodeId])
   @@index([titleId])
   @@map("notification")
+}
+
+/// One library import (doc 07 §6): a file the user uploaded and what became of its rows. The counters
+/// cover every row; `import_item` keeps only the rows that still need work or could not be matched.
+model ImportJob {
+  id         String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  source     ImportSource
+  policy     ImportPolicy
+  status     ImportStatus @default(running)
+  /// Rows in the file (after the format's own validation).
+  total      Int
+  added      Int          @default(0)
+  updated    Int          @default(0)
+  skipped    Int          @default(0)
+  notFound   Int          @default(0) @map("not_found")
+  failed     Int          @default(0)
+  /// Short notices the preview also showed (scores that do not follow 1-10, shortened notes...).
+  warnings   String[]     @default([])
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt DateTime?    @map("finished_at") @db.Timestamptz(3)
+
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items ImportItem[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status])
+  @@map("import_job")
+}
+
+/// A row of an import that is waiting for its title to be looked up (`pending`), or that ended as
+/// `not_found` / `failed` (kept so the user can download the list). `row` holds the validated row
+/// while it is pending and is emptied once the item is settled.
+model ImportItem {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  jobId         String          @map("job_id") @db.Uuid
+  userId        String          @map("user_id") @db.Uuid
+  /// 1-based position in the file, for the report.
+  position      Int
+  name          String?
+  anilistId     String?         @map("anilist_id")
+  malId         String?         @map("mal_id")
+  kitsuId       String?         @map("kitsu_id")
+  state         ImportItemState @default(pending)
+  reason        String?
+  row           Json            @default("{}")
+  attempts      Int             @default(0)
+  lastAttemptAt DateTime?       @map("last_attempt_at") @db.Timestamptz(3)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  job  ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([state, createdAt])
+  @@index([jobId, state, position])
+  @@index([userId])
+  @@map("import_item")
 }
 
 /// At most one per user: revoke sets `revoked_at`, regenerate replaces `token_hash` in place.

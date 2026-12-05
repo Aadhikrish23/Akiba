@@ -16,6 +16,9 @@ import { requestLogger } from './middleware/requestLogger.js';
 import { corsAllowList, securityHeaders } from './middleware/security.js';
 import { createHealthRouter } from './modules/health/health.routes.js';
 
+/** The routes that take an uploaded list as the raw body. */
+const IMPORT_PATH = /^\/v1\/me\/import(?:\/preview)?\/?$/;
+
 export interface AppDependencies {
   readonly config: AppConfig;
   readonly logger: Logger;
@@ -71,7 +74,13 @@ export function createApp(dependencies: AppDependencies): Express {
     }),
   );
 
-  app.use(express.json({ limit: MAX_BODY_BYTES }));
+  // Every body is small JSON except an uploaded list, which the import routes read themselves
+  // (raw, with their own, larger, limit).
+  const json = express.json({ limit: MAX_BODY_BYTES });
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && IMPORT_PATH.test(req.path)) next();
+    else json(req, res, next);
+  });
 
   app.use(
     createHealthRouter({

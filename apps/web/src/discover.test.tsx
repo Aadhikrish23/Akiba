@@ -203,6 +203,20 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
     expect(await screen.findByText('On hold')).toBeTruthy();
   });
 
+  it('marks a completed title with a check on the cover, keeping the word for screen readers', async () => {
+    const { container } = renderApp({
+      route: '/discover',
+      handler: server((call) =>
+        call.path.includes('/titles/browse')
+          ? list([card(1, { libraryStatus: 'completed' })])
+          : json(200, { data: [] }),
+      ),
+    });
+    expect(await screen.findByText('Completed')).toBeTruthy();
+    expect(screen.getByText('Completed').closest('.cover-tick')).not.toBeNull();
+    expect(container.querySelector('.poster__tag')).toBeNull();
+  });
+
   it('reports a catalog outage plainly and lets the user retry', async () => {
     let healthy = false;
     const app = renderApp({
@@ -383,11 +397,49 @@ describe('Discover: search (FR-DISC-001)', () => {
     expect(screen.getByText(/apply when browsing/)).toBeTruthy();
   });
 
-  it('"Clear search" returns to browsing', async () => {
+  it('"Clear search" returns to browsing, empties the box and puts the cursor back in it', async () => {
     const app = renderApp({ route: '/discover?q=attack', handler: catalog });
     await screen.findByRole('list', { name: 'Search results' });
     await app.user.click(screen.getByRole('button', { name: 'Clear search' }));
     expect(await screen.findByRole('heading', { name: 'Browse' })).toBeTruthy();
+    const box = screen.getByLabelText<HTMLInputElement>('Search by name');
+    expect(box.value).toBe('');
+    expect(document.activeElement).toBe(box);
+    // Nothing left to clear, so the button goes too.
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+  });
+
+  it('has exactly one clear control, which appears with the first letter and works by keyboard', async () => {
+    const app = renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    const box = screen.getByLabelText<HTMLInputElement>('Search by name');
+    await app.user.type(box, 'nar');
+    // Not yet searched (the pause has not passed), but the box already has something to clear.
+    expect(screen.getAllByRole('button', { name: 'Clear search' })).toHaveLength(1);
+    await app.user.tab();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Clear search' }));
+    await app.user.keyboard('{Enter}');
+    expect(box.value).toBe('');
+    expect(document.activeElement).toBe(box);
+    expect(await screen.findByRole('heading', { name: 'Browse' })).toBeTruthy();
+  });
+
+  it('a new search after clearing is not undone by the old one', async () => {
+    const app = renderApp({ route: '/discover?q=attack', handler: catalog });
+    await screen.findByRole('list', { name: 'Search results' });
+    await app.user.click(screen.getByRole('button', { name: 'Clear search' }));
+    await screen.findByRole('heading', { name: 'Browse' });
+    await app.user.type(screen.getByLabelText('Search by name'), 'naruto');
+    expect(await screen.findByRole('heading', { name: 'Results for “naruto”' })).toBeTruthy();
+  });
+
+  it('opens the seasonal chart from a visible link that names the season it opens on', async () => {
+    renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    const link = screen.getByRole('link', { name: /^Seasonal chart/ });
+    expect(link.getAttribute('href')).toBe('/discover/season');
+    expect(link.textContent).toMatch(/Seasonal chart\s*(Winter|Spring|Summer|Fall) \d{4}/);
   });
 
   it('says so when a search finds nothing', async () => {
@@ -508,7 +560,7 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
     expect(screen.getByText('First paragraph.')).toBeTruthy();
     expect(screen.getByText('Second paragraph.')).toBeTruthy();
     // Facts as a definition list (term + value pairs).
-    expect(screen.getByText('Episodes').nextElementSibling?.textContent).toBe('12');
+    expect(screen.getByText('Episodes').nextElementSibling?.textContent).toBe('12 × 24 min');
     expect(screen.getByText('Season').nextElementSibling?.textContent).toBe('Fall 2024');
     // Related titles sit behind a tab; grouped, each a card linking to its own page.
     await app.user.click(await screen.findByRole('tab', { name: /^Related titles/ }));
@@ -574,6 +626,25 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
     expect(await screen.findByRole('heading', { name: 'Show 2' })).toBeTruthy();
     const airing = screen.getByText(/Episode 8 airs/);
     expect(airing.querySelector('time')?.getAttribute('datetime')).toBe('2026-11-20T15:00:00.000Z');
+  });
+
+  it('says a releasing show is on a break when no next episode is announced', async () => {
+    renderApp({
+      route: `/title/${ID}`,
+      handler: catalog({ status: 'releasing', nextAiring: null }),
+    });
+    expect(await screen.findByRole('heading', { name: 'Show 2' })).toBeTruthy();
+    expect(screen.getByText('On a break · next episode date not announced')).toBeTruthy();
+    expect(screen.queryByText(/airs/)).toBeNull();
+  });
+
+  it('says nothing about a break for a finished show, or one with a next episode', async () => {
+    renderApp({
+      route: `/title/${ID}`,
+      handler: catalog({ status: 'finished', nextAiring: null }),
+    });
+    expect(await screen.findByRole('heading', { name: 'Show 2' })).toBeTruthy();
+    expect(screen.queryByText(/On a break/)).toBeNull();
   });
 
   it('labels a saved copy (FR-DISC-010)', async () => {

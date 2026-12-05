@@ -140,3 +140,13 @@ export async function openResult(page: Page, name: string): Promise<void> {
   await showResult(page, name);
   await page.getByRole('link', { name, exact: true }).first().click();
 }
+
+/** The shelf's rating control (a themed listbox, not a native select). */
+export const ratingBox = (page: Page) => page.getByRole('combobox', { name: 'Your rating' });
+
+/** Rate the open title from the shelf: open the list and pick "n / 10". */
+export async function rate(page: Page, n: number): Promise<void> {
+  await ratingBox(page).click();
+  await page.getByRole('option', { name: `${n} / 10`, exact: true }).click();
+  await expect(ratingBox(page)).toHaveText(`${n} / 10`);
+}

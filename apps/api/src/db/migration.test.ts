@@ -12,6 +12,8 @@ const DOC_06_TABLES = [
   'event',
   'franchise',
   'genre',
+  'import_item',
+  'import_job',
   'library_entry',
   'mapping_conflict',
   'mapping_dataset_entry',

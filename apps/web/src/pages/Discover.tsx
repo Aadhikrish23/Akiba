@@ -1,4 +1,5 @@
 import {
+  seasonOf,
   TITLE_KINDS,
   TITLE_SORTS,
   TITLE_STATUSES,
@@ -10,9 +11,9 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { TitleResults } from '../components/TitleResults';
-import { Button, Field, Select } from '../components/ui';
+import { SearchField, Select } from '../components/ui';
 import { usePageTitle } from '../lib/page';
-import { KIND_LABEL, STATUS_LABEL, useTitleList } from '../lib/titles';
+import { KIND_LABEL, SEASON_LABEL, STATUS_LABEL, useTitleList } from '../lib/titles';
 
 const SORT_LABEL: Record<TitleSort, string> = {
   popularity: 'Most popular',
@@ -37,6 +38,7 @@ const SEARCH_DELAY_MS = 300;
 export function DiscoverPage() {
   usePageTitle('Discover');
   const { client } = useAuth();
+  const now = seasonOf(new Date());
   const [params, setParams] = useSearchParams();
   const q = (params.get('q') ?? '').trim();
   const format = asKind(params.get('format'));
@@ -112,10 +114,29 @@ export function DiscoverPage() {
 
   return (
     <div className="grid gap-8">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
         <h1 className="h-title">Discover</h1>
-        <Link to="/discover/season" className="text-sm underline underline-offset-4">
+        {/* Quiet but findable: a bordered pill with an icon and the season it opens on, not a
+            small underlined link lost at the edge of the page. */}
+        <Link
+          to="/discover/season"
+          className="border-rule bg-raised text-ink hover:border-ink hover:bg-raised-2 inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] pr-4 pl-3.5 text-sm font-medium"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            className="size-4 fill-none stroke-current"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <rect x="3.5" y="5" width="17" height="15" rx="2.5" />
+            <path d="M3.5 10h17M8 3v4M16 3v4" />
+          </svg>
           Seasonal chart
+          <span className="text-mute font-normal">
+            {SEASON_LABEL[now.season]} {now.year}
+          </span>
         </Link>
       </div>
 
@@ -125,30 +146,19 @@ export function DiscoverPage() {
         onSubmit={submit}
         className="grid max-w-5xl gap-4"
       >
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-[14rem] flex-1">
-            <Field
-              label="Search by name"
-              type="search"
-              name="q"
-              value={draft}
-              onChange={(event) => {
-                setDraft(event.target.value);
-              }}
-              autoComplete="off"
-            />
-          </div>
-          {searching && (
-            <Button
-              type="button"
-              onClick={() => {
-                update({ q: undefined });
-              }}
-            >
-              Clear search
-            </Button>
-          )}
-        </div>
+        <SearchField
+          label="Search by name"
+          name="q"
+          value={draft}
+          onChange={(event) => {
+            setDraft(event.target.value);
+          }}
+          onClear={() => {
+            setDraft('');
+            update({ q: undefined });
+          }}
+          autoComplete="off"
+        />
         <div className="grid grid-cols-2 gap-3 min-[880px]:grid-cols-4">
           <Select
             label="Format"

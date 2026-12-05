@@ -39,7 +39,6 @@ const slotAt = (airsAt: string, extra: Partial<ScheduleSlot> = {}): ScheduleSlot
   entryStatus: 'watching',
   episode: 8,
   airsAt,
-  projected: false,
   progress: 7,
   watched: false,
   ...extra,

@@ -8,14 +8,14 @@ const DAY = 86_400_000;
 interface Slot {
   title: { titleRomaji: string };
   episode: number;
-  projected: boolean;
   airsAt: string;
 }
 const iso = (ms: number): string => new Date(ms).toISOString();
 
 /**
- * The week of the shows you follow (`GET /library/schedule`): announced air times, the weekly run
- * carried forward as `projected`, the viewer's own watched state, and nobody else's data.
+ * The week of the shows you follow (`GET /library/schedule`): the air times the source announced
+ * (nothing is projected past them), the shows on a break, the viewer's own watched state, and
+ * nobody else's data.
  */
 describe('library schedule API', () => {
   let testDb: TestDatabase;
@@ -87,7 +87,7 @@ describe('library schedule API', () => {
       ['Kusuriya', 8],
       ['Hotaru', 8],
     ]);
-    expect(response.body.data[2]).toMatchObject({ entryStatus: 'planned', projected: false });
+    expect(response.body.data[2]).toMatchObject({ entryStatus: 'planned' });
   });
 
   it('leaves out titles that are not on the shelf as Watching or Planned', async () => {
@@ -113,80 +113,114 @@ describe('library schedule API', () => {
     expect(response.body.data[0]).toMatchObject({ episode: 3, watched: true, progress: 3 });
   });
 
-  it('carries a weekly run forward as projected slots, up to the last episode', async () => {
+  it('shows only the episodes the source announced: no weekly run is carried forward', async () => {
     const show = await newTitle('Weekly', { episodes: 11 });
     await add(show);
-    // The latest announced episode aired this Tuesday.
+    // The latest announced episode airs this Tuesday; nothing is recorded after it.
     await airs(show, 8, WEEK_START + 1 * DAY + 13 * 3_600_000);
-    const first = await schedule(WEEK_START + 7 * DAY, WEEK_START + 21 * DAY);
-    expect(first.body.data.map((slot: Slot) => [slot.episode, slot.projected])).toEqual([
-      [9, true],
-      [10, true],
-    ]);
-    expect(first.body.data[0].airsAt).toBe(iso(WEEK_START + 8 * DAY + 13 * 3_600_000));
-    // Episode 11 is the last: nothing is projected after it.
-    const later = await schedule(WEEK_START + 21 * DAY, WEEK_START + 35 * DAY);
-    expect(later.body.data.map((slot: Slot) => slot.episode)).toEqual([11]);
+    const here = await schedule(WEEK_START, WEEK_START + 7 * DAY);
+    expect(here.body.data.map((slot: Slot) => slot.episode)).toEqual([8]);
+    expect(here.body.data[0]).not.toHaveProperty('projected');
+    for (const weeks of [1, 2, 3]) {
+      const later = await schedule(
+        WEEK_START + weeks * 7 * DAY,
+        WEEK_START + (weeks + 1) * 7 * DAY,
+      );
+      expect(later.body.data).toEqual([]);
+    }
   });
 
-  it('serves a whole month grid in one request (six weeks)', async () => {
+  it('serves a whole month grid in one request (six weeks), with only the stored weeks', async () => {
     const show = await newTitle('Month', { episodes: null });
     await add(show);
-    await airs(show, 8, WEEK_START + 1 * DAY + 13 * 3_600_000);
+    for (const week of [0, 1, 2]) {
+      await airs(show, 8 + week, WEEK_START + (week * 7 + 1) * DAY + 13 * 3_600_000);
+    }
     const response = await schedule(WEEK_START, WEEK_START + 42 * DAY + 6 * 3_600_000);
     expect(response.status).toBe(200);
-    // The announced episode, then one a week for the next five weeks.
-    expect(response.body.data.map((slot: Slot) => slot.episode)).toEqual([8, 9, 10, 11, 12, 13]);
+    expect(response.body.data.map((slot: Slot) => slot.episode)).toEqual([8, 9, 10]);
   });
 
-  it('carries a weekly run forward to a window months away, with the right episode numbers', async () => {
-    const show = await newTitle('Far ahead', { episodes: null });
+  it('gives no slots across a break: weekly episodes, a gap, then the resumption', async () => {
+    const show = await newTitle('One Piece-like', { episodes: null });
     await add(show);
-    await airs(show, 8, WEEK_START + 1 * DAY + 13 * 3_600_000);
-    // Twenty weeks on: the Tuesday is 20 weeks after the announced one, so it is episode 28.
-    const from = WEEK_START + 20 * 7 * DAY;
-    const response = await schedule(from, from + 7 * DAY);
-    expect(response.body.data).toHaveLength(1);
-    expect(response.body.data[0]).toMatchObject({ episode: 28, projected: true });
-    expect(response.body.data[0].airsAt).toBe(
-      iso(WEEK_START + (20 * 7 + 1) * DAY + 13 * 3_600_000),
-    );
+    // Four weekly episodes, a 14-week break, then the run resumes (all stored by the sync).
+    for (let week = 0; week < 4; week += 1) {
+      await airs(show, 1176 + week, WEEK_START + (week * 7 + 6) * DAY + 3_600_000);
+    }
+    const resumes = WEEK_START + (3 * 7 + 6 + 98) * DAY + 3_600_000;
+    await airs(show, 1180, resumes);
+    await airs(show, 1181, resumes + 7 * DAY);
+
+    const during = await schedule(WEEK_START + 4 * 7 * DAY, WEEK_START + 10 * 7 * DAY);
+    expect(during.body.data).toEqual([]);
+    const gap = await schedule(WEEK_START, WEEK_START + 42 * DAY);
+    expect(gap.body.data.map((slot: Slot) => slot.episode)).toEqual([1176, 1177, 1178, 1179]);
+    const after = await schedule(resumes - DAY, resumes + 10 * DAY);
+    expect(after.body.data.map((slot: Slot) => slot.episode)).toEqual([1180, 1181]);
   });
 
-  it('stops carrying a run forward after three years', async () => {
+  it('a long-runner with an unknown total has no slots beyond its last stored row', async () => {
     const show = await newTitle('Endless', { episodes: null });
     await add(show);
     await airs(show, 8, WEEK_START + 1 * DAY + 13 * 3_600_000);
-    const from = WEEK_START + 160 * 7 * DAY;
-    expect((await schedule(from, from + 7 * DAY)).body.data).toEqual([]);
+    for (const from of [
+      WEEK_START + 7 * DAY,
+      WEEK_START + 20 * 7 * DAY,
+      WEEK_START + 160 * 7 * DAY,
+    ]) {
+      expect((await schedule(from, from + 7 * DAY)).body.data).toEqual([]);
+    }
   });
 
-  it('shows the past from what the source recorded, and fills the weeks since the newest record', async () => {
+  it('shows the past from what the source recorded, and invents nothing after the newest record', async () => {
     const show = await newTitle('Recorded');
     await add(show);
     await airs(show, 4, WEEK_START - 20 * DAY);
     await airs(show, 5, WEEK_START - 13 * DAY);
     const response = await schedule(WEEK_START - 28 * DAY, WEEK_START);
-    expect(response.body.data.map((slot: Slot) => [slot.episode, slot.projected])).toEqual([
-      [4, false],
-      [5, false],
-      // The week after the newest record has passed too: carried forward, still marked as not announced.
-      [6, true],
-    ]);
-    // Nothing is invented before the first record.
+    expect(response.body.data.map((slot: Slot) => slot.episode)).toEqual([4, 5]);
     const before = await schedule(WEEK_START - 42 * DAY, WEEK_START - 28 * DAY);
     expect(before.body.data).toEqual([]);
   });
 
-  it('does not project a show that has finished or whose run went quiet', async () => {
-    const finished = await newTitle('Finished', { status: 'finished' });
-    const stale = await newTitle('Gone quiet');
-    await add(finished);
-    await add(stale);
-    await airs(finished, 12, WEEK_START - 2 * DAY);
-    await airs(stale, 4, NOW - 40 * DAY);
-    const response = await schedule(WEEK_START + 7 * DAY, WEEK_START + 14 * DAY);
-    expect(response.body.data).toEqual([]);
+  describe('on a break', () => {
+    const onBreak = async (as = auth): Promise<string[]> => {
+      const shows = (await schedule(WEEK_START, WEEK_START + 7 * DAY, as)).body.onBreak as {
+        title: { titleRomaji: string };
+      }[];
+      return shows.map((show) => show.title.titleRomaji);
+    };
+
+    it('lists releasing shows of yours with no upcoming episode on record, whatever the window', async () => {
+      const quiet = await newTitle('Quiet');
+      const unknown = await newTitle('Never scheduled');
+      const planned = await newTitle('Planned break');
+      const airing = await newTitle('Still airing');
+      await add(quiet);
+      await add(unknown);
+      await add(planned, 'planned');
+      await add(airing);
+      await airs(quiet, 5, Date.now() - 3 * DAY);
+      await airs(planned, 3, Date.now() - 10 * DAY);
+      await airs(airing, 9, Date.now() + 2 * DAY);
+      expect(await onBreak()).toEqual(['Never scheduled', 'Planned break', 'Quiet']);
+    });
+
+    it('leaves out finished shows, shows whose last episode is on record, other shelves, and other users', async () => {
+      const done = await newTitle('Finished', { status: 'finished' });
+      const ending = await newTitle('Ending', { episodes: 12 });
+      const completed = await newTitle('Completed');
+      const mine = await newTitle('Mine');
+      await add(done);
+      await add(ending);
+      await add(completed, 'completed');
+      await add(mine);
+      await airs(ending, 12, Date.now() - DAY);
+      expect(await onBreak()).toEqual(['Mine']);
+      const other = await t.signIn('stranger');
+      expect(await onBreak(other.auth)).toEqual([]);
+    });
   });
 
   it('is private: another user sees none of it', async () => {

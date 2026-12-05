@@ -48,11 +48,13 @@ erDiagram
 **mapping_dataset_entry**: `id`, `anilist_id`, `mal_id`, `kitsu_id` (each unique, nullable; at least two non-null), `imported_at`. One row of the community ID-mapping dataset, imported weekly (T9); read when a title is first resolved.
 
 ### User data
-**library_entry**: `id`, `user_id`, `title_id`, `status` (`watching|completed|planned|on_hold|dropped`), `progress` (int ≥ 0), `episodes_total_override` (nullable int ≥ 1), `rating` (nullable smallint 1–10), `review` (text, nullable), `is_favorite`, `alerts_enabled` (nullable override of user setting), `notes`, `started_at`, `completed_at`, `added_at`, `updated_at`; **unique (`user_id`,`title_id`)**.
+**library_entry**: `id`, `user_id`, `title_id`, `status` (`watching|completed|planned|on_hold|dropped`), `progress` (int ≥ 0), `episodes_total_override` (nullable int ≥ 1), `rating` (nullable smallint 1–10), `review` (text, nullable), `is_favorite`, `alerts_enabled` (nullable override of user setting), `home_rank` (nullable smallint 0–11: the show's place on Home's arrangeable tickets, 0 = the featured ticket, null = not pinned; a user's pins are kept 0..n-1 by the service, only Watching entries hold one, at most 12 per user; pinning does not touch `updated_at`), `notes`, `started_at`, `completed_at`, `added_at`, `updated_at`; **unique (`user_id`,`title_id`)**.
 **viewing_run**: `id`, `entry_id`, `run_number` (1,2,…), `started_at`, `finished_at`, `rating` (nullable), `progress_at_end`; unique (`entry_id`,`run_number`). The *current* run is the one with `finished_at IS NULL`. `library_entry.progress` mirrors the current run's progress.
 **event** (append-only): `id`, `seq` (database sequence: write order, the tie-break for events with equal `occurred_at`), `user_id`, `entry_id`, `title_id`, `run_id` (nullable), `type`, `payload` (jsonb), `occurred_at`, `created_at`.
 **notification**: `id`, `user_id`, `kind` (`episode_aired`), `title_id`, `episode_id`, `created_at`, `read_at`; **unique (`user_id`,`episode_id`)**.
 **share_link**: `id`, `user_id` (unique), `token_hash` (unique), `scope` (jsonb: statuses[], show_ratings, show_reviews), `created_at`, `revoked_at`.
+**import_job**: `id`, `user_id` (cascade on delete), `source` (`akiba_json|akiba_csv|myanimelist_xml|anilist_xml`), `policy` (`keep_mine|newer_wins|overwrite`), `status` (`running|done`), `total`, `added`, `updated`, `skipped`, `not_found`, `failed` (counters; CHECK `>= 0`), `warnings` (text[]), `created_at`, `finished_at`.
+**import_item**: one row for every title of an import that could not be matched locally. `id`, `job_id` (cascade), `user_id`, `position` (row in the file, `>= 1`), `name`, `anilist_id` / `mal_id` / `kitsu_id` (nullable), `state` (`pending|added|updated|skipped|not_found|failed`), `reason`, `row` (jsonb: the validated row, so it can be applied once the title is known), `attempts` (CHECK `>= 0`), `last_attempt_at`. Looked up in batches by the `import-resolve` job; the job is `done` when no item is `pending`. Rows with no usable ID are counted `not_found` straight away; a title a file lists twice is imported once and the repeat is `skipped`.
 
 ## 3. Event types and payloads
 | `type` | Payload |
@@ -83,6 +85,7 @@ Rules: events are never updated or deleted (except by account purge). A correcti
 
 ## 6. Data lifecycle
 - **Catalog data** is cached from sources; `fetched_at` drives refresh; never user-owned.
+- **Import** (Settings → Import a list): reads Akiba's own JSON/CSV, MyAnimeList's XML and AniList's partial XML (doc 07 §6). Imported entries are ordinary `library_entry` / `viewing_run` / `event` rows (the event log is append-only, so an import adds events; it never rewrites them). `import_job` and `import_item` are removed with the account.
 - **Export** (JSON): `{ user, settings, entries[], runs[], events[], favorites[] }` plus CSV of entries. Titles are exported with external IDs so data survives a source/ID change.
 - **Deletion:** `deleted_at` set → 14-day grace (Q-09) → hard delete of user, entries, runs, events, notifications, share link, tokens.
 - **Retention:** expired tokens purged daily; stale catalog rows kept.

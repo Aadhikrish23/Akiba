@@ -37,7 +37,13 @@ import {
   type TitleKind,
   type TitleStatus,
 } from '../types.js';
-import { AIRING_QUERY, GENRES_QUERY, MEDIA_DETAIL_QUERY, MEDIA_PAGE_QUERY } from './queries.js';
+import {
+  AIRING_QUERY,
+  GENRES_QUERY,
+  MEDIA_BATCH_QUERY,
+  MEDIA_DETAIL_QUERY,
+  MEDIA_PAGE_QUERY,
+} from './queries.js';
 
 export const ANILIST_URL = 'https://graphql.anilist.co';
 
@@ -504,6 +510,12 @@ export interface AniListAdapterOptions {
 }
 
 const MAX_AIRING_PAGES = 10;
+/** AniList's largest page. */
+const BATCH_SIZE = 50;
+
+const batchSchema = z.object({
+  Page: z.object({ pageInfo: pageInfoSchema, media: z.array(mediaSchema) }),
+});
 
 export function createAniListAdapter(options: AniListAdapterOptions = {}): SourceAdapter {
   const url = options.url ?? ANILIST_URL;
@@ -706,6 +718,27 @@ export function createAniListAdapter(options: AniListAdapterOptions = {}): Sourc
         if (Page.pageInfo.hasNextPage !== true) break;
       }
       return episodes;
+    },
+
+    async getTitlesByIds(by, externalIds) {
+      const ids = [...new Set(externalIds)]
+        .map(Number)
+        .filter((id) => Number.isInteger(id) && id > 0);
+      const found: SourceTitle[] = [];
+      for (let from = 0; from < ids.length; from += BATCH_SIZE) {
+        const part = ids.slice(from, from + BATCH_SIZE);
+        const variables = {
+          ...(by === 'anilist' ? { ids: part } : { idMals: part }),
+          page: 1,
+          perPage: BATCH_SIZE,
+        };
+        const data = await client.run(`batch:${by}:${part.join(',')}`, () =>
+          graphql(MEDIA_BATCH_QUERY, variables),
+        );
+        const { Page } = parse(batchSchema, data, 'batch page');
+        found.push(...Page.media.map(normalizeMedia));
+      }
+      return found;
     },
 
     async getGenres() {

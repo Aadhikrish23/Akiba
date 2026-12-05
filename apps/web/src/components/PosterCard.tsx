@@ -2,12 +2,14 @@ import type { TitleCard } from '@akiba/shared';
 import { Link } from 'react-router';
 import { ENTRY_LABEL, displayTitle, metaLine } from '../lib/titles';
 import { stockFor } from '../lib/stock';
+import { CoverTick } from './CoverTick';
 
 /**
  * Poster ticket (doc 08 §3): a 2:3 cover with a perforated stub under it, name and meta on the
  * stub, the whole card one link through the title (stretched link). Where the source has no cover,
  * a typographic placeholder on the title's stock colour stands in. Library status is words, never
- * colour alone (doc 08 §6).
+ * colour alone (doc 08 §6): a finished title shows a check mark on the cover, the word kept for
+ * screen readers.
  */
 export function PosterCard({ title }: { title: TitleCard }) {
   const name = displayTitle(title);
@@ -28,8 +30,12 @@ export function PosterCard({ title }: { title: TitleCard }) {
         ) : (
           <img src={title.coverUrl} alt="" loading="lazy" decoding="async" />
         )}
-        {title.libraryStatus !== null && (
-          <p className="poster__tag">{ENTRY_LABEL[title.libraryStatus]}</p>
+        {title.libraryStatus === 'completed' ? (
+          <CoverTick />
+        ) : (
+          title.libraryStatus !== null && (
+            <p className="poster__tag">{ENTRY_LABEL[title.libraryStatus]}</p>
+          )
         )}
       </div>
       <div className="poster__stub">

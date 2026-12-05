@@ -1,6 +1,7 @@
 import {
   addToLibraryRequestSchema,
   historyQuerySchema,
+  homeOrderRequestSchema,
   episodesTotalRequestSchema,
   progressRequestSchema,
   libraryListQuerySchema,
@@ -50,16 +51,22 @@ export function createLibraryRouter(options: {
   // Registered before `/library/:entryId` so "schedule" and "favorites" are not read as entry IDs.
   const scheduleSchemas = { query: scheduleQuerySchema };
   router.get('/library/schedule', ...guarded, validate(scheduleSchemas), async (_req, res) => {
+    const { userId } = getAuth(res);
     res.json({
-      data: await options.schedule.slots(
-        getAuth(res).userId,
-        getValidated(res, scheduleSchemas).query,
-      ),
+      data: await options.schedule.slots(userId, getValidated(res, scheduleSchemas).query),
+      onBreak: await options.schedule.onBreak(userId),
     });
   });
 
   router.get('/library/favorites', ...guarded, validate(listSchemas), async (_req, res) => {
     res.json(await service.favorites(getAuth(res).userId, getValidated(res, listSchemas).query));
+  });
+
+  // Registered before `/library/:entryId` routes, like the other fixed paths.
+  const homeOrderSchemas = { body: homeOrderRequestSchema };
+  router.put('/library/home-order', ...guarded, validate(homeOrderSchemas), async (_req, res) => {
+    const { body } = getValidated(res, homeOrderSchemas);
+    res.json({ data: { entryIds: await service.setHomeOrder(getAuth(res).userId, body) } });
   });
 
   const addSchemas = { body: addToLibraryRequestSchema };

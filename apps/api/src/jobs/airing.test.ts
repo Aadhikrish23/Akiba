@@ -51,6 +51,27 @@ describe('airing sync and inbox fan-out (T23)', () => {
     });
   });
 
+  /** An AniList answer listing exactly these slots (`at` in ms). */
+  const listing = (slots: { mediaId: number; episode: number; at: number }[]): Response =>
+    jsonResponse(200, {
+      data: {
+        Page: {
+          pageInfo: { currentPage: 1, hasNextPage: false },
+          airingSchedules: slots.map((slot) => ({
+            mediaId: slot.mediaId,
+            episode: slot.episode,
+            airingAt: Math.floor(slot.at / 1000),
+          })),
+        },
+      },
+    });
+  const episodeNumbers = async (): Promise<number[]> =>
+    (
+      await sql().query<{ episode_number: number }>(
+        'SELECT episode_number FROM airing_episode ORDER BY episode_number',
+      )
+    ).rows.map((row) => row.episode_number);
+
   const sql = () => testDb.sql;
   const scalar = async (text: string, values: unknown[] = []): Promise<number> =>
     Number(Object.values((await sql().query(text, values)).rows[0] as object)[0]);
@@ -102,7 +123,7 @@ describe('airing sync and inbox fan-out (T23)', () => {
     scalar('SELECT count(*) FROM notification WHERE user_id = $1', [userId]);
 
   describe('airing-sync', () => {
-    it('asks only about titles somebody is watching, and stores their episodes', async () => {
+    it('asks only about titles somebody is following, and stores their episodes', async () => {
       const a = await newTitle('195516');
       const b = await newTitle('195604');
       await newTitle('21'); // on nobody's shelf: never asked about
@@ -170,13 +191,43 @@ describe('airing sync and inbox fan-out (T23)', () => {
       expect(row.airs_at.toISOString()).toBe(new Date(AIRS_A.getTime() + 3_600_000).toISOString());
     });
 
-    it('does not ask when nothing qualifies: not watching, removed, deleted account, finished, no AniList ID', async () => {
+    it('syncs Planned titles as well as Watching ones (the Schedule shows both)', async () => {
       const planned = await newTitle('195516');
       const user = await t.signIn('planner');
       await request(t.app)
         .post('/v1/library')
         .set('Authorization', user.auth)
         .send({ titleId: planned, status: 'planned' });
+      const watching = await newTitle('195604');
+      await watcher(watching);
+
+      expect(await sync(BEFORE)).toMatchObject({ titles: 2, created: 2 });
+      const asked = airingRequests();
+      expect(asked).toHaveLength(1);
+      expect([...(asked[0]!.body!['variables'] as { ids: number[] }).ids].sort()).toEqual([
+        195516, 195604,
+      ]);
+      expect(await episodeNumbers()).toEqual([8, 8]);
+      // Planned only: the fan-out notifies nobody for it.
+      await sync(BEFORE);
+      await fanOut(AFTER_A);
+      expect(await notificationsFor(user.userId)).toBe(0);
+    });
+
+    it('looks twelve weeks ahead, so the stored schedule reaches as far as AniList announces', async () => {
+      await watcher(await newTitle('195516'));
+      await sync(BEFORE);
+      const variables = airingRequests()[0]!.body!['variables'] as { from: number; to: number };
+      expect(variables.to - variables.from).toBe((12 * 7 + 1) * 86_400);
+    });
+
+    it('does not ask when nothing qualifies: not on the shelf as Watching or Planned, removed, deleted account, finished, no AniList ID', async () => {
+      const completed = await newTitle('195516');
+      const user = await t.signIn('completer');
+      await request(t.app)
+        .post('/v1/library')
+        .set('Authorization', user.auth)
+        .send({ titleId: completed, status: 'completed' });
       const removed = await newTitle('195604');
       const gone = await watcher(removed, 'remover');
       await request(t.app).delete(`/v1/library/${gone.entryId}`).set('Authorization', gone.auth);
@@ -201,6 +252,97 @@ describe('airing sync and inbox fan-out (T23)', () => {
       // And the next run, with the source back, fills it in.
       schedule = recordedSchedule;
       expect((await sync(BEFORE)).created).toBe(1);
+    });
+
+    describe('reconcile: a future episode AniList no longer lists is removed', () => {
+      const DAY = 86_400_000;
+      const insertEpisode = async (titleId: string, episode: number, at: Date): Promise<string> =>
+        (
+          await sql().query<{ id: string }>(
+            `INSERT INTO airing_episode (title_id, episode_number, airs_at, source)
+             VALUES ($1, $2, $3, 'anilist') RETURNING id`,
+            [titleId, episode, at],
+          )
+        ).rows[0]!.id;
+
+      it('deletes upcoming rows that were moved out of the schedule or cancelled', async () => {
+        const show = await newTitle('195516');
+        await watcher(show);
+        await insertEpisode(show, 9, new Date(AIRS_A.getTime() + 7 * DAY));
+        await insertEpisode(show, 10, new Date(AIRS_A.getTime() + 14 * DAY));
+        // AniList lists 8 and 9 (at a new time) but no longer 10.
+        schedule = () =>
+          listing([
+            { mediaId: 195516, episode: 8, at: AIRS_A.getTime() },
+            { mediaId: 195516, episode: 9, at: AIRS_A.getTime() + 8 * DAY },
+          ]);
+        const result = await sync(BEFORE);
+        expect(result).toMatchObject({ created: 1, rescheduled: 1, removed: 1 });
+        expect(await episodeNumbers()).toEqual([8, 9]);
+        // Idempotent.
+        expect(await sync(BEFORE)).toMatchObject({ created: 0, rescheduled: 0, removed: 0 });
+      });
+
+      it('deletes everything upcoming when AniList lists nothing for the title any more', async () => {
+        const show = await newTitle('195516');
+        await watcher(show);
+        await sync(BEFORE);
+        expect(await episodeNumbers()).toEqual([8]);
+        schedule = () => listing([]);
+        expect(await sync(BEFORE)).toMatchObject({ removed: 1 });
+        expect(await episodeNumbers()).toEqual([]);
+      });
+
+      it('leaves alone what has aired, what was handled, and what a notification points at', async () => {
+        const show = await newTitle('195516');
+        const user = await watcher(show);
+        await sync(BEFORE);
+        await fanOut(AFTER_A); // episode 8 aired: handled, one notification
+        const noted = await insertEpisode(show, 9, new Date(AFTER_A.getTime() + 7 * DAY));
+        await sql().query(
+          `INSERT INTO notification (user_id, kind, title_id, episode_id)
+           VALUES ($1, 'episode_aired', $2, $3)`,
+          [user.userId, show, noted],
+        );
+        const handled = await insertEpisode(show, 10, new Date(AFTER_A.getTime() + 14 * DAY));
+        await sql().query('UPDATE airing_episode SET aired_processed_at = now() WHERE id = $1', [
+          handled,
+        ]);
+        const plain = await insertEpisode(show, 11, new Date(AFTER_A.getTime() + 21 * DAY));
+        schedule = () => listing([]);
+        expect(await sync(AFTER_A)).toMatchObject({ removed: 1 });
+        expect(await episodeNumbers()).toEqual([8, 9, 10]);
+        expect(await scalar('SELECT count(*) FROM airing_episode WHERE id = $1', [plain])).toBe(0);
+        expect(await notificationsFor(user.userId)).toBe(2);
+      });
+
+      it('does not judge rows past the look-ahead window, which AniList was not asked about', async () => {
+        const show = await newTitle('195516');
+        await watcher(show);
+        await insertEpisode(show, 30, new Date(BEFORE.getTime() + 100 * DAY));
+        schedule = () => listing([]);
+        expect(await sync(BEFORE)).toMatchObject({ removed: 0 });
+        expect(await episodeNumbers()).toEqual([30]);
+      });
+
+      it('touches only the titles it asked about', async () => {
+        const followed = await newTitle('195516');
+        await watcher(followed);
+        const unfollowed = await newTitle('195604');
+        await insertEpisode(unfollowed, 5, new Date(BEFORE.getTime() + 3 * DAY));
+        schedule = () => listing([]);
+        expect(await sync(BEFORE)).toMatchObject({ removed: 0 });
+        expect(await episodeNumbers()).toEqual([5]);
+      });
+
+      it('removes nothing when AniList cannot be reached', async () => {
+        const show = await newTitle('195516');
+        await watcher(show);
+        await sync(BEFORE);
+        schedule = () => jsonResponse(503, {});
+        expect(await sync(BEFORE)).toMatchObject({ sourcesUnavailable: true, removed: 0 });
+        expect(await episodeNumbers()).toEqual([8]);
+      });
     });
   });
 

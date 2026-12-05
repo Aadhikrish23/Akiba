@@ -1,4 +1,4 @@
-import type { ScheduleSlot } from '@akiba/shared';
+import type { ScheduleBreak, ScheduleSlot } from '@akiba/shared';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { describeError } from './errors';
@@ -153,7 +153,12 @@ export const DAY_NAMES = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as co
 export type WeekLoad =
   | { readonly phase: 'loading' }
   | { readonly phase: 'error'; readonly message: string }
-  | { readonly phase: 'ready'; readonly slots: readonly PlacedSlot[] };
+  | {
+      readonly phase: 'ready';
+      readonly slots: readonly PlacedSlot[];
+      /** Releasing shows of yours with no next episode announced: on a break. */
+      readonly onBreak: readonly ScheduleBreak[];
+    };
 
 /**
  * The schedule of `weeks` whole weeks from the Monday `start` (one for the week view, five or six for
@@ -180,12 +185,12 @@ export function useSchedule(start: CalendarDate, weeks: number) {
     );
     client.library
       .schedule({ from: from.toISOString(), to: to.toISOString() })
-      .then((slots) => {
+      .then((response) => {
         if (!live) return;
-        const placed = slots
+        const placed = response.slots
           .map((slot) => place(slot, monday, zone))
           .filter((slot) => slot.dayIndex >= 0 && slot.dayIndex < 7 * weeks);
-        setLoad({ phase: 'ready', slots: placed });
+        setLoad({ phase: 'ready', slots: placed, onBreak: response.onBreak });
       })
       .catch((caught: unknown) => {
         if (live) setLoad({ phase: 'error', message: describeError(caught).message });

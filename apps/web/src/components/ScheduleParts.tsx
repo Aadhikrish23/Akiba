@@ -84,7 +84,7 @@ interface SlotProps {
 }
 
 function slotLabel(slot: PlacedSlot, state: SlotState): string {
-  return `${displayTitle(slot.title)}, episode ${slot.episode}, ${DAY_NAMES[((slot.dayIndex % 7) + 7) % 7] ?? ''} ${clock(slot)}${slot.projected ? ' (expected)' : ''}, ${STATE_WORDS[state]}`;
+  return `${displayTitle(slot.title)}, episode ${slot.episode}, ${DAY_NAMES[((slot.dayIndex % 7) + 7) % 7] ?? ''} ${clock(slot)}, ${STATE_WORDS[state]}`;
 }
 
 function SlotAction({
@@ -142,7 +142,6 @@ export function SlotMini({ slot, progress, now, onLog }: SlotProps) {
         </p>
         <p className="mt__meta">
           #{slot.episode} · {clock(slot)}
-          {slot.projected && <span title="Expected: the weekly slot carried forward"> ~</span>}
         </p>
       </div>
       <div className="mt__act">
@@ -169,7 +168,6 @@ export function SlotThumb({ slot, progress, now, onLog }: SlotProps) {
       <SlotAction slot={slot} state={state} onLog={onLog} progress={progress} />
       <span className="th__time">
         <b>#{slot.episode}</b> {clock(slot)}
-        {slot.projected && ' ~'}
       </span>
     </div>
   );
@@ -208,10 +206,7 @@ export function SlotTonight({ slot, progress, now, onLog }: SlotProps) {
               <Link to={`/title/${slot.title.id}`}>{name}</Link>
             </h3>
           </div>
-          <p className="ticket__meta">
-            Episode {slot.episode}
-            {slot.projected ? ' (expected)' : ''}
-          </p>
+          <p className="ticket__meta">Episode {slot.episode}</p>
         </div>
         <div className="ticket__stub">
           <p className="ticket__num">{clock(slot)}</p>

@@ -5,6 +5,7 @@ import { DayPanel, MONTH_NAMES, MonthGrid } from '../components/MonthGrid';
 import { SlotMini, SlotTonight, useLogEpisode } from '../components/ScheduleParts';
 import { Button, Notice } from '../components/ui';
 import { usePageTitle } from '../lib/page';
+import { displayTitle } from '../lib/titles';
 import {
   BANDS,
   DAY_NAMES,
@@ -360,8 +361,10 @@ export function SchedulePage() {
         )}
         {load.phase === 'ready' && slots.length === 0 && (
           <p className="text-mute max-w-prose">
-            Nothing from your list airs {period}. Titles you are Watching or have Planned appear
-            here once their air times are known.{' '}
+            Nothing from your list airs {period}.{' '}
+            {load.onBreak.length > 0
+              ? 'Shows with no announced date are listed under “Waiting on a date”. '
+              : 'Titles you are Watching or have Planned appear here once their air times are known. '}
             <Link to="/discover" className="underline underline-offset-4">
               Find something to watch
             </Link>
@@ -539,6 +542,29 @@ export function SchedulePage() {
           </>
         )}
       </section>
+
+      {load.phase === 'ready' && load.onBreak.length > 0 && (
+        <section aria-labelledby="break-heading" className="grid gap-4">
+          <h2 id="break-heading" className="h-section">
+            Waiting on a date
+          </h2>
+          <ul className="m-0 grid max-w-prose list-none gap-2 p-0">
+            {load.onBreak.map((show) => (
+              <li
+                key={show.entryId}
+                className="border-rule bg-raised flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg border-[1.5px] px-4 py-3"
+              >
+                <Link to={`/title/${show.title.id}`} className="font-bold underline-offset-4">
+                  {displayTitle(show.title)}
+                </Link>
+                <span className="text-mute text-sm">
+                  On a break · next episode date not announced
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

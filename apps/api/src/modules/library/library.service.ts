@@ -1,3 +1,4 @@
+import { HOME_MAX_PINS } from '@akiba/shared';
 import type {
   AddToLibraryRequest,
   EntryStatus,
@@ -6,6 +7,7 @@ import type {
   LibraryListQuery,
   LibraryListResponse,
   EpisodesTotalRequest,
+  HomeOrderRequest,
   ProgressRequest,
   ProgressResponse,
   UpdateEntryRequest,
@@ -20,6 +22,7 @@ import {
   progressExceedsAired,
   progressExceedsTotal,
   totalBelowProgress,
+  validationFailed,
 } from '../../lib/errors.js';
 import { EventWriter } from './events.js';
 import { decodeOffset, encodeOffset } from './cursor.js';
@@ -42,6 +45,11 @@ export interface LibraryService {
   add(userId: string, request: AddToLibraryRequest): Promise<LibraryEntryDetail>;
   update(userId: string, entryId: string, request: UpdateEntryRequest): Promise<LibraryEntryDetail>;
   remove(userId: string, entryId: string): Promise<void>;
+  /**
+   * Home's arrangement in one step: these entries (Watching, the caller's, featured first) take
+   * ranks 0..n-1 and every other entry is unpinned. Returns the saved order.
+   */
+  setHomeOrder(userId: string, request: HomeOrderRequest): Promise<string[]>;
   /** FR-TRK-001…004, -007, -008: +1 / -1 / set; Planned → Watching on the first episode. */
   progress(userId: string, entryId: string, request: ProgressRequest): Promise<ProgressResponse>;
   /** FR-TRK-005: the user's own episode count (visible and resettable). */
@@ -110,6 +118,87 @@ export function createLibraryService(options: LibraryServiceOptions): LibrarySer
 
   const detailOf = (row: DetailRow): LibraryEntryDetail => toDetail(row, row.runs);
 
+  // ── Home's board (pins) ─────────────────────────────────────────────────────────
+
+  /**
+   * One writer per user at a time. Taken BEFORE any entry row lock, so a reorder and a status
+   * change on the same entry cannot wait on each other.
+   */
+  async function lockHome(tx: DbTransaction, userId: string): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`akiba:home:${userId}`}, 0))`;
+  }
+
+  /** The user's pins as they stand: Watching entries on the shelf, in rank order. */
+  async function pinnedIds(tx: DbTransaction, userId: string): Promise<string[]> {
+    const rows = await tx.libraryEntry.findMany({
+      where: { userId, removedAt: null, status: 'watching', homeRank: { not: null } },
+      orderBy: [{ homeRank: 'asc' }, { updatedAt: 'desc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * Store an arrangement: `ids` become ranks 0..n-1, every other entry of the user is unpinned
+   * (that also sweeps away a pin left on an entry that stopped Watching or was removed). Raw SQL
+   * on purpose: pinning is not "recently updated", so `updated_at` must not move.
+   */
+  async function writeHomeOrder(
+    tx: DbTransaction,
+    userId: string,
+    ids: readonly string[],
+  ): Promise<void> {
+    const list = [...ids];
+    await tx.$executeRaw`
+      UPDATE library_entry SET home_rank = NULL
+      WHERE user_id = ${userId}::uuid AND home_rank IS NOT NULL AND NOT (id = ANY(${list}::uuid[]))`;
+    await tx.$executeRaw`
+      UPDATE library_entry e SET home_rank = (o.n - 1)::smallint
+      FROM unnest(${list}::uuid[]) WITH ORDINALITY AS o(id, n)
+      WHERE e.id = o.id AND e.user_id = ${userId}::uuid
+        AND e.home_rank IS DISTINCT FROM (o.n - 1)::smallint`;
+  }
+
+  /** Close the gaps after an entry left the board (stopped Watching, was removed or unpinned). */
+  async function compactHome(tx: DbTransaction, userId: string): Promise<void> {
+    await writeHomeOrder(tx, userId, (await pinnedIds(tx, userId)).slice(0, HOME_MAX_PINS));
+  }
+
+  /** Put one entry at `rank` (0 = featured; the pins from there on move down), or take it off. */
+  async function placeOnHome(
+    tx: DbTransaction,
+    userId: string,
+    entryId: string,
+    rank: number | null,
+  ): Promise<void> {
+    const others = (await pinnedIds(tx, userId)).filter((id) => id !== entryId);
+    if (rank !== null) others.splice(Math.min(rank, others.length), 0, entryId);
+    await writeHomeOrder(tx, userId, others.slice(0, HOME_MAX_PINS));
+  }
+
+  async function setHomeOrder(userId: string, request: HomeOrderRequest): Promise<string[]> {
+    const ids = request.entryIds;
+    if (new Set(ids).size !== ids.length) {
+      throw validationFailed([{ path: 'entryIds', message: 'must not list an entry twice' }]);
+    }
+    await db.$transaction(async (tx) => {
+      await lockHome(tx, userId);
+      const rows = await tx.libraryEntry.findMany({
+        where: { id: { in: ids }, userId, removedAt: null },
+        select: { id: true, status: true },
+      });
+      // Someone else's entry, or one that is gone, simply does not exist.
+      if (rows.length !== ids.length) throw notFound();
+      if (rows.some((row) => row.status !== 'watching')) {
+        throw validationFailed([
+          { path: 'entryIds', message: 'only Watching shows can be pinned' },
+        ]);
+      }
+      await writeHomeOrder(tx, userId, ids);
+    });
+    return [...ids];
+  }
+
   // ── Reading ─────────────────────────────────────────────────────────────────────
 
   async function list(
@@ -162,7 +251,14 @@ export function createLibraryService(options: LibraryServiceOptions): LibrarySer
             ? [{ progress: direction('desc') }, { updatedAt: 'desc' }, { id: 'asc' }]
             : query.sort === 'start_date'
               ? [{ startedAt: { sort: direction('desc'), nulls: 'last' } }, { id: 'asc' }]
-              : [{ updatedAt: direction('desc') }, { id: 'asc' }];
+              : query.sort === 'home'
+                ? // Home's board: the pins in rank order, then everything else by recent activity.
+                  [
+                    { homeRank: { sort: 'asc', nulls: 'last' } },
+                    { updatedAt: 'desc' },
+                    { id: 'asc' },
+                  ]
+                : [{ updatedAt: direction('desc') }, { id: 'asc' }];
 
     const rows = await db.libraryEntry.findMany({
       where,
@@ -400,10 +496,22 @@ export function createLibraryService(options: LibraryServiceOptions): LibrarySer
     request: UpdateEntryRequest,
   ): Promise<LibraryEntryDetail> {
     await db.$transaction(async (tx) => {
+      const touchesHome = request.homeRank !== undefined || request.status !== undefined;
+      if (touchesHome) await lockHome(tx, userId);
       const entry = await loadActive(tx, userId, entryId, true);
       const at = now();
       const events = new EventWriter(tx, at);
       const data: Prisma.LibraryEntryUncheckedUpdateInput = {};
+      const finalStatus = request.status ?? entry.status;
+      if (
+        request.homeRank !== undefined &&
+        request.homeRank !== null &&
+        finalStatus !== 'watching'
+      ) {
+        throw validationFailed([
+          { path: 'homeRank', message: 'only a Watching show can be pinned' },
+        ]);
+      }
 
       if (request.status !== undefined && request.status !== entry.status) {
         await changeStatus(tx, events, userId, entry, request.status, at, data);
@@ -461,12 +569,22 @@ export function createLibraryService(options: LibraryServiceOptions): LibrarySer
       if (Object.keys(data).length > 0) {
         await tx.libraryEntry.update({ where: { id: entry.id }, data: { ...data, updatedAt: at } });
       }
+
+      // The board: an explicit place, or the gap a show leaves when it stops Watching.
+      if (request.homeRank !== undefined) {
+        if (request.homeRank !== null || entry.homeRank !== null) {
+          await placeOnHome(tx, userId, entry.id, request.homeRank);
+        }
+      } else if (entry.homeRank !== null && finalStatus !== 'watching') {
+        await compactHome(tx, userId);
+      }
     });
     return get(userId, entryId);
   }
 
   async function remove(userId: string, entryId: string): Promise<void> {
     await db.$transaction(async (tx) => {
+      await lockHome(tx, userId);
       const entry = await loadActive(tx, userId, entryId, true);
       const at = now();
       const events = new EventWriter(tx, at);
@@ -481,6 +599,7 @@ export function createLibraryService(options: LibraryServiceOptions): LibrarySer
         titleId: entry.titleId,
         type: 'entry_removed',
       });
+      if (entry.homeRank !== null) await compactHome(tx, userId);
     });
   }
 
@@ -705,5 +824,6 @@ export function createLibraryService(options: LibraryServiceOptions): LibrarySer
     add,
     update,
     remove,
+    setHomeOrder,
   };
 }

@@ -57,15 +57,18 @@ const slot = (extra: Record<string, unknown> = {}) => ({
   entryStatus: 'watching',
   episode: 8,
   airsAt: AIRED,
-  projected: false,
   progress: 7,
   watched: false,
   ...extra,
 });
 
-const serving = (slots: unknown[], onProgress?: (call: Call) => Response) =>
+const serving = (
+  slots: unknown[],
+  onProgress?: (call: Call) => Response,
+  onBreak: unknown[] = [],
+) =>
   signedInHandler({ timeZone: 'UTC' }, (call) => {
-    if (call.path.endsWith('/library/schedule')) return json(200, { data: slots });
+    if (call.path.endsWith('/library/schedule')) return json(200, { data: slots, onBreak });
     if (call.path.endsWith('/progress') && onProgress !== undefined) return onProgress(call);
     return json(404, {});
   });
@@ -125,17 +128,59 @@ describe('Schedule', () => {
     );
   });
 
-  it('marks a weekly slot the source has not announced as expected', async () => {
-    renderApp({
+  it('shows no guessed slots: no "~", no "(expected)", only what the server sent', async () => {
+    const app = renderApp({
       route: '/schedule',
-      handler: serving([
-        slot({ projected: true, airsAt: new Date(Date.now() + 86_400_000).toISOString() }),
-      ]),
+      // Nothing is sent for the weeks after the last announced episode.
+      handler: serving([slot({ airsAt: new Date(Date.now() + 86_400_000).toISOString() })]),
     });
-    const groups = await screen.findAllByRole('group', {
-      name: /episode 8, .*\(expected\), not yet aired/,
-    });
+    const groups = await screen.findAllByRole('group', { name: /episode 8, .*not yet aired$/ });
     expect(groups.length).toBeGreaterThan(0);
+    expect(app.container.textContent).not.toMatch(/~|\(expected\)|carried forward/);
+    await app.user.click(screen.getByRole('button', { name: 'Next week' }));
+    await waitFor(() => {
+      expect(app.to('/library/schedule').length).toBeGreaterThan(1);
+    });
+    expect(await screen.findAllByText(/Nothing from your list airs in this week/)).toBeTruthy();
+    expect(app.container.textContent).not.toMatch(/~|\(expected\)/);
+  });
+
+  describe('a show on a break', () => {
+    const quiet = { entryId: ENTRY, title: card, entryStatus: 'watching' };
+
+    it('is listed with "On a break · next episode date not announced", in the week view', async () => {
+      renderApp({ route: '/schedule', handler: serving([], undefined, [quiet]) });
+      const heading = await screen.findByRole('heading', { name: 'Waiting on a date' });
+      const list = heading.closest('section')!;
+      expect(within(list).getByRole('link', { name: 'Show 1' }).getAttribute('href')).toBe(
+        `/title/${TITLE}`,
+      );
+      expect(within(list).getByText('On a break · next episode date not announced')).toBeTruthy();
+      expect(await screen.findByText(/listed under “Waiting on a date”/)).toBeTruthy();
+    });
+
+    it('is listed in the month view too, where an empty month does not look broken', async () => {
+      localStorage.setItem('akiba.schedule.mode', 'month');
+      renderApp({ route: '/schedule', handler: serving([], undefined, [quiet]) });
+      const panel = await screen.findByRole('complementary');
+      expect(within(panel).getByText('Nothing from your list airs on this day.')).toBeTruthy();
+      expect(await screen.findByText('On a break · next episode date not announced')).toBeTruthy();
+      expect(screen.getAllByText(/Nothing from your list airs this month/).length).toBeGreaterThan(
+        0,
+      );
+    });
+
+    it('is absent when every followed show has a date', async () => {
+      renderApp({ route: '/schedule', handler: serving([slot()]) });
+      await screen.findByRole('table', { name: /Weekly airing schedule/ });
+      expect(screen.queryByRole('heading', { name: 'Waiting on a date' })).toBeNull();
+    });
+
+    it('has no axe violations (WCAG 2.2 AA)', async () => {
+      const app = renderApp({ route: '/schedule', handler: serving([slot()], undefined, [quiet]) });
+      await screen.findByRole('heading', { name: 'Waiting on a date' });
+      expect(await violations(app.container)).toEqual([]);
+    });
   });
 
   it('says so when nothing airs, and offers a way to find something', async () => {

@@ -1,5 +1,5 @@
 import type { LibraryEntry } from '@akiba/shared';
-import { useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useEntryProgress } from '../lib/progress';
 import { stockFor } from '../lib/stock';
@@ -7,6 +7,7 @@ import { ENTRY_LABEL, displayTitle, metaLine } from '../lib/titles';
 import { EpisodeBrief } from './EpisodeBrief';
 import { useCountPicker } from './EpisodePicker';
 import { countCeiling } from './EntryParts';
+import { CoverTick } from './CoverTick';
 import { Button, Notice } from './ui';
 
 type TicketStyle = CSSProperties & { '--stock': string; '--p': number };
@@ -16,7 +17,16 @@ type TicketStyle = CSSProperties & { '--stock': string; '--p': number };
  * stamps it. The numeral gets heavier as you get further in. Behaviour (optimistic count, the
  * "Mark completed?" prompt at the last episode) is the shared `useEntryProgress`.
  */
-export function Ticket({ entry, size }: { entry: LibraryEntry; size: 'hero' | 'sm' }) {
+export function Ticket({
+  entry,
+  size,
+  controls,
+}: {
+  entry: LibraryEntry;
+  size: 'hero' | 'sm';
+  /** A row under the ticket (Home's grip and "Make featured"). */
+  controls?: ReactNode;
+}) {
   const name = displayTitle(entry.title);
   const track = useEntryProgress(entry);
   const edit = useCountPicker(track, name);
@@ -37,7 +47,7 @@ export function Ticket({ entry, size }: { entry: LibraryEntry; size: 'hero' | 's
   const badge = track.canAdvance
     ? `Next: episode ${next}`
     : track.status === 'completed'
-      ? 'Completed'
+      ? null
       : entry.effectiveTotal === null || track.caughtUp
         ? 'Caught up'
         : 'Last episode watched';
@@ -56,12 +66,15 @@ export function Ticket({ entry, size }: { entry: LibraryEntry; size: 'hero' | 's
           ) : (
             <img src={entry.title.coverUrl} alt="" loading="lazy" decoding="async" />
           )}
+          {track.status === 'completed' && <CoverTick />}
         </div>
         <div className="ticket__body">
           <div>
-            <p className={`ticket__badge ${track.canAdvance ? '' : 'ticket__badge--quiet'}`}>
-              {badge}
-            </p>
+            {badge !== null && (
+              <p className={`ticket__badge ${track.canAdvance ? '' : 'ticket__badge--quiet'}`}>
+                {badge}
+              </p>
+            )}
             <h3 className="ticket__title">
               <Link to={`/title/${entry.title.id}`}>{name}</Link>
             </h3>
@@ -87,7 +100,8 @@ export function Ticket({ entry, size }: { entry: LibraryEntry; size: 'hero' | 's
               <div style={{ width: `${fraction * 100}%` }} />
             </div>
             <p className="ticket__serial" aria-hidden="true">
-              NO. {entry.id.slice(0, 6).toUpperCase()} · {ENTRY_LABEL[track.status].toUpperCase()}
+              NO. {entry.id.slice(0, 6).toUpperCase()}
+              {track.status !== 'completed' && ` · ${ENTRY_LABEL[track.status].toUpperCase()}`}
             </p>
           </div>
         </div>
@@ -125,6 +139,7 @@ export function Ticket({ entry, size }: { entry: LibraryEntry; size: 'hero' | 's
           </div>
         )}
       </div>
+      {controls}
       {track.error !== null && <Notice tone="error">{track.error}</Notice>}
       {track.suggest && (
         <div role="status" className="flex flex-wrap items-center gap-3 text-sm">

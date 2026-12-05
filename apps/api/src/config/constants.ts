@@ -1,4 +1,4 @@
-/** Maximum accepted request body (doc 09 §4). Export/import routes will override it locally. */
+/** Maximum accepted request body (doc 09 §4). The import routes read their upload (5 MB) themselves. */
 export const MAX_BODY_BYTES = 100 * 1024;
 
 /**

@@ -78,6 +78,38 @@ test('journey: filters combine and narrow the list (FR-DISC-002)', async ({ page
   ).toBeVisible();
 });
 
+test('the search box has one clear button, reachable by keyboard, and focus returns to the box', async ({
+  page,
+}) => {
+  await signedIn(page, 'clear');
+  await page.goto('/discover');
+  const box = page.getByLabel('Search by name');
+  const clear = page.getByRole('button', { name: 'Clear search' });
+  await expect(clear).toHaveCount(0);
+  await box.pressSequentially('attack on titan');
+  await expect(page.getByRole('heading', { name: 'Results for “attack on titan”' })).toBeVisible();
+  // One visible control only: the stylesheet switches the browser's own cancel icon off (Chrome
+  // does not report its pseudo-element through getComputedStyle, so read the rule itself).
+  const nativeHidden = await page.evaluate(() => {
+    const walk = (rules: CSSRuleList): boolean =>
+      [...rules].some(
+        (rule) =>
+          (rule.cssText.includes('-webkit-search-cancel-button') &&
+            /display:\s*none/.test(rule.cssText)) ||
+          ('cssRules' in rule && walk((rule as CSSGroupingRule).cssRules)),
+      );
+    return [...document.styleSheets].some((sheet) => walk(sheet.cssRules));
+  });
+  expect(nativeHidden).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect(clear).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('');
+  await expect(page.getByRole('heading', { name: 'Browse' })).toBeVisible();
+  await expect(clear).toHaveCount(0);
+});
+
 test('journey: the seasonal chart and its neighbours (FR-DISC-003)', async ({ page }) => {
   await signedIn(page, 'season');
   await page.goto('/discover');

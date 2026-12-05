@@ -190,11 +190,6 @@ export function DayPanel({ date, today, slots, progressOf, now, onLog }: DayPane
           ))}
         </ul>
       )}
-      {mine.some((slot) => slot.projected) && (
-        <p className="text-mute mt-3 text-sm">
-          ~ means expected: the weekly slot carried forward, not yet announced.
-        </p>
-      )}
     </aside>
   );
 }

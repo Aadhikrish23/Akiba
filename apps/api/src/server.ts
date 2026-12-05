@@ -10,6 +10,7 @@ import { createAccountModule } from './modules/account/index.js';
 import { createJobScheduler } from './jobs/index.js';
 import { createInboxModule } from './modules/inbox/index.js';
 import { createLibraryModule } from './modules/library/index.js';
+import { createImportModule } from './modules/libraryImport/index.js';
 import { createTitlesModule } from './modules/titles/index.js';
 import { composeV1 } from './modules/v1.js';
 
@@ -68,6 +69,18 @@ const inbox =
     ? undefined
     : createInboxModule({ db: db.client, authenticated: auth.authenticated });
 
+// The library import (Settings → Import): routes, and the lookup step the scheduler runs.
+const libraryImport =
+  db === undefined || auth === undefined || titles === undefined
+    ? undefined
+    : createImportModule({
+        db: db.client,
+        gateway: titles.gateway,
+        logger,
+        authenticated: auth.authenticated,
+        rateLimitStore,
+      });
+
 // Background jobs (airing sync, inbox fan-out, metadata refresh, cleanup). One scheduler per
 // process; an advisory lock per job keeps several processes from running the same one.
 const scheduler =
@@ -77,6 +90,7 @@ const scheduler =
         db: db.client,
         gateway: titles.gateway,
         titles: titles.service,
+        ...(libraryImport === undefined ? {} : { libraryImport: libraryImport.service }),
         logger,
       });
 scheduler?.start();
@@ -106,6 +120,7 @@ const app = createApp({
           ...(library === undefined ? [] : [library.router]),
           ...(inbox === undefined ? [] : [inbox.router]),
           ...(account === undefined ? [] : [account.router]),
+          ...(libraryImport === undefined ? [] : [libraryImport.router]),
         ),
       }),
 });

@@ -1,11 +1,12 @@
-import type { LibraryEntry, Notification } from '@akiba/shared';
+import { HOME_MAX_PINS, HOME_RECENT, type LibraryEntry, type Notification } from '@akiba/shared';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
-import { Ticket } from '../components/Ticket';
+import { HomeBoard } from '../components/HomeBoard';
 import { WeekStrip } from '../components/WeekStrip';
 import { Button, Notice } from '../components/ui';
 import { describeError } from '../lib/errors';
+import { boardFrom } from '../lib/homeBoard';
 import { usePageTitle } from '../lib/page';
 import { stockFor } from '../lib/stock';
 import { displayTitle } from '../lib/titles';
@@ -34,9 +35,11 @@ export function HomePage() {
     let live = true;
     setError(null);
     client.library
-      .list({ status: 'watching', sort: 'updated', limit: 8 })
+      // The pins (at most HOME_MAX_PINS) come first, so this page of the list always holds all of
+      // them, then the most recent of the rest.
+      .list({ status: 'watching', sort: 'home', limit: HOME_MAX_PINS + HOME_RECENT })
       .then((response) => {
-        if (live) setEntries(response.data);
+        if (live) setEntries(boardFrom(response.data));
       })
       .catch((caught: unknown) => {
         if (live) setError(describeError(caught).message);
@@ -59,8 +62,6 @@ export function HomePage() {
       live = false;
     };
   }, [client]);
-
-  const [first, ...rest] = entries ?? [];
 
   return (
     <div
@@ -119,17 +120,7 @@ export function HomePage() {
               .
             </p>
           )}
-          {first !== undefined && <Ticket key={first.id} entry={first} size="hero" />}
-          {rest.length > 0 && (
-            <div
-              className="grid gap-x-6 gap-y-8"
-              style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))' }}
-            >
-              {rest.map((entry) => (
-                <Ticket key={entry.id} entry={entry} size="sm" />
-              ))}
-            </div>
-          )}
+          {entries !== null && entries.length > 0 && <HomeBoard entries={entries} />}
         </section>
         <WeekStrip />
       </div>

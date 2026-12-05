@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 import { useEntryProgress } from '../lib/progress';
 import { ENTRY_LABEL, displayTitle, metaLine } from '../lib/titles';
 import { stockFor } from '../lib/stock';
+import { CoverTick } from './CoverTick';
 import { useCountPicker } from './EpisodePicker';
 import { Button, Notice } from './ui';
 
@@ -181,6 +182,7 @@ export function LibraryPoster({ entry }: { entry: LibraryEntry }) {
         ) : (
           <img src={entry.title.coverUrl} alt="" loading="lazy" decoding="async" />
         )}
+        {entry.status === 'completed' && <CoverTick />}
         <div className="absolute inset-x-0 bottom-0">
           <ProgressMeter
             progress={entry.progress}
@@ -199,8 +201,8 @@ export function LibraryPoster({ entry }: { entry: LibraryEntry }) {
           </Link>
         </h3>
         <p className="text-mute text-sm tabular-nums">
-          {ENTRY_LABEL[entry.status]} · {entry.progress} /{' '}
-          {entry.effectiveTotal ?? entry.episodesAired ?? '?'}
+          {entry.status !== 'completed' && `${ENTRY_LABEL[entry.status]} · `}
+          {entry.progress} / {entry.effectiveTotal ?? entry.episodesAired ?? '?'}
         </p>
       </div>
     </article>

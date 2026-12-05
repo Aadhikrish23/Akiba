@@ -198,6 +198,12 @@ export interface SourceAdapter {
     to: Date,
   ): Promise<readonly SourceAiringEpisode[]>;
   getGenres(): Promise<readonly string[]>;
+  /**
+   * Many titles by their own IDs at once (`by` says whose IDs they are), at most 50 per request to
+   * the source. IDs the source does not know are simply absent from the answer. Only sources with
+   * a bulk lookup have it.
+   */
+  getTitlesByIds?(by: 'anilist' | 'mal', ids: readonly string[]): Promise<readonly SourceTitle[]>;
   /** The name and synopsis of one episode; `null` when the source has none. Only some sources do. */
   getEpisode?(externalId: string, episode: number): Promise<SourceEpisode | null>;
 }

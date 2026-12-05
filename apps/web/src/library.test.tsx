@@ -335,6 +335,17 @@ describe('Home: continue watching (doc 08 key flow 1)', () => {
       await screen.findByTestId('episode-count');
       expect(within(screen.getByTestId('episode-count')).queryByRole('button')).toBeNull();
     });
+
+    it('marks a completed title with a check on the cover instead of a badge, the word kept for screen readers', async () => {
+      const { container } = renderApp({
+        route: '/',
+        handler: serving([entry(1, { status: 'completed', progress: 12 })]),
+      });
+      await screen.findByTestId('episode-count');
+      expect(screen.getByText('Completed').closest('.ticket__cover .cover-tick')).not.toBeNull();
+      expect(container.querySelector('.ticket__badge')).toBeNull();
+      expect(container.querySelector('.ticket__serial')?.textContent).not.toMatch(/COMPLETED/);
+    });
   });
 
   describe('the big ticket: the episode you just watched, and the one you are about to', () => {
@@ -700,7 +711,8 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
       ),
     });
     await screen.findByRole('heading', { name: 'On your shelf' });
-    await app.user.selectOptions(screen.getByLabelText('Your rating'), '8');
+    await app.user.click(screen.getByRole('combobox', { name: 'Your rating' }));
+    await app.user.click(screen.getByRole('option', { name: '8 / 10' }));
     await waitFor(() => {
       expect(app.calls.find((call) => call.method === 'PATCH')?.body).toEqual({ rating: 8 });
     });
@@ -711,6 +723,112 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
       expect(
         app.calls.filter((call) => call.method === 'PATCH').map((call) => call.body),
       ).toContainEqual({ review: 'Lovely' });
+    });
+  });
+
+  describe('the rating control (a themed listbox, not the browser select)', () => {
+    const patches = (app: { calls: readonly Call[] }) =>
+      app.calls.filter((call) => call.method === 'PATCH').map((call) => call.body);
+    const open = () =>
+      renderApp({
+        route: `/title/${TITLE}`,
+        handler: shelf({ rating: 6 }, (call) =>
+          call.method === 'PATCH'
+            ? json(200, { data: detail(1, call.body as Record<string, unknown>) })
+            : undefined,
+        ),
+      });
+
+    it('shows the current rating, opens on Enter and lists "Not rated" then 1 to 10 with roles', async () => {
+      const app = open();
+      await screen.findByRole('heading', { name: 'On your shelf' });
+      const box = screen.getByRole('combobox', { name: 'Your rating' });
+      expect(box.textContent).toBe('6 / 10');
+      expect(box.getAttribute('aria-expanded')).toBe('false');
+      box.focus();
+      await app.user.keyboard('{Enter}');
+      expect(box.getAttribute('aria-expanded')).toBe('true');
+      const options = within(screen.getByRole('listbox', { name: 'Your rating' })).getAllByRole(
+        'option',
+      );
+      expect(options.map((option) => option.textContent)).toEqual([
+        'Not rated',
+        ...Array.from({ length: 10 }, (_, index) => `${index + 1} / 10`),
+      ]);
+      expect(options[6]?.getAttribute('aria-selected')).toBe('true');
+      expect(box.getAttribute('aria-activedescendant')).toBe(options[6]?.id);
+    });
+
+    it('moves with the arrows, Home and End, and picks with Enter', async () => {
+      const app = open();
+      await screen.findByRole('heading', { name: 'On your shelf' });
+      screen.getByRole('combobox', { name: 'Your rating' }).focus();
+      // The first Down opens the list on the current rating (6); two more reach 8, one more 9.
+      await app.user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
+      await waitFor(() => {
+        expect(patches(app)).toEqual([{ rating: 9 }]);
+      });
+      expect(screen.queryByRole('listbox')).toBeNull();
+      // Focus stays on the control, so the next key still works.
+      expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Your rating' }));
+      await app.user.keyboard('{End}{Enter}');
+      await waitFor(() => {
+        expect(patches(app)).toEqual([{ rating: 9 }, { rating: 10 }]);
+      });
+    });
+
+    it('Home goes to "Not rated", which clears the rating', async () => {
+      const app = open();
+      await screen.findByRole('heading', { name: 'On your shelf' });
+      screen.getByRole('combobox', { name: 'Your rating' }).focus();
+      await app.user.keyboard('{ArrowDown}{Home}{Enter}');
+      await waitFor(() => {
+        expect(patches(app)).toEqual([{ rating: null }]);
+      });
+    });
+
+    it('Escape closes the list and keeps the rating; Tab closes it too', async () => {
+      const app = open();
+      await screen.findByRole('heading', { name: 'On your shelf' });
+      const box = screen.getByRole('combobox', { name: 'Your rating' });
+      box.focus();
+      await app.user.keyboard('{ArrowDown}{ArrowDown}{Escape}');
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(document.activeElement).toBe(box);
+      await app.user.keyboard('{ArrowDown}{Tab}');
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(patches(app)).toEqual([]);
+    });
+
+    it('typing jumps to the option that starts with it ("1" then "0" is 10)', async () => {
+      const app = open();
+      await screen.findByRole('heading', { name: 'On your shelf' });
+      screen.getByRole('combobox', { name: 'Your rating' }).focus();
+      await app.user.keyboard('{Enter}10{Enter}');
+      await waitFor(() => {
+        expect(patches(app)).toEqual([{ rating: 10 }]);
+      });
+      await app.user.keyboard('n{Enter}');
+      await waitFor(() => {
+        expect(patches(app)).toEqual([{ rating: 10 }, { rating: null }]);
+      });
+    });
+
+    it('a click outside closes the list without changing anything', async () => {
+      const app = open();
+      await screen.findByRole('heading', { name: 'On your shelf' });
+      await app.user.click(screen.getByRole('combobox', { name: 'Your rating' }));
+      expect(screen.getByRole('listbox')).toBeTruthy();
+      await app.user.click(screen.getByRole('heading', { name: 'On your shelf' }));
+      expect(screen.queryByRole('listbox')).toBeNull();
+      expect(patches(app)).toEqual([]);
+    });
+
+    it('is free of automatically detectable accessibility problems, open and closed', async () => {
+      const app = open();
+      await screen.findByRole('heading', { name: 'On your shelf' });
+      await app.user.click(screen.getByRole('combobox', { name: 'Your rating' }));
+      expect(await violations(app.container)).toEqual([]);
     });
   });
 
@@ -761,7 +879,7 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
         return undefined;
       }),
     });
-    await app.user.click(await screen.findByRole('button', { name: 'Episode count looks wrong?' }));
+    await app.user.click(await screen.findByRole('button', { name: 'Edit episode count' }));
     const field = screen.getByLabelText('Number of episodes');
     await app.user.clear(field);
     await app.user.type(field, '24');
@@ -827,6 +945,55 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
     expect(within(viewings).getByText(/Run 1: .*finished 2026-11-05, rated 8 \/ 10/)).toBeTruthy();
   });
 
+  it('says "Completed" once on a finished title: the status field, then when it finished', async () => {
+    renderApp({
+      route: `/title/${TITLE}`,
+      handler: shelf({
+        status: 'completed',
+        progress: 12,
+        completedAt: '2026-12-01T10:00:00.000Z',
+      }),
+    });
+    expect(await screen.findByText('Finished 1 Dec 2026 · 12 of 12 episodes')).toBeTruthy();
+    expect(screen.getByLabelText<HTMLSelectElement>('Status').value).toBe('completed');
+    // Only the status field's own option says it.
+    expect(screen.queryAllByText(/Completed/).filter((node) => node.tagName !== 'OPTION')).toEqual(
+      [],
+    );
+    expect(screen.getByRole('button', { name: 'Rewatch' })).toBeTruthy();
+  });
+
+  it('leaves the date out of that line when the finish date is not known', async () => {
+    renderApp({
+      route: `/title/${TITLE}`,
+      handler: shelf({ status: 'completed', progress: 12, completedAt: null }),
+    });
+    expect(await screen.findByText('12 of 12 episodes')).toBeTruthy();
+  });
+
+  it('folds the rarely used parts behind a "More" button that says what it controls', async () => {
+    const app = renderApp({ route: `/title/${TITLE}`, handler: shelf() });
+    await screen.findByRole('heading', { name: 'On your shelf' });
+    const more = screen.getByRole('button', { name: /^More/ });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    const panel = document.getElementById(more.getAttribute('aria-controls') ?? '');
+    expect(panel).not.toBeNull();
+    // What stays in view on a phone sits outside the panel; the rest is inside it.
+    expect(panel?.contains(screen.getByLabelText('Your review (private)'))).toBe(true);
+    expect(panel?.contains(screen.getByLabelText('Episode alerts for this title'))).toBe(true);
+    expect(panel?.contains(screen.getByRole('button', { name: 'Edit episode count' }))).toBe(true);
+    expect(panel?.contains(screen.getByRole('button', { name: 'Remove from library' }))).toBe(true);
+    expect(panel?.contains(screen.getByRole('combobox', { name: 'Your rating' }))).toBe(false);
+    expect(panel?.contains(screen.getByLabelText('Favorite'))).toBe(false);
+    expect(panel?.contains(screen.getByRole('button', { name: /^\+1 episode/ }))).toBe(false);
+    await app.user.click(more);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(panel?.className).not.toMatch(/\bhidden\b/);
+    await app.user.click(more);
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(panel?.className).toMatch(/\bhidden\b/);
+  });
+
   it('removing asks first, keeps the viewings, and returns to "Add to your library"', async () => {
     const app = renderApp({
       route: `/title/${TITLE}`,
@@ -848,7 +1015,8 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
       ),
     });
     await screen.findByRole('heading', { name: 'On your shelf' });
-    await app.user.selectOptions(screen.getByLabelText('Your rating'), '5');
+    await app.user.click(screen.getByRole('combobox', { name: 'Your rating' }));
+    await app.user.click(screen.getByRole('option', { name: '5 / 10' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
   });
 

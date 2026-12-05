@@ -1,7 +1,16 @@
 import AxeBuilder from '@axe-core/playwright';
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { logIn, openResult, PASSWORD, setAniList, showResult, signUp, unique } from './helpers';
+import {
+  logIn,
+  openResult,
+  PASSWORD,
+  rate,
+  setAniList,
+  showResult,
+  signUp,
+  unique,
+} from './helpers';
 import { emailedLink } from './mail';
 
 /**
@@ -33,8 +42,7 @@ async function accountWithShelf(page: Page, label: string): Promise<string> {
   await page.getByLabel('Status').selectOption('completed');
   await page.getByRole('button', { name: 'Add to library' }).click();
   await expect(page.getByRole('heading', { name: 'On your shelf' })).toBeVisible();
-  await page.getByLabel('Your rating').selectOption('9');
-  await expect(page.getByLabel('Your rating')).toHaveValue('9');
+  await rate(page, 9);
   await page.getByLabel('Your review (private)').fill('A private opinion nobody should see');
   await page.getByRole('button', { name: 'Save review' }).click();
   await expect(page.getByLabel('Your review (private)')).toHaveValue(

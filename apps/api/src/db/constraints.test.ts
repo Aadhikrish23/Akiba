@@ -155,6 +155,26 @@ describe('library_entry constraints (doc 06 §4)', () => {
     );
   });
 
+  it.each([-1, 12, 500])('rejects home_rank %i (0-11 only)', async (rank) => {
+    const id = await insertEntry(testDb.sql, userId, titleId, {});
+    const failure = await pgFailure(() =>
+      testDb.sql.query('UPDATE library_entry SET home_rank = $1 WHERE id = $2', [rank, id]),
+    );
+    expect(failure).toMatchObject({
+      code: CHECK_VIOLATION,
+      constraint: 'library_entry_home_rank_check',
+    });
+  });
+
+  it.each([0, 11, null])('accepts home_rank %s', async (rank) => {
+    const id = await insertEntry(testDb.sql, userId, titleId, {});
+    await testDb.sql.query('UPDATE library_entry SET home_rank = $1 WHERE id = $2', [rank, id]);
+    const stored = await testDb.sql.query('SELECT home_rank FROM library_entry WHERE id = $1', [
+      id,
+    ]);
+    expect(stored.rows[0]).toEqual({ home_rank: rank });
+  });
+
   it('a check violation surfaces through the Prisma client as an error, not a silent no-op', async () => {
     const attempt = testDb.db.client.libraryEntry.create({
       data: { userId, titleId, status: 'watching', progress: -1 },

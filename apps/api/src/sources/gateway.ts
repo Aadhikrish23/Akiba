@@ -139,6 +139,22 @@ export class SourceGateway {
     );
   }
 
+  /**
+   * Titles by their own IDs, many at once (the library import). Only AniList can do this; if it
+   * cannot answer, the caller waits and asks again.
+   */
+  async getTitlesByIds(
+    by: 'anilist' | 'mal',
+    ids: readonly string[],
+  ): Promise<Sourced<readonly SourceTitle[]>> {
+    return this.#read(
+      'getTitlesByIds',
+      (adapter) =>
+        (adapter.getTitlesByIds as NonNullable<SourceAdapter['getTitlesByIds']>)(by, ids),
+      (adapter) => adapter.getTitlesByIds !== undefined,
+    );
+  }
+
   getRelations(ids: ExternalIds): Promise<Sourced<readonly SourceRelation[]>> {
     return this.#read(
       'getRelations',

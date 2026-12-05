@@ -1,6 +1,15 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { expectCount, openPicker, openResult, setAniList, showResult, signedIn } from './helpers';
+import {
+  expectCount,
+  openPicker,
+  openResult,
+  rate,
+  ratingBox,
+  setAniList,
+  showResult,
+  signedIn,
+} from './helpers';
 
 /**
  * T18 journeys 1–3 of doc 11 §4, in real Chrome against the built app, the built API, a real
@@ -37,14 +46,13 @@ test('journey 1: search, add to Watching, +1 three times, rate, see it kept', as
     await plusOne(page).click();
     await expectCount(page, `${i} / 25`);
   }
-  await page.getByLabel('Your rating').selectOption('9');
-  await expect(page.getByLabel('Your rating')).toHaveValue('9');
+  await rate(page, 9);
 
   // The numbers survive a reload: they are on the server, not just on screen.
   await page.reload();
   await expectCount(page, '3 / 25');
 
-  await expect(page.getByLabel('Your rating')).toHaveValue('9');
+  await expect(ratingBox(page)).toHaveText('9 / 10');
 
   // It is on the shelf and on Home.
   await page.getByRole('link', { name: 'Library' }).click();
@@ -102,7 +110,8 @@ test('journey 2: rewatch a completed title and see both viewings', async ({ page
   await signedIn(page, 'lib2');
   await openAttackOnTitan(page);
   await addAs(page, 'completed');
-  await expect(page.getByText('Completed 25 of 25 episodes.')).toBeVisible();
+  // The status field is the only "Completed" word; the line under it says when and how far.
+  await expect(page.getByText(/^Finished \d{1,2} \w{3} \d{4} · 25 of 25 episodes$/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Rewatch' }).click();
   const viewings = page.getByRole('list', { name: 'Viewings' });
@@ -118,7 +127,7 @@ test('journey 3: override the episode count, see it marked Edited, reset it', as
   await addAs(page, 'watching');
   await expectCount(page, '0 / 25');
 
-  await page.getByRole('button', { name: 'Episode count looks wrong?' }).click();
+  await page.getByRole('button', { name: 'Edit episode count' }).click();
   await page.getByLabel('Number of episodes').fill('30');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Edited', { exact: true })).toBeVisible();
@@ -127,6 +136,40 @@ test('journey 3: override the episode count, see it marked Edited, reset it', as
   await page.getByRole('button', { name: /^Reset to 25/ }).click();
   await expect(page.getByText('Edited', { exact: true })).toHaveCount(0);
   await expectCount(page, '0 / 25');
+});
+
+test('on a phone the shelf keeps status, rating and +1 in view and folds the rest behind More', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signedIn(page, 'lib-phone');
+  await openAttackOnTitan(page);
+  await addAs(page, 'watching');
+  await expectCount(page, '0 / 25');
+
+  // Always in view: status, rating, favourite, +1.
+  await expect(page.getByLabel('Status')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Your rating' })).toBeVisible();
+  await expect(page.getByLabel('Favorite')).toBeVisible();
+  await expect(plusOne(page)).toBeVisible();
+  // Folded away: review, alerts, episode count, remove.
+  const more = page.getByRole('button', { name: /^More/ });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByLabel('Your review (private)')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Edit episode count' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Remove from library' })).toBeHidden();
+
+  // From the keyboard too.
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByLabel('Your review (private)')).toBeVisible();
+  await expect(page.getByLabel('Episode alerts for this title')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit episode count' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove from library' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByLabel('Your review (private)')).toBeHidden();
 });
 
 test('the compact list layout is remembered across a reload', async ({ page }) => {
@@ -161,8 +204,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await openAttackOnTitan(page);
     await addAs(page, 'watching');
     await plusOne(page).click();
-    await page.getByLabel('Your rating').selectOption('8');
-    await expect(page.getByLabel('Your rating')).toHaveValue('8');
+    await rate(page, 8);
 
     const check = async (label: string) => {
       const results = await new AxeBuilder({ page })

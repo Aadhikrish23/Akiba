@@ -7,6 +7,14 @@ import { entryStatusSchema, titleCardSchema, titleKindSchema } from './titles.js
  */
 
 export const NOTES_MAX_LENGTH = 2_000;
+
+/**
+ * Home's arrangeable tickets: how many shows a user can pin to "Continue watching" (rank 0 is the
+ * featured ticket), and how many unpinned recent ones Home shows after them. A Home request for
+ * `HOME_MAX_PINS + HOME_RECENT` entries sorted `home` therefore always contains every pin.
+ */
+export const HOME_MAX_PINS = 12;
+export const HOME_RECENT = 8;
 export const REVIEW_MAX_LENGTH = 10_000;
 
 export const viewingRunSchema = z.object({
@@ -38,6 +46,17 @@ export const libraryEntrySchema = z.object({
   totalOverridden: z.boolean(),
   rating: z.number().int().min(1).max(10).nullable(),
   isFavorite: z.boolean(),
+  /**
+   * Place on Home's board (0 = the featured ticket, then the small ones in order); null = not
+   * pinned. Only a Watching entry has one. Absent from an older server.
+   */
+  homeRank: z
+    .number()
+    .int()
+    .min(0)
+    .max(HOME_MAX_PINS - 1)
+    .nullable()
+    .default(null),
   /** Null = follow the account's setting. */
   alertsEnabled: z.boolean().nullable(),
   startedAt: z.iso.datetime().nullable(),
@@ -93,6 +112,17 @@ export const updateEntryRequestSchema = z
     rating: z.number().int().min(1).max(10).nullable().optional(),
     /** Private text review; null or empty deletes it (FR-REM-002). */
     review: z.string().max(REVIEW_MAX_LENGTH).nullable().optional(),
+    /**
+     * Pin to Home at this place (0 = featured; the pins from there on move down one), or null to
+     * unpin. Only a Watching entry can be pinned; past `HOME_MAX_PINS` pins the last one drops off.
+     */
+    homeRank: z
+      .number()
+      .int()
+      .min(0)
+      .max(HOME_MAX_PINS - 1)
+      .nullable()
+      .optional(),
   })
   .refine((body) => Object.keys(body).length > 0, { error: 'must change at least one field' });
 export type UpdateEntryRequest = z.infer<typeof updateEntryRequestSchema>;
@@ -100,6 +130,12 @@ export type UpdateEntryRequest = z.infer<typeof updateEntryRequestSchema>;
 export const LIBRARY_SORTS = ['updated', 'title', 'rating', 'progress', 'start_date'] as const;
 export const librarySortSchema = z.enum(LIBRARY_SORTS);
 export type LibrarySort = z.infer<typeof librarySortSchema>;
+
+/**
+ * What a list request may sort by: the user-facing sorts, plus `home` (pins by rank, then the rest
+ * by recent activity), which is Home's own and not offered as a choice on the Library screens.
+ */
+export const libraryQuerySortSchema = z.enum([...LIBRARY_SORTS, 'home']);
 
 export const libraryListQuerySchema = z.strictObject({
   status: entryStatusSchema.optional(),
@@ -109,12 +145,27 @@ export const libraryListQuerySchema = z.strictObject({
   minRating: z.coerce.number().int().min(1).max(10).optional(),
   year: z.coerce.number().int().min(1940).max(2100).optional(),
   q: z.string().trim().min(1).max(100).optional(),
-  sort: librarySortSchema.default('updated'),
+  sort: libraryQuerySortSchema.default('updated'),
   order: z.enum(['asc', 'desc']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(24),
   cursor: z.string().max(512).optional(),
 });
 export type LibraryListQuery = z.infer<typeof libraryListQuerySchema>;
+
+/**
+ * `PUT /library/home-order`: the pinned shows, featured first. Replaces the whole arrangement: the
+ * entries listed take ranks 0..n-1 in this order and every other entry is unpinned. One request
+ * per drag, however many tickets moved.
+ */
+export const homeOrderRequestSchema = z.strictObject({
+  entryIds: z.array(z.uuid()).max(HOME_MAX_PINS),
+});
+export type HomeOrderRequest = z.infer<typeof homeOrderRequestSchema>;
+
+export const homeOrderResponseSchema = z.object({
+  data: z.object({ entryIds: z.array(z.uuid()) }),
+});
+export type HomeOrderResponse = z.infer<typeof homeOrderResponseSchema>;
 
 /** 409 body extension: the entry the user already has for that title. */
 export const alreadyInLibrarySchema = z.object({ entryId: z.uuid() });
@@ -232,9 +283,8 @@ export const scheduleSlotSchema = z.object({
   /** The caller's own status for the entry: Watching or Planned. */
   entryStatus: entryStatusSchema,
   episode: z.number().int().min(1),
+  /** An air time the source announced: nothing on the schedule is guessed. */
   airsAt: z.iso.datetime(),
-  /** True when the time is the show's usual weekly slot carried forward; the source has not announced it. */
-  projected: z.boolean(),
   /** Episodes watched so far in the entry's current run; `watched` is `progress >= episode`. */
   progress: z.number().int().min(0),
   /** The caller has already watched this episode in the current run. */
@@ -242,5 +292,17 @@ export const scheduleSlotSchema = z.object({
 });
 export type ScheduleSlot = z.infer<typeof scheduleSlotSchema>;
 
-export const scheduleResponseSchema = z.object({ data: z.array(scheduleSlotSchema) });
+/** A followed show that is still releasing but has no upcoming episode on record. */
+export const scheduleBreakSchema = z.object({
+  entryId: z.uuid(),
+  title: titleCardSchema,
+  entryStatus: entryStatusSchema,
+});
+export type ScheduleBreak = z.infer<typeof scheduleBreakSchema>;
+
+export const scheduleResponseSchema = z.object({
+  data: z.array(scheduleSlotSchema),
+  /** Shows on a break: releasing, with no next episode announced. Absent from an older server. */
+  onBreak: z.array(scheduleBreakSchema).default([]),
+});
 export type ScheduleResponse = z.infer<typeof scheduleResponseSchema>;

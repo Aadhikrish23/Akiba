@@ -60,6 +60,18 @@ query MediaPage(${PAGE_VARIABLES}) {
   }
 }`;
 
+/**
+ * Titles by their own IDs, up to 50 per call: AniList IDs (`id_in`) or MyAnimeList IDs (`idMal_in`).
+ * The library import uses it to look up a whole list in a few calls instead of one per title.
+ */
+export const MEDIA_BATCH_QUERY = `
+query MediaBatch($ids: [Int], $idMals: [Int], $page: Int, $perPage: Int) {
+  Page(page: $page, perPage: $perPage) {
+    ${PAGE_INFO}
+    media(type: ANIME, id_in: $ids, idMal_in: $idMals) {${MEDIA_CARD}}
+  }
+}`;
+
 export const MEDIA_DETAIL_QUERY = `
 query MediaDetail($id: Int) {
   Media(id: $id, type: ANIME) {

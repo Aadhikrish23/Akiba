@@ -13,6 +13,7 @@ import { ShelfPanel } from '../components/ShelfPanel';
 import { WatchButton } from '../components/WatchButton';
 import { Button, Notice } from '../components/ui';
 import { describeError } from '../lib/errors';
+import { useMediaQuery } from '../lib/media';
 import { usePageTitle } from '../lib/page';
 import {
   KIND_LABEL,
@@ -32,8 +33,12 @@ type Load =
 
 type Tab = 'cast' | 'related';
 
-/** How many characters show before "Show all", and how long a synopsis is before it folds. */
+/**
+ * How many characters show before "Show all" (fewer on a phone, where they stack in one column),
+ * and how long a synopsis is before it folds.
+ */
 const CAST_FIRST = 8;
+const CAST_FIRST_PHONE = 4;
 const SYNOPSIS_FOLD = 380;
 
 /** "20 Oct 1999" for `1999-10-20`. */
@@ -61,6 +66,8 @@ export function TitlePage() {
   const [relationFilter, setRelationFilter] = useState('all');
   const [castAll, setCastAll] = useState(false);
   const [synopsisOpen, setSynopsisOpen] = useState(false);
+  const phone = useMediaQuery('(max-width: 639px)');
+  const castFirst = phone ? CAST_FIRST_PHONE : CAST_FIRST;
 
   useEffect(() => {
     let live = true;
@@ -163,8 +170,18 @@ export function TitlePage() {
     ['Format', title.format ?? KIND_LABEL[title.kind]],
     ['Status', STATUS_LABEL[title.status]],
   ];
-  if (title.episodesTotal !== null) facts.push(['Episodes', String(title.episodesTotal)]);
-  if (title.durationMin !== null) facts.push(['Episode length', `${title.durationMin} min`]);
+  // Count and length share one fact: "12 × 23 min" rather than two cells.
+  if (title.episodesTotal !== null || title.durationMin !== null) {
+    facts.push([
+      'Episodes',
+      [
+        title.episodesTotal === null ? null : String(title.episodesTotal),
+        title.durationMin === null ? null : `${title.durationMin} min`,
+      ]
+        .filter((part) => part !== null)
+        .join(' × '),
+    ]);
+  }
   if (title.seasonYear !== null) {
     facts.push([
       'Season',
@@ -249,6 +266,9 @@ export function TitlePage() {
               .
             </p>
           )}
+          {title.nextAiring === null && title.status === 'releasing' && (
+            <p className="text-mute">On a break · next episode date not announced</p>
+          )}
           <div>
             <WatchButton links={title.streamingLinks} crunchyrollUrl={title.crunchyrollUrl} />
           </div>
@@ -305,7 +325,7 @@ export function TitlePage() {
               )}
             </div>
           )}
-          <dl className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-8 gap-y-4 text-sm">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm min-[560px]:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] min-[560px]:gap-x-8 min-[560px]:gap-y-4">
             {facts.map(([term, value]) => (
               <div key={term} className={term === 'Studios' ? 'col-span-full' : undefined}>
                 <dt className="text-mute">{term}</dt>
@@ -365,7 +385,7 @@ export function TitlePage() {
                   aria-label="Characters"
                   className="grid list-none grid-cols-1 gap-x-8 gap-y-3 p-0 min-[640px]:grid-cols-2"
                 >
-                  {(castAll ? cast.data : cast.data.slice(0, CAST_FIRST)).map((character) => (
+                  {(castAll ? cast.data : cast.data.slice(0, castFirst)).map((character) => (
                     <li
                       key={character.id}
                       className="has-[:focus-visible]:outline-accent border-rule relative grid grid-cols-[48px_1fr] gap-3 border-b pb-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4"
@@ -398,7 +418,7 @@ export function TitlePage() {
                   ))}
                 </ul>
               )}
-              {castCount !== null && castCount > CAST_FIRST && !castAll && (
+              {castCount !== null && castCount > castFirst && !castAll && (
                 <div>
                   <Button
                     onClick={() => {

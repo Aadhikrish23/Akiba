@@ -39,6 +39,8 @@ interface Recorded {
   readonly method: string;
   readonly headers: Record<string, string>;
   readonly body: unknown;
+  /** The body exactly as passed to fetch (an uploaded file is a Blob). */
+  readonly rawBody: unknown;
   readonly credentials: RequestCredentials | undefined;
 }
 
@@ -78,6 +80,7 @@ function setup(handler: Handler, options: Partial<ApiClientOptions> = {}) {
       method: init?.method ?? 'GET',
       headers: Object.fromEntries(headers.entries()),
       body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
+      rawBody: init?.body,
       credentials: init?.credentials,
     };
     calls.push(recorded);
@@ -798,5 +801,160 @@ describe('@akiba/api-client: titles (T12 endpoints)', () => {
     });
     const changed = signedIn(() => json(200, { data: [{ id: 'not-a-uuid' }] }));
     await expect(changed.client.titles.browse()).rejects.toBeInstanceOf(ContractError);
+  });
+});
+
+describe('@akiba/api-client: library import', () => {
+  const JOB = {
+    id: '3f2b8c1e-5a47-4d0e-9d57-0c5d9a3b7e11',
+    source: 'myanimelist',
+    policy: 'keep_mine',
+    status: 'running',
+    createdAt: '2026-12-05T10:00:00.000Z',
+    finishedAt: null,
+    total: 3,
+    added: 1,
+    updated: 0,
+    skipped: 0,
+    notFound: 0,
+    failed: 0,
+    pending: 2,
+    warnings: [],
+  };
+  const PREVIEW = {
+    source: 'myanimelist',
+    format: 'myanimelist_xml',
+    counts: { total: 3, willAdd: 2, toLookUp: 1, alreadyHave: 1, notFound: 0 },
+    wouldChange: { keep_mine: 0, newer_wins: 1, overwrite: 1 },
+    warnings: [],
+    problems: [],
+  };
+  const signedIn = (handler: Handler) =>
+    setup((request, index) => {
+      if (request.url.endsWith('/auth/refresh')) return json(200, tokens('access-1'));
+      return handler(request, index);
+    });
+  const file = () => new Blob(['<myanimelist/>'], { type: 'text/xml' });
+
+  it('sends the file as it is, with the source in the query, and parses the preview', async () => {
+    const upload = file();
+    const { client, calls } = signedIn(() => json(200, { data: PREVIEW }));
+    const preview = await client.account.previewImport('myanimelist', upload);
+    expect(preview.counts.willAdd).toBe(2);
+    const call = calls.find((c) => c.url.includes('/me/import/preview'));
+    expect(call?.method).toBe('POST');
+    expect(new URL(call?.url ?? '').searchParams.get('source')).toBe('myanimelist');
+    expect(call?.headers['content-type']).toBe('application/octet-stream');
+    expect(call?.headers['authorization']).toBe('Bearer access-1');
+    expect(call?.rawBody).toBe(upload);
+  });
+
+  it('starts an import with the chosen policy', async () => {
+    const upload = file();
+    const { client, calls } = signedIn(() => json(202, { data: JOB }));
+    const job = await client.account.startImport('anilist', 'newer_wins', upload);
+    expect(job.pending).toBe(2);
+    const call = calls.find((c) => c.url.includes('/me/import?'));
+    expect(Object.fromEntries(new URL(call?.url ?? '').searchParams)).toEqual({
+      source: 'anilist',
+      policy: 'newer_wins',
+    });
+    expect(call?.rawBody).toBe(upload);
+  });
+
+  it('reads one import, the list, and the not-found report', async () => {
+    const { client, calls } = signedIn((request) => {
+      if (request.url.endsWith('/report.csv')) {
+        return new Response('position,name\n1,X\n', {
+          status: 200,
+          headers: {
+            'content-type': 'text/csv',
+            'content-disposition': 'attachment; filename="akiba-import-not-found.csv"',
+          },
+        });
+      }
+      if (request.url.endsWith('/me/import')) return json(200, { data: [JOB] });
+      return json(200, { data: JOB });
+    });
+    expect((await client.account.getImport(JOB.id)).id).toBe(JOB.id);
+    expect(await client.account.listImports()).toHaveLength(1);
+    const report = await client.account.importReport(JOB.id);
+    expect(report.filename).toBe('akiba-import-not-found.csv');
+    expect(report.text).toContain('position,name');
+    expect(calls.at(-1)?.url).toContain('/me/import/' + JOB.id + '/report.csv');
+  });
+
+  it('reports a refused file as an ApiError and a changed shape as a ContractError', async () => {
+    const refused = signedIn(() => problem(422, 'IMPORT_FILE_INVALID'));
+    await expect(refused.client.account.previewImport('akiba', file())).rejects.toMatchObject({
+      status: 422,
+      code: 'IMPORT_FILE_INVALID',
+    });
+    const changed = signedIn(() => json(200, { data: { id: 'nope' } }));
+    await expect(changed.client.account.getImport(JOB.id)).rejects.toBeInstanceOf(ContractError);
+  });
+});
+
+describe("@akiba/api-client: Home's arrangement", () => {
+  const A = '3f2b8c1e-5a47-4d0e-9d57-0c5d9a3b7e11';
+  const B = '4a2b8c1e-5a47-4d0e-9d57-0c5d9a3b7e22';
+  const signedIn = (handler: Handler) =>
+    setup((request, index) => {
+      if (request.url.endsWith('/auth/refresh')) return json(200, tokens('access-1'));
+      return handler(request, index);
+    });
+
+  it('saves the pinned order in one PUT and returns what the server stored', async () => {
+    const { client, calls } = signedIn(() => json(200, { data: { entryIds: [B, A] } }));
+    expect(await client.library.setHomeOrder([B, A])).toEqual([B, A]);
+    const call = calls.find((c) => c.url.endsWith('/library/home-order'));
+    expect(call?.method).toBe('PUT');
+    expect(call?.body).toEqual({ entryIds: [B, A] });
+    expect(call?.headers['authorization']).toBe('Bearer access-1');
+  });
+
+  it('asks for the home order and reads homeRank, which an older server omits (null)', async () => {
+    const entry = {
+      id: A,
+      title: {
+        id: B,
+        kind: 'tv',
+        titleRomaji: 'Show',
+        titleEnglish: null,
+        titleNative: null,
+        coverUrl: null,
+        format: 'TV',
+        status: 'finished',
+        episodesTotal: 12,
+        season: 'fall',
+        seasonYear: 2024,
+        averageScore: 80,
+        libraryStatus: 'watching',
+        libraryEntryId: A,
+      },
+      status: 'watching',
+      progress: 1,
+      effectiveTotal: 12,
+      totalOverridden: false,
+      rating: null,
+      isFavorite: false,
+      alertsEnabled: null,
+      startedAt: null,
+      completedAt: null,
+      addedAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-02T00:00:00.000Z',
+    };
+    const { client, calls } = signedIn(() =>
+      json(200, { data: [entry, { ...entry, homeRank: 0 }], nextCursor: null }),
+    );
+    const list = await client.library.list({ status: 'watching', sort: 'home', limit: 20 });
+    expect(list.data.map((row) => row.homeRank)).toEqual([null, 0]);
+    const url = new URL(calls.find((c) => c.url.includes('/library?'))?.url ?? '');
+    expect(url.searchParams.get('sort')).toBe('home');
+  });
+
+  it('refuses a malformed answer rather than trusting it', async () => {
+    const { client } = signedIn(() => json(200, { data: { entryIds: 'nope' } }));
+    await expect(client.library.setHomeOrder([A])).rejects.toBeInstanceOf(ContractError);
   });
 });
