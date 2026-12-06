@@ -86,9 +86,7 @@ async function ensureTitles(tx: DbTransaction): Promise<LoadTestTitle[]> {
   }
 
   if (unique.size !== TOTAL_TITLES) {
-    throw new Error(
-      `Expected ${TOTAL_TITLES} distinct load-test titles; found ${unique.size}`,
-    );
+    throw new Error(`Expected ${TOTAL_TITLES} distinct load-test titles; found ${unique.size}`);
   }
   return names.map((name) => {
     const title = unique.get(name);
@@ -158,7 +156,7 @@ async function main(): Promise<void> {
           });
           users.push(user);
         }
-  
+
         const allTitles = await ensureTitles(tx);
         const titles = allTitles.slice(0, RECORDS_PER_USER);
         const writeTitles = allTitles.slice(RECORDS_PER_USER);
@@ -171,15 +169,15 @@ async function main(): Promise<void> {
             status: 'planned' as const,
           })),
         );
-  
+
         if (entries.length !== TOTAL_ENTRIES) {
           throw new Error(
             `Internal count mismatch: expected ${TOTAL_ENTRIES}, built ${entries.length}`,
           );
         }
-  
+
         await tx.libraryEntry.createMany({ data: entries, skipDuplicates: true });
-  
+
         const storedEntries = await tx.libraryEntry.findMany({
           where: { userId: { in: userIds }, titleId: { in: titleIds } },
           select: { userId: true, titleId: true },
@@ -188,7 +186,7 @@ async function main(): Promise<void> {
         for (const entry of storedEntries) {
           perUser.set(entry.userId, (perUser.get(entry.userId) ?? 0) + 1);
         }
-  
+
         if (
           storedEntries.length !== TOTAL_ENTRIES ||
           users.some((user) => perUser.get(user.id) !== RECORDS_PER_USER)
@@ -198,7 +196,7 @@ async function main(): Promise<void> {
               `found ${storedEntries.length} entries`,
           );
         }
-  
+
         return {
           generatedAt: new Date().toISOString(),
           users: users.map((user) => ({ id: user.id, email: user.email })),
@@ -214,11 +212,7 @@ async function main(): Promise<void> {
       process.env.AKIBA_LOAD_MANIFEST_PATH ?? 'tests/load/.generated/seed-manifest.json',
     );
     await mkdir(dirname(manifestPath), { recursive: true });
-    await writeFile(
-      manifestPath,
-      `${JSON.stringify(manifest, null, 2)}\n`,
-      { mode: 0o600 },
-    );
+    await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
     await chmod(manifestPath, 0o600);
 
     console.log('Akiba load-test seed completed.');
