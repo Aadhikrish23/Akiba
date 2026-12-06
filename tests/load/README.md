@@ -65,20 +65,20 @@ Install k6 locally. Start with a small concurrency level:
 
 ```bash
 BASE_URL='https://staging-api.example.test' \
-TOKENS_FILE='tests/load/.generated/tokens.json' \
-ASSIGNMENTS_FILE='tests/load/.generated/assignments.csv' \
+TOKENS_FILE="$(pwd)/tests/load/.generated/tokens.json" \
+ASSIGNMENTS_FILE="$(pwd)/tests/load/.generated/assignments.csv" \
 ENABLE_WRITES=true RECORDS=500 VUS=10 \
 k6 run tests/load/akiba.bulk.js
 ```
 
-The dataset contains 500 unique write assignments. Do not set `RECORDS` above 500.
+Run the command from the repository root. k6 resolves `open()` file paths relative to the script file, so pass absolute paths for the generated token and assignment files. The dataset contains 500 unique write assignments. Do not set `RECORDS` above 500.
 
 Export the shared paths before running k6 if you want to use shorter commands:
 
 ```bash
 export BASE_URL='https://staging-api.example.test'
-export TOKENS_FILE='tests/load/.generated/tokens.json'
-export ASSIGNMENTS_FILE='tests/load/.generated/assignments.csv'
+export TOKENS_FILE="$(pwd)/tests/load/.generated/tokens.json"
+export ASSIGNMENTS_FILE="$(pwd)/tests/load/.generated/assignments.csv"
 ```
 
 The write gate refuses to run unless `ENABLE_WRITES=true`. The script checks API liveness/readiness, validates unique user/title pairs, and records HTTP failures and latency.
