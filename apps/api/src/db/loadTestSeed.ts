@@ -51,10 +51,10 @@ async function ensureTitles(tx: DbTransaction): Promise<{ id: string; titleRomaj
   if (missing.length > 0) {
     await tx.title.createMany({
       data: missing.map((name) => ({
-        kind: 'tv',
+        kind: 'tv' as const,
         titleRomaji: name,
         titleEnglish: name,
-        status: 'finished',
+        status: 'finished' as const,
         episodesTotal: 12,
         durationMin: 24,
         stale: true,
@@ -120,11 +120,13 @@ async function main(): Promise<void> {
       const users: { id: string; email: string }[] = [];
       for (let index = 0; index < USER_COUNT; index += 1) {
         const email = emailFor(index);
+        const passwordHash = passwordHashes[index];
+        if (passwordHash === undefined) throw new Error(`Missing password hash for ${email}`);
         const user = await tx.user.upsert({
           where: { email },
           create: {
             email,
-            passwordHash: passwordHashes[index],
+            passwordHash,
             emailVerifiedAt: new Date(),
             displayName: `Akiba Load ${String(index + 1).padStart(3, '0')}`,
           },
