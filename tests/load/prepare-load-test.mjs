@@ -22,8 +22,8 @@ const manifest = JSON.parse(await readFile(MANIFEST_PATH, 'utf8'));
 if (!Array.isArray(manifest.users) || manifest.users.length !== 100) {
   throw new Error('Seed manifest must contain exactly 100 users.');
 }
-if (!Array.isArray(manifest.writeTitles) || manifest.writeTitles.length !== 50) {
-  throw new Error('Seed manifest must contain exactly 50 write-only titles.');
+if (!Array.isArray(manifest.writeTitles) || manifest.writeTitles.length !== 5) {
+  throw new Error('Seed manifest must contain exactly 5 write-only titles.');
 }
 
 const tokens = [];
@@ -68,8 +68,8 @@ for (const item of tokens) {
     assignments.push(`${item.token},${title.id}`);
   }
 }
-if (assignments.length !== 5001) {
-  throw new Error(`Expected 5000 write assignments; built ${assignments.length - 1}.`);
+if (assignments.length !== 501) {
+  throw new Error(`Expected 500 write assignments; built ${assignments.length - 1}.`);
 }
 
 await mkdir(OUTPUT_DIR, { recursive: true });
