@@ -133,83 +133,86 @@ async function main(): Promise<void> {
 
   const db = createDb({ databaseUrl, maxConnections: 2 });
   try {
-    const manifest = await db.client.$transaction(async (tx) => {
-      const users: { id: string; email: string }[] = [];
-      for (let index = 0; index < USER_COUNT; index += 1) {
-        const email = emailFor(index);
-        const passwordHash = passwordHashes[index];
-        if (passwordHash === undefined) throw new Error(`Missing password hash for ${email}`);
-        const user = await tx.user.upsert({
-          where: { email },
-          create: {
-            email,
-            passwordHash,
-            emailVerifiedAt: new Date(),
-            displayName: `Akiba Load ${String(index + 1).padStart(3, '0')}`,
-          },
-          update: {
-            passwordHash,
-            emailVerifiedAt: new Date(),
-            deletedAt: null,
-            purgeAfter: null,
-          },
-          select: { id: true, email: true },
+    const manifest = await db.client.$transaction(
+      async (tx) => {
+        const users: { id: string; email: string }[] = [];
+        for (let index = 0; index < USER_COUNT; index += 1) {
+          const email = emailFor(index);
+          const passwordHash = passwordHashes[index];
+          if (passwordHash === undefined) throw new Error(`Missing password hash for ${email}`);
+          const user = await tx.user.upsert({
+            where: { email },
+            create: {
+              email,
+              passwordHash,
+              emailVerifiedAt: new Date(),
+              displayName: `Akiba Load ${String(index + 1).padStart(3, '0')}`,
+            },
+            update: {
+              passwordHash,
+              emailVerifiedAt: new Date(),
+              deletedAt: null,
+              purgeAfter: null,
+            },
+            select: { id: true, email: true },
+          });
+          users.push(user);
+        }
+  
+        const allTitles = await ensureTitles(tx);
+        const titles = allTitles.slice(0, RECORDS_PER_USER);
+        const writeTitles = allTitles.slice(RECORDS_PER_USER);
+        const userIds = users.map((user) => user.id);
+        const titleIds = titles.map((title) => title.id);
+        const entries = users.flatMap((user) =>
+          titles.map((title) => ({
+            userId: user.id,
+            titleId: title.id,
+            status: 'planned' as const,
+          })),
+        );
+  
+        if (entries.length !== TOTAL_ENTRIES) {
+          throw new Error(
+            `Internal count mismatch: expected ${TOTAL_ENTRIES}, built ${entries.length}`,
+          );
+        }
+  
+        await tx.libraryEntry.createMany({ data: entries, skipDuplicates: true });
+  
+        const storedEntries = await tx.libraryEntry.findMany({
+          where: { userId: { in: userIds }, titleId: { in: titleIds } },
+          select: { userId: true, titleId: true },
         });
-        users.push(user);
-      }
-
-      const allTitles = await ensureTitles(tx);
-      const titles = allTitles.slice(0, RECORDS_PER_USER);
-      const writeTitles = allTitles.slice(RECORDS_PER_USER);
-      const userIds = users.map((user) => user.id);
-      const titleIds = titles.map((title) => title.id);
-      const entries = users.flatMap((user) =>
-        titles.map((title) => ({
-          userId: user.id,
-          titleId: title.id,
-          status: 'planned' as const,
-        })),
-      );
-
-      if (entries.length !== TOTAL_ENTRIES) {
-        throw new Error(
-          `Internal count mismatch: expected ${TOTAL_ENTRIES}, built ${entries.length}`,
-        );
-      }
-
-      await tx.libraryEntry.createMany({ data: entries, skipDuplicates: true });
-
-      const storedEntries = await tx.libraryEntry.findMany({
-        where: { userId: { in: userIds }, titleId: { in: titleIds } },
-        select: { userId: true, titleId: true },
-      });
-      const perUser = new Map<string, number>();
-      for (const entry of storedEntries) {
-        perUser.set(entry.userId, (perUser.get(entry.userId) ?? 0) + 1);
-      }
-
-      if (
-        storedEntries.length !== TOTAL_ENTRIES ||
-        users.some((user) => perUser.get(user.id) !== RECORDS_PER_USER)
-      ) {
-        throw new Error(
-          `Verification failed: expected ${USER_COUNT} users × ${RECORDS_PER_USER} entries; ` +
-            `found ${storedEntries.length} entries`,
-        );
-      }
-
-      return {
-        generatedAt: new Date().toISOString(),
-        users: users.map((user) => ({ id: user.id, email: user.email })),
-        titles: titles.map((title) => ({ id: title.id, name: title.titleRomaji })),
-        writeTitles: writeTitles.map((title) => ({ id: title.id, name: title.titleRomaji })),
-        expectedEntries: TOTAL_ENTRIES,
-      };
-    }, { maxWait: 10_000, timeout: 60_000 });
+        const perUser = new Map<string, number>();
+        for (const entry of storedEntries) {
+          perUser.set(entry.userId, (perUser.get(entry.userId) ?? 0) + 1);
+        }
+  
+        if (
+          storedEntries.length !== TOTAL_ENTRIES ||
+          users.some((user) => perUser.get(user.id) !== RECORDS_PER_USER)
+        ) {
+          throw new Error(
+            `Verification failed: expected ${USER_COUNT} users × ${RECORDS_PER_USER} entries; ` +
+              `found ${storedEntries.length} entries`,
+          );
+        }
+  
+        return {
+          generatedAt: new Date().toISOString(),
+          users: users.map((user) => ({ id: user.id, email: user.email })),
+          titles: titles.map((title) => ({ id: title.id, name: title.titleRomaji })),
+          writeTitles: writeTitles.map((title) => ({ id: title.id, name: title.titleRomaji })),
+          expectedEntries: TOTAL_ENTRIES,
+        };
+  
+      },
+      { maxWait: 10_000, timeout: 60_000 },
+    );
 
     const manifestPath = resolve(
-      process.env.AKIBA_LOAD_MANIFEST_PATH ??
-        'tests/load/.generated/seed-manifest.json',
+      process.env.AKIBA_LOAD_MANIFEST_PATH ?? 'tests/load/.generated/seed-manifest.json',
     );
     await mkdir(dirname(manifestPath), { recursive: true });
     await writeFile(
