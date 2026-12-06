@@ -116,7 +116,8 @@ export default function () {
   } else {
     rejected.add(1);
     console.error(
-      `Bulk write ${index + 1} failed with HTTP ${response.status}: ${String(response.body).slice(0, 250)}`,
+      `Bulk write ${index + 1} failed with HTTP ${response.status}: ` +
+        String(response.body).slice(0, 250),
     );
   }
   sleep(0.1);
