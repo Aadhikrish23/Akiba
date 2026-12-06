@@ -2,6 +2,7 @@ import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
 import { SharedArray } from 'k6/data';
 import { Counter } from 'k6/metrics';
+import exec from 'k6/execution';
 
 const BASE_URL = (__ENV.BASE_URL || '').replace(/\/$/, '');
 const TOKEN_FILE = __ENV.TOKENS_FILE || '';
@@ -59,7 +60,7 @@ export function setup() {
 }
 
 export default function () {
-  const index = (__ITER * VUS) + (__VU - 1);
+  const index = exec.scenario.iterationInTest;
   if (index >= RECORDS) return;
   const item = assignments[index];
   const response = http.post(`${BASE_URL}/v1/library`,
