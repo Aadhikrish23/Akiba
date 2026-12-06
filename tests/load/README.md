@@ -84,7 +84,15 @@ ENABLE_WRITES=true RECORDS=2500 VUS=50 k6 run tests/load/akiba.bulk.js
 ENABLE_WRITES=true RECORDS=5000 VUS=100 k6 run tests/load/akiba.bulk.js
 ```
 
-Export the shared paths before running k6 (or set them inline on each command):\n\n```bash\nexport BASE_URL='https://staging-api.example.test'\nexport TOKENS_FILE='tests/load/.generated/tokens.json'\nexport ASSIGNMENTS_FILE='tests/load/.generated/assignments.csv'\n```\n\nThe write gate refuses to run unless `ENABLE_WRITES=true`. The script checks API liveness/readiness, requires unique user/title pairs, and records HTTP failures and latency.
+Export the shared paths before running k6 (or set them inline on each command):
+
+```bash
+export BASE_URL='https://staging-api.example.test'
+export TOKENS_FILE='tests/load/.generated/tokens.json'
+export ASSIGNMENTS_FILE='tests/load/.generated/assignments.csv'
+```
+
+The write gate refuses to run unless `ENABLE_WRITES=true`. The script checks API liveness/readiness, requires unique user/title pairs, and records HTTP failures and latency.
 
 **Important:** the write fixture is one-shot. After a successful bulk run, those 5,000 user/title pairs already exist. Reset the disposable database and rerun the seed before repeating the write test. Do not delete library rows manually in a database with real user activity.
 
