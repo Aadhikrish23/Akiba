@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { Argon2idHasher } from '../modules/auth/password.js';
 import { createDb, type DbTransaction } from './index.js';
@@ -22,7 +22,9 @@ function integerEnv(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return fallback;
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a positive integer`);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`${name} must be a positive integer`);
+  }
   return value;
 }
 
@@ -73,7 +75,9 @@ async function ensureTitles(tx: DbTransaction): Promise<{ id: string; titleRomaj
   }
 
   if (unique.size !== TOTAL_TITLES) {
-    throw new Error(`Expected ${TOTAL_TITLES} distinct load-test titles; found ${unique.size}`);
+    throw new Error(
+      `Expected ${TOTAL_TITLES} distinct load-test titles; found ${unique.size}`,
+    );
   }
   return names.map((name) => {
     const title = unique.get(name);
@@ -155,7 +159,9 @@ async function main(): Promise<void> {
       );
 
       if (entries.length !== TOTAL_ENTRIES) {
-        throw new Error(`Internal count mismatch: expected ${TOTAL_ENTRIES}, built ${entries.length}`);
+        throw new Error(
+          `Internal count mismatch: expected ${TOTAL_ENTRIES}, built ${entries.length}`,
+        );
       }
 
       await tx.libraryEntry.createMany({ data: entries, skipDuplicates: true });
@@ -167,7 +173,10 @@ async function main(): Promise<void> {
       const perUser = new Map<string, number>();
       for (const entry of storedEntries) perUser.set(entry.userId, (perUser.get(entry.userId) ?? 0) + 1);
 
-      if (storedEntries.length !== TOTAL_ENTRIES || users.some((user) => perUser.get(user.id) !== RECORDS_PER_USER)) {
+      if (
+        storedEntries.length !== TOTAL_ENTRIES ||
+        users.some((user) => perUser.get(user.id) !== RECORDS_PER_USER)
+      ) {
         throw new Error(
           `Verification failed: expected ${USER_COUNT} users × ${RECORDS_PER_USER} entries; found ${storedEntries.length} entries`,
         );
@@ -180,13 +189,15 @@ async function main(): Promise<void> {
         writeTitles: writeTitles.map((title) => ({ id: title.id, name: title.titleRomaji })),
         expectedEntries: TOTAL_ENTRIES,
       };
-    });
+    }, { maxWait: 10_000, timeout: 60_000 });
 
     const manifestPath = resolve(
-      process.env.AKIBA_LOAD_MANIFEST_PATH ?? 'tests/load/.generated/seed-manifest.json',
+      process.env.AKIBA_LOAD_MANIFEST_PATH ??
+        'tests/load/.generated/seed-manifest.json',
     );
     await mkdir(dirname(manifestPath), { recursive: true });
     await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+    await chmod(manifestPath, 0o600);
 
     console.log('Akiba load-test seed completed.');
     console.log(`Users: ${manifest.users.length}`);
