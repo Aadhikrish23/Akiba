@@ -87,11 +87,9 @@ The write gate refuses to run unless `ENABLE_WRITES=true`. The script checks API
 
 ## Expected counts
 
-| Dataset | Count |
-|---|---:|
-| Test users | 100 |
-| Read-fixture titles | 5 |
-| Initial planned library entries | 500 |
-| Write-only titles | 5 |
-| Prepared API write assignments | 500 |
-| Library entries after successful API write test | 1,000 |
+- Test users: 100
+- Read-fixture titles: 5
+- Initial planned library entries: 500
+- Write-only titles: 5
+- Prepared API write assignments: 500
+- Library entries after a successful API write test: 1,000
