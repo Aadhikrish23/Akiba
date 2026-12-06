@@ -206,7 +206,6 @@ async function main(): Promise<void> {
           writeTitles: writeTitles.map((title) => ({ id: title.id, name: title.titleRomaji })),
           expectedEntries: TOTAL_ENTRIES,
         };
-  
       },
       { maxWait: 10_000, timeout: 60_000 },
     );
