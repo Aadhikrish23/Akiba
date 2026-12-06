@@ -14,7 +14,9 @@ const CONFIRMATION = 'YES_I_AM_ON_A_DISPOSABLE_TEST_DATABASE';
 
 function required(name: string): string {
   const value = process.env[name];
-  if (value === undefined || value.trim() === '') throw new Error(`${name} is required`);
+  if (value === undefined || value.trim() === '') {
+    throw new Error(`${name} is required`);
+  }
   return value;
 }
 
@@ -46,7 +48,9 @@ async function ensureTitles(tx: DbTransaction): Promise<{ id: string; titleRomaj
 
   const byName = new Map<string, { id: string; titleRomaji: string }>();
   for (const title of existing) {
-    if (title.titleRomaji !== null && !byName.has(title.titleRomaji)) byName.set(title.titleRomaji, title);
+    if (title.titleRomaji !== null && !byName.has(title.titleRomaji)) {
+      byName.set(title.titleRomaji, title);
+    }
   }
 
   const missing = names.filter((name) => !byName.has(name));
@@ -71,7 +75,9 @@ async function ensureTitles(tx: DbTransaction): Promise<{ id: string; titleRomaj
   });
   const unique = new Map<string, { id: string; titleRomaji: string }>();
   for (const title of titles) {
-    if (title.titleRomaji !== null && !unique.has(title.titleRomaji)) unique.set(title.titleRomaji, title);
+    if (title.titleRomaji !== null && !unique.has(title.titleRomaji)) {
+      unique.set(title.titleRomaji, title);
+    }
   }
 
   if (unique.size !== TOTAL_TITLES) {
@@ -94,7 +100,9 @@ async function main(): Promise<void> {
     throw new Error('Set NODE_ENV=test before running the load-test seed');
   }
   if (required('AKIBA_LOAD_SEED_CONFIRM') !== CONFIRMATION) {
-    throw new Error('Set AKIBA_LOAD_SEED_CONFIRM to the exact disposable-database confirmation phrase');
+    throw new Error(
+      'Set AKIBA_LOAD_SEED_CONFIRM to the exact disposable-database confirmation phrase',
+    );
   }
 
   const databaseUrl = required('DATABASE_URL');
@@ -135,7 +143,7 @@ async function main(): Promise<void> {
             displayName: `Akiba Load ${String(index + 1).padStart(3, '0')}`,
           },
           update: {
-            passwordHash: passwordHashes[index],
+            passwordHash,
             emailVerifiedAt: new Date(),
             deletedAt: null,
             purgeAfter: null,
@@ -171,14 +179,17 @@ async function main(): Promise<void> {
         select: { userId: true, titleId: true },
       });
       const perUser = new Map<string, number>();
-      for (const entry of storedEntries) perUser.set(entry.userId, (perUser.get(entry.userId) ?? 0) + 1);
+      for (const entry of storedEntries) {
+        perUser.set(entry.userId, (perUser.get(entry.userId) ?? 0) + 1);
+      }
 
       if (
         storedEntries.length !== TOTAL_ENTRIES ||
         users.some((user) => perUser.get(user.id) !== RECORDS_PER_USER)
       ) {
         throw new Error(
-          `Verification failed: expected ${USER_COUNT} users × ${RECORDS_PER_USER} entries; found ${storedEntries.length} entries`,
+          `Verification failed: expected ${USER_COUNT} users × ${RECORDS_PER_USER} entries; ` +
+            `found ${storedEntries.length} entries`,
         );
       }
 
@@ -196,7 +207,11 @@ async function main(): Promise<void> {
         'tests/load/.generated/seed-manifest.json',
     );
     await mkdir(dirname(manifestPath), { recursive: true });
-    await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+    await writeFile(
+      manifestPath,
+      `${JSON.stringify(manifest, null, 2)}\n`,
+      { mode: 0o600 },
+    );
     await chmod(manifestPath, 0o600);
 
     console.log('Akiba load-test seed completed.');
