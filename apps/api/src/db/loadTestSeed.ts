@@ -38,7 +38,9 @@ function titleName(index: number): string {
   return `${TITLE_PREFIX}${String(index + 1).padStart(3, '0')}`;
 }
 
-async function ensureTitles(tx: DbTransaction): Promise<{ id: string; titleRomaji: string }[]> {
+type LoadTestTitle = { id: string; titleRomaji: string };
+
+async function ensureTitles(tx: DbTransaction): Promise<LoadTestTitle[]> {
   const names = Array.from({ length: TOTAL_TITLES }, (_, index) => titleName(index));
   const existing = await tx.title.findMany({
     where: { titleRomaji: { in: names } },
@@ -49,7 +51,7 @@ async function ensureTitles(tx: DbTransaction): Promise<{ id: string; titleRomaj
   const byName = new Map<string, { id: string; titleRomaji: string }>();
   for (const title of existing) {
     if (title.titleRomaji !== null && !byName.has(title.titleRomaji)) {
-      byName.set(title.titleRomaji, title);
+      byName.set(title.titleRomaji, { id: title.id, titleRomaji: title.titleRomaji });
     }
   }
 
@@ -76,7 +78,7 @@ async function ensureTitles(tx: DbTransaction): Promise<{ id: string; titleRomaj
   const unique = new Map<string, { id: string; titleRomaji: string }>();
   for (const title of titles) {
     if (title.titleRomaji !== null && !unique.has(title.titleRomaji)) {
-      unique.set(title.titleRomaji, title);
+      unique.set(title.titleRomaji, { id: title.id, titleRomaji: title.titleRomaji });
     }
   }
 
