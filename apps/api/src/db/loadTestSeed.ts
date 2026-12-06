@@ -6,6 +6,7 @@ import { createDb, type DbTransaction } from './index.js';
 const USER_COUNT = 100;
 const RECORDS_PER_USER = 50;
 const TOTAL_ENTRIES = USER_COUNT * RECORDS_PER_USER;
+const TOTAL_TITLES = RECORDS_PER_USER * 2;
 const EMAIL_PREFIX = 'akiba-load-';
 const EMAIL_DOMAIN = '@example.test';
 const TITLE_PREFIX = 'Akiba Load Test Fixture ';
@@ -34,7 +35,7 @@ function titleName(index: number): string {
 }
 
 async function ensureTitles(tx: DbTransaction): Promise<{ id: string; titleRomaji: string }[]> {
-  const names = Array.from({ length: RECORDS_PER_USER }, (_, index) => titleName(index));
+  const names = Array.from({ length: TOTAL_TITLES }, (_, index) => titleName(index));
   const existing = await tx.title.findMany({
     where: { titleRomaji: { in: names } },
     select: { id: true, titleRomaji: true },
@@ -71,8 +72,8 @@ async function ensureTitles(tx: DbTransaction): Promise<{ id: string; titleRomaj
     if (title.titleRomaji !== null && !unique.has(title.titleRomaji)) unique.set(title.titleRomaji, title);
   }
 
-  if (unique.size !== RECORDS_PER_USER) {
-    throw new Error(`Expected ${RECORDS_PER_USER} distinct load-test titles; found ${unique.size}`);
+  if (unique.size !== TOTAL_TITLES) {
+    throw new Error(`Expected ${TOTAL_TITLES} distinct load-test titles; found ${unique.size}`);
   }
   return names.map((name) => {
     const title = unique.get(name);
@@ -138,7 +139,9 @@ async function main(): Promise<void> {
         users.push(user);
       }
 
-      const titles = await ensureTitles(tx);
+      const allTitles = await ensureTitles(tx);
+      const titles = allTitles.slice(0, RECORDS_PER_USER);
+      const writeTitles = allTitles.slice(RECORDS_PER_USER);
       const userIds = users.map((user) => user.id);
       const titleIds = titles.map((title) => title.id);
       const entries = users.flatMap((user) =>
@@ -172,6 +175,7 @@ async function main(): Promise<void> {
         generatedAt: new Date().toISOString(),
         users: users.map((user) => ({ id: user.id, email: user.email })),
         titles: titles.map((title) => ({ id: title.id, name: title.titleRomaji })),
+        writeTitles: writeTitles.map((title) => ({ id: title.id, name: title.titleRomaji })),
         expectedEntries: TOTAL_ENTRIES,
       };
     });
@@ -184,7 +188,8 @@ async function main(): Promise<void> {
 
     console.log('Akiba load-test seed completed.');
     console.log(`Users: ${manifest.users.length}`);
-    console.log(`Titles: ${manifest.titles.length}`);
+    console.log(`Read-fixture titles: ${manifest.titles.length}`);
+    console.log(`Write-fixture titles: ${manifest.writeTitles.length}`);
     console.log(`Library entries: ${manifest.expectedEntries}`);
     console.log(`Manifest: ${manifestPath}`);
     console.log('The test password is not printed. Keep it in your local environment only.');
