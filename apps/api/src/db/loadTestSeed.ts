@@ -38,7 +38,10 @@ function titleName(index: number): string {
   return `${TITLE_PREFIX}${String(index + 1).padStart(3, '0')}`;
 }
 
-type LoadTestTitle = { id: string; titleRomaji: string };
+type LoadTestTitle = {
+  id: string;
+  titleRomaji: string;
+};
 
 async function ensureTitles(tx: DbTransaction): Promise<LoadTestTitle[]> {
   const names = Array.from({ length: TOTAL_TITLES }, (_, index) => titleName(index));
