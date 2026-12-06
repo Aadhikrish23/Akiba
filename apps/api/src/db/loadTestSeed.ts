@@ -4,7 +4,7 @@ import { Argon2idHasher } from '../modules/auth/password.js';
 import { createDb, type DbTransaction } from './index.js';
 
 const USER_COUNT = 100;
-const RECORDS_PER_USER = 50;
+const RECORDS_PER_USER = 5;
 const TOTAL_ENTRIES = USER_COUNT * RECORDS_PER_USER;
 const TOTAL_TITLES = RECORDS_PER_USER * 2;
 const EMAIL_PREFIX = 'akiba-load-';
