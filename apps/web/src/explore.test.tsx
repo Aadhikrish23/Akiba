@@ -130,7 +130,10 @@ describe('Character page (FR-EXP-004)', () => {
     expect(within(items[0]!).getByText('Main character')).toBeTruthy();
     expect(within(items[0]!).getByText('Watching')).toBeTruthy(); // the reader's own status
     expect(within(items[1]!).getByText('Supporting character')).toBeTruthy();
-    expect(document.title).toBe('Eren Yeager · Akiba');
+    // The title is set by an effect, which can run after the heading is already on screen.
+    await waitFor(() => {
+      expect(document.title).toBe('Eren Yeager · Akiba');
+    });
     expect(await violations(app.container)).toEqual([]);
   });
 
