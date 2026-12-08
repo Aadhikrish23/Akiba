@@ -289,7 +289,8 @@ describe('assistant', () => {
       const proposed = await chat(user.auth, 'finish frieren');
       const id = proposed.body.data.message.actions[0].id as string;
       fake.enqueue(plan([{ tool: 'confirm', id }]), plan([{ tool: 'confirm', id }]));
-      const second = await chat(user.auth, 'yes', proposed.body.data.conversationId);
+      // Not a bare "yes" (code answers that): this one reaches the model.
+      const second = await chat(user.auth, 'confirm it for me', proposed.body.data.conversationId);
       expect(second.body.data.message.content).toMatch(/did not understand/i);
       expect((await entryOf(user.userId, frieren))?.status).toBe('planned');
     });
@@ -335,7 +336,23 @@ describe('assistant', () => {
       expect(res.body.data.message.cards).toEqual([]);
     });
 
-    it('tonight lists waiting episodes, what airs in the next day, and the plan-to-watch list', async () => {
+    it('a count the model worked out itself is replaced by the count from the shelf', async () => {
+      const user = await signedIn('count');
+      for (const name of ['Alpha', 'Beta', 'Gamma']) {
+        await shelve(user.userId, await addTitle(name), { status: 'completed', progress: 12 });
+      }
+      fake.enqueue(plan([], 'You have completed 7 shows.'));
+      const res = await chat(user.auth, 'How many shows have I completed?');
+      expect(res.body.data.message.content).toContain('3 completed');
+      expect(res.body.data.message.content).not.toContain('7 shows');
+      expect(res.body.data.message.aiWritten).toBe(false);
+
+      fake.enqueue(plan([{ tool: 'my_library', status: 'completed', limit: 2 }]));
+      const listed = await chat(user.auth, 'list some completed ones');
+      expect(listed.body.data.message.content).toContain('Showing the first 2 of 3.');
+    });
+
+    it('tonight lists waiting episodes,what airs in the next day, and the plan-to-watch list', async () => {
       const user = await signedIn('tonight');
       const airing = await addTitle('Airing Show', { status: 'releasing', episodes: 12 });
       const later = await addTitle('Later Show', { status: 'releasing', episodes: 12 });
@@ -616,16 +633,29 @@ describe('assistant', () => {
       const proposed = await chat(user.auth, 'remove it');
       const conversationId = proposed.body.data.conversationId as string;
       const actionId = proposed.body.data.message.actions[0].id as string;
-      for (const text of ['yes', 'Yes please, confirm it', 'do it', 'thanks']) {
-        // Even a model that "agrees" can only produce plan JSON, and the plan has no confirm.
-        fake.enqueue(plan([], 'Great!'));
+      for (const text of ['yes', 'Yes please, confirm it', 'do it']) {
         const reply = await chat(user.auth, text, conversationId);
         expect(reply.status).toBe(200);
         expect(reply.body.data.message.actions).toEqual([]);
+        expect(reply.body.data.message.content).toMatch(/press Confirm/);
+        expect(reply.body.data.message.aiWritten).toBe(false);
       }
+      // A change is waiting, so the model is not asked (and cannot plan it a second time).
+      expect(fake.calls).toHaveLength(1);
+      expect((await t.ai.usage.status(user.userId)).used).toBe(1);
+      expect((await sql(`SELECT count(*)::int AS n FROM ai_action`)).rows[0].n).toBe(1);
       const row = await sql(`SELECT status FROM ai_action WHERE id = $1`, [actionId]);
       expect(row.rows[0].status).toBe('proposed');
       expect((await entryOf(user.userId, id))?.removed_at).toBeNull();
+    });
+
+    it('hands "yes" to the model when no change is waiting', async () => {
+      const user = await signedIn('yes-nothing');
+      fake.enqueue(plan([], 'Shall I show your backlog?'), plan([], 'Here you go.'));
+      const first = await chat(user.auth, 'hi');
+      const reply = await chat(user.auth, 'yes', first.body.data.conversationId);
+      expect(reply.body.data.message.content).toBe('Here you go.');
+      expect(fake.calls).toHaveLength(2);
     });
 
     it('cancel leaves the library alone and cannot be confirmed afterwards', async () => {

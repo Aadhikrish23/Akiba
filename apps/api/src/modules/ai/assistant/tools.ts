@@ -189,19 +189,24 @@ async function readLibrary(
   call: Extract<ToolCallPlan, { tool: 'my_library' }>,
 ): Promise<Pick<TurnOutput, 'cards' | 'lines'>> {
   const limit = call.limit ?? 8;
-  const rows = await ctx.db.libraryEntry.findMany({
-    where: {
-      userId: ctx.viewer.userId,
-      removedAt: null,
-      ...(call.status === undefined ? {} : { status: call.status }),
-      ...(call.min_rating === undefined ? {} : { rating: { gte: call.min_rating } }),
-      title: {
-        ...(ctx.viewer.showAdult ? {} : { isAdult: false }),
-        ...(call.genre === undefined
-          ? {}
-          : { genres: { some: { genre: { name: { equals: call.genre, mode: 'insensitive' } } } } }),
-      },
+  const where = {
+    userId: ctx.viewer.userId,
+    removedAt: null,
+    ...(call.status === undefined ? {} : { status: call.status }),
+    ...(call.min_rating === undefined ? {} : { rating: { gte: call.min_rating } }),
+    title: {
+      ...(ctx.viewer.showAdult ? {} : { isAdult: false }),
+      ...(call.genre === undefined
+        ? {}
+        : {
+            genres: {
+              some: { genre: { name: { equals: call.genre, mode: 'insensitive' as const } } },
+            },
+          }),
     },
+  };
+  const rows = await ctx.db.libraryEntry.findMany({
+    where,
     orderBy:
       call.sort === 'rating'
         ? [{ rating: { sort: 'desc', nulls: 'last' } }, { updatedAt: 'desc' }, { id: 'asc' }]
@@ -217,7 +222,10 @@ async function readLibrary(
       `${titleNameIn(entry.title, ctx.viewer.language)}: ${ENTRY_LABEL[entry.status]}, episode ${progressText({ progress: entry.progress, total: entry.effectiveTotal })}${entry.rating === null ? '' : `, rated ${entry.rating}/10`}`,
   );
   if (shown.length === 0) lines.push('Nothing on your shelf matches that.');
-  else if (rows.length > limit) lines.push(`Showing the first ${limit}; there are more.`);
+  else if (rows.length > limit) {
+    const total = await ctx.db.libraryEntry.count({ where });
+    lines.push(`Showing the first ${limit} of ${total}.`);
+  }
   return { cards: shown.map((entry) => entry.title), lines };
 }
 
