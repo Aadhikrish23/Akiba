@@ -1,12 +1,16 @@
 import { titleNameIn, type TitleLanguage } from '@akiba/shared';
 import type { DbClient, Prisma } from '../../../db/index.js';
 import { HIDDEN_GENRES } from './tasteProfile.js';
-import type { Anchor, CandidateFact } from './types.js';
+import type { Anchor, CandidateFact, RecommendationFilters } from './types.js';
 
 /** Formats that make sense on a "watch next" rail (not music videos or one-minute specials). */
 const KINDS = ['tv', 'movie', 'ova', 'ona', 'tv_short'] as const;
+const isKind = (value: string): value is (typeof KINDS)[number] =>
+  (KINDS as readonly string[]).includes(value);
 /** Titles that can be watched now: not announced-only, not cancelled. */
 const STATUSES = ['finished', 'releasing'] as const;
+const isStatus = (value: string): value is (typeof STATUSES)[number] =>
+  (STATUSES as readonly string[]).includes(value);
 const POOL = 150;
 
 const select = {
@@ -28,6 +32,10 @@ type Row = Prisma.TitleGetPayload<{ select: typeof select }>;
  * that share a genre the user likes (most popular first, a pool of 150) plus the sequels of titles
  * they liked. Never a title already on their shelf, never one they dismissed, adult titles only
  * when they turned that on, and explicit-genre titles never.
+ *
+ * `filters` are the Discover filters: only titles that match are candidates (every listed genre
+ * must be on the title). A format or status the rail never offers (a music video, an announced
+ * title) matches nothing, so those filters can narrow the picks but never widen them.
  */
 export async function loadCandidates(
   db: DbClient,
@@ -37,12 +45,21 @@ export async function loadCandidates(
     readonly anchors: readonly Anchor[];
     readonly showAdult: boolean;
     readonly language: TitleLanguage;
+    readonly filters?: RecommendationFilters | undefined;
   },
 ): Promise<CandidateFact[]> {
+  const { format, status, genre } = input.filters ?? {};
   const eligible: Prisma.TitleWhereInput = {
     id: { notIn: [...input.excludeIds] },
-    kind: { in: [...KINDS] },
-    status: { in: [...STATUSES] },
+    kind: { in: format === undefined ? [...KINDS] : isKind(format) ? [format] : [] },
+    status: { in: status === undefined ? [...STATUSES] : isStatus(status) ? [status] : [] },
+    ...(genre === undefined || genre.length === 0
+      ? {}
+      : {
+          AND: genre.map((name) => ({
+            genres: { some: { genre: { name: { equals: name, mode: 'insensitive' as const } } } },
+          })),
+        }),
     ...(input.showAdult ? {} : { isAdult: false }),
     NOT: {
       genres: {

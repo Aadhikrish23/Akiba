@@ -56,6 +56,8 @@ Web: evergreen Chrome, Firefox, Safari, Edge. Mobile: iOS and Android via Expo. 
 | FR-DISC-008 | The system shall resolve every external result to an Akiba ID before display or library use. | MVP |
 | FR-DISC-009 | The system shall exclude non-anime/live-action items. | MVP |
 | FR-DISC-010 | The system shall serve from cache and fall back to the secondary source when the primary is unavailable, labelling stale data. | MVP |
+| FR-DISC-011 | Web Discover puts results first: header, search, the Format, Status, Genre and Sort filters (all themed menus), the active filters as chips with one "Clear all", a Browse / For you tab switch, the result count, then the results. The tab is in the address (`view=for-you`) and the last choice is remembered on the device. A search always shows search results. | Post-MVP |
+| FR-DISC-012 | Browse accepts several genres (`genre` repeated, at most 5; a single `genre` still works) and every genre must match. The sources are asked for all of them, the local fallback requires all, and the same genres in any order are one cache entry. The seasonal chart keeps a single genre. | Post-MVP |
 
 ### 3.3 Collect — library (LIB)
 | ID | Requirement | Pri |

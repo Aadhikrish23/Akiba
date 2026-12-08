@@ -33,8 +33,8 @@ const PAGE_INFO = 'pageInfo { currentPage hasNextPage }';
 const MEDIA_ARGUMENTS = `
   type: ANIME
   search: $search
-  genre: $genre
-  tag: $tag
+  genre_in: $genre_in
+  tag_in: $tag_in
   season: $season
   seasonYear: $seasonYear
   format: $format
@@ -44,7 +44,7 @@ const MEDIA_ARGUMENTS = `
 `;
 
 const PAGE_VARIABLES = `
-  $page: Int, $perPage: Int, $search: String, $genre: String, $tag: String, $season: MediaSeason,
+  $page: Int, $perPage: Int, $search: String, $genre_in: [String], $tag_in: [String], $season: MediaSeason,
   $seasonYear: Int, $format: MediaFormat, $status: MediaStatus, $isAdult: Boolean,
   $sort: [MediaSort]
 `;

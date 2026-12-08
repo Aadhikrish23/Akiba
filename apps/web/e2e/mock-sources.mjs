@@ -87,7 +87,10 @@ function mediaPage(variables) {
   const base = variables.search !== undefined ? fixtures.search : fixtures.browse;
   let media = base.response.data.Page.media;
   if (variables.status === 'RELEASING') media = fixtures.releasing.response.data.Page.media;
-  if (variables.genre) media = media.filter((item) => item.genres.includes(variables.genre));
+  // `genre_in` matches titles that carry every genre listed (as AniList does).
+  if (variables.genre_in) {
+    media = media.filter((item) => variables.genre_in.every((name) => item.genres.includes(name)));
+  }
   if (variables.format) media = media.filter((item) => item.format === variables.format);
   if (variables.status && variables.status !== 'RELEASING') {
     media = media.filter((item) => item.status === variables.status);

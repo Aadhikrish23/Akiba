@@ -3,11 +3,11 @@ import {
   STATUS_LABEL,
   TITLE_KINDS,
   TITLE_STATUSES,
-  type BrowseQuery,
   type TitleKind,
   type TitleSort,
   type TitleStatus,
 } from '@akiba/shared';
+import type { BrowseParams } from '@akiba/api-client';
 import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useAuth } from '../../../auth/AuthContext';
@@ -82,7 +82,7 @@ export default function DiscoverScreen() {
         ...(format === '' ? {} : { format }),
       });
     }
-    const browse: Partial<BrowseQuery> = {
+    const browse: BrowseParams = {
       ...paging,
       ...(format === '' ? {} : { format }),
       ...(status === '' ? {} : { status }),

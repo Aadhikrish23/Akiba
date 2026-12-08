@@ -17,6 +17,11 @@ import {
 } from '@akiba/shared';
 import { ContractError } from './errors.js';
 
+/** Query of the picks: a limit and the Discover filters (`genre`: one name or several, all must match). */
+export type RecommendationsParams = Partial<Omit<RecommendationsQuery, 'genre'>> & {
+  genre?: string | readonly string[] | undefined;
+};
+
 /** AI consent, quota and the "For you" picks (doc 07 §8). Every call needs a signed-in user. */
 export interface AiApi {
   /** What the user has agreed to, and the policy text that goes with the current version. */
@@ -32,7 +37,7 @@ export interface AiApi {
   }): Promise<AiConsent>;
   status(): Promise<AiStatus>;
   /** Works without consent and without a model: reasons are then written by code (`source: engine`). */
-  recommendations(params?: Partial<RecommendationsQuery>): Promise<RecommendationsResponse>;
+  recommendations(params?: RecommendationsParams): Promise<RecommendationsResponse>;
   /** "Not interested": the title will not appear in the picks again. Idempotent. */
   dismiss(titleId: string): Promise<void>;
   /** Undo a dismissal. Idempotent. */

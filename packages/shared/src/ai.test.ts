@@ -115,6 +115,22 @@ describe('AI contracts', () => {
     expect(recommendationsQuerySchema.safeParse({ kind: 'tonight' }).success).toBe(false);
   });
 
+  it('FR-AI-022: takes the Discover filters: format, status and genres (repeated, at most five)', () => {
+    expect(recommendationsQuerySchema.parse({})).toEqual({ limit: 12 });
+    expect(
+      recommendationsQuerySchema.parse({ format: 'tv', status: 'releasing', genre: 'Action' }),
+    ).toEqual({ limit: 12, format: 'tv', status: 'releasing', genre: ['Action'] });
+    expect(recommendationsQuerySchema.parse({ genre: ['Action', 'Comedy'] }).genre).toEqual([
+      'Action',
+      'Comedy',
+    ]);
+    expect(
+      recommendationsQuerySchema.safeParse({ genre: ['a', 'b', 'c', 'd', 'e', 'f'] }).success,
+    ).toBe(false);
+    expect(recommendationsQuerySchema.safeParse({ format: 'nonsense' }).success).toBe(false);
+    expect(recommendationsQuerySchema.safeParse({ status: 'nonsense' }).success).toBe(false);
+  });
+
   it('bounds a chat message and refuses unknown fields', () => {
     expect(chatRequestSchema.safeParse({ message: '  Rate Dandadan 8  ' })).toMatchObject({
       success: true,

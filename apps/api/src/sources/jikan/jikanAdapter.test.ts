@@ -127,8 +127,8 @@ describe('Jikan adapter: contract against the documented v4 schema (fallback sou
   it("FR-DISC-006: resolves a genre name to MAL's numeric genre ID, loading the list once", async () => {
     const net = routed({ '/genres/anime': 'genres', '/anime': 'search-attack' });
     const adapter = adapterFor(net);
-    await adapter.browse({ genre: 'Comedy' }, PAGE_1);
-    await adapter.browse({ genre: 'comedy' }, PAGE_1);
+    await adapter.browse({ genres: ['Comedy'] }, PAGE_1);
+    await adapter.browse({ genres: ['comedy'] }, PAGE_1);
     const listings = net.requests.filter((request) => request.url.includes('/anime?'));
     expect(listings.map((request) => new URL(request.url).searchParams.get('genres'))).toEqual([
       '4',
@@ -139,9 +139,20 @@ describe('Jikan adapter: contract against the documented v4 schema (fallback sou
 
   it('an unknown genre matches nothing, without calling the listing', async () => {
     const net = routed({ '/genres/anime': 'genres', '/anime': 'search-attack' });
-    const page = await adapterFor(net).browse({ genre: 'Nonexistent' }, PAGE_1);
+    const page = await adapterFor(net).browse({ genres: ['Nonexistent'] }, PAGE_1);
     expect(page.items).toEqual([]);
     expect(net.requests.every((request) => !request.url.includes('/anime?'))).toBe(true);
+  });
+
+  it('FR-DISC-006: sends several genres as one comma-separated list of ids, and none when one is unknown', async () => {
+    const net = routed({ '/genres/anime': 'genres', '/anime': 'search-attack' });
+    const adapter = adapterFor(net);
+    await adapter.browse({ genres: ['Comedy', 'action'] }, PAGE_1);
+    const listing = net.requests.find((request) => request.url.includes('/anime?'));
+    expect(new URL(listing?.url ?? '').searchParams.get('genres')).toBe('4,1');
+    const none = await adapter.browse({ genres: ['Comedy', 'Nonexistent'] }, PAGE_1);
+    expect(none.items).toEqual([]);
+    expect(net.requests.filter((request) => request.url.includes('/anime?'))).toHaveLength(1);
   });
 
   it('does not offer adult genres in the genre list', async () => {

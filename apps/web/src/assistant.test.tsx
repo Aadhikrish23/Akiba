@@ -121,19 +121,67 @@ async function send(app: Awaited<ReturnType<typeof openAssistant>>, text: string
   await app.user.click(screen.getByRole('button', { name: 'Send' }));
 }
 
-describe('Assistant: entry points', () => {
-  it('shows the nav entry and the Ask button only when AI is available and turned on', async () => {
-    renderApp({ route: '/discover', handler: server({ assistant: true }) });
-    const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(await within(nav).findByRole('link', { name: 'Assistant' })).toBeTruthy();
-    const ask = await screen.findByRole('link', { name: 'Ask the assistant' });
-    expect(ask.getAttribute('href')).toBe('/assistant');
+describe('Assistant: entry points (the floating Ask button)', () => {
+  const PAGES = ['/', '/schedule', '/discover', '/library', '/inbox', '/settings'];
+
+  it.each(PAGES)(
+    'is a round button in the corner of %s when AI is on, and not in the menu',
+    async (route) => {
+      const { container } = renderApp({ route, handler: server({ assistant: true }) });
+      const ask = await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 });
+      expect(ask.getAttribute('href')).toBe('/assistant');
+      expect(ask.textContent).toBe('Ask');
+      // Outside the main navigation, and fixed to the corner.
+      const nav = screen.getByRole('navigation', { name: 'Main' });
+      expect(nav.contains(ask)).toBe(false);
+      expect(within(nav).queryByRole('link', { name: 'Assistant' })).toBeNull();
+      expect(ask.className).toContain('fixed');
+      expect(ask.className).toContain('right-4');
+      expect(container.querySelectorAll('[data-floating-ask]')).toHaveLength(1);
+    },
+  );
+
+  it('sits above the phone tab bar, so it never covers it, and at the corner on a wide screen', async () => {
+    renderApp({ route: '/library', handler: server({ assistant: true }) });
+    const ask = await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 });
+    // 88px plus the safe area at the bottom of a phone: clear of the tab bar. In the shell, the
+    // page keeps room below its content so the button never hides the last row.
+    expect(ask.className).toContain('bottom-[calc(88px+env(safe-area-inset-bottom))]');
+    expect(ask.className).toContain('min-[880px]:bottom-8');
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    expect(nav.className).toContain('bottom-0');
+    expect(nav.className).toContain('z-40');
   });
 
-  it('offers a calm "Turn on AI features" link when it is available but off, and no nav entry', async () => {
+  it('is hidden on the assistant page itself', async () => {
+    renderApp({ route: '/assistant', handler: server({ assistant: true }) });
+    await screen.findByRole('heading', { name: 'Assistant' });
+    expect(screen.queryByRole('link', { name: 'Ask the assistant' })).toBeNull();
+  });
+
+  it.each([
+    ['/', 'What should I watch tonight?'],
+    ['/discover', 'What should I watch tonight?'],
+    ['/library', ''],
+    ['/settings', ''],
+  ] as const)('opens the assistant from %s with the question ready: %j', async (route, prompt) => {
+    const app = renderApp({ route, handler: server({ assistant: true }) });
+    await app.user.click(
+      await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 }),
+    );
+    await screen.findByRole('heading', { name: 'Assistant' });
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe(
+      prompt,
+    );
+  });
+
+  it('shows nothing, and no "Turn on AI features" link, when it is available but off: Settings has the switch', async () => {
     renderApp({ route: '/', handler: server({ assistant: false }) });
-    const link = await screen.findByRole('link', { name: 'Turn on AI features' });
-    expect(link.getAttribute('href')).toBe('/settings');
+    await screen.findByRole('heading', { name: /Welcome/ });
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: 'Turn on AI features' })).toBeNull();
+    });
+    expect(screen.queryByRole('link', { name: 'Ask the assistant' })).toBeNull();
     const nav = screen.getByRole('navigation', { name: 'Main' });
     expect(within(nav).queryByRole('link', { name: 'Assistant' })).toBeNull();
   });
@@ -141,11 +189,21 @@ describe('Assistant: entry points', () => {
   it('shows nothing about it when no model is set up on the server', async () => {
     renderApp({ route: '/', handler: server({ available: false, assistant: false }) });
     await screen.findByRole('heading', { name: /Welcome/ });
-    await waitFor(() => {
-      expect(screen.queryByRole('link', { name: 'Turn on AI features' })).toBeNull();
-    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByRole('link', { name: 'Ask the assistant' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Assistant' })).toBeNull();
+  });
+
+  it('is not shown on pages that are not part of the signed-in app', async () => {
+    renderApp({ route: '/login', handler: server({ assistant: true }) });
+    await screen.findByRole('heading', { name: /Welcome|Log in|Sign in/i });
+    expect(screen.queryByRole('link', { name: 'Ask the assistant' })).toBeNull();
+  });
+
+  it('has no accessibility violations with the button on the page', async () => {
+    const app = renderApp({ route: '/library', handler: server({ assistant: true }) });
+    await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 });
+    expect(await violations(app.container)).toEqual([]);
   });
 
   it('explains on the page itself when it is off or not set up', async () => {
@@ -454,9 +512,10 @@ describe('Settings: assistant switch', () => {
       assistant: true,
       policyVersion: 2,
     });
-    // The shell re-reads the status, so the nav gains its entry without a reload.
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(await within(nav).findByRole('link', { name: 'Assistant' })).toBeTruthy();
+    // The shell re-reads the status, so the corner button appears without a reload.
+    expect(
+      await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 }),
+    ).toBeTruthy();
     expect(await violations(app.container)).toEqual([]);
   });
 });

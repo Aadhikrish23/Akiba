@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { entryStatusSchema, titleCardSchema } from './titles.js';
+import {
+  entryStatusSchema,
+  genreFilterSchema,
+  titleCardSchema,
+  titleKindSchema,
+  titleStatusSchema,
+} from './titles.js';
 
 /**
  * Contracts of the AI endpoints (doc 07 §8): the consent a user gives to model-written text, the
@@ -99,6 +105,13 @@ export type RecommendationsResponse = z.infer<typeof recommendationsResponseSche
 
 export const recommendationsQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(24).default(12),
+  /**
+   * The same filters as Discover: only titles that match are considered, still ranked by taste.
+   * `genre` repeats (up to 5) and every genre must match.
+   */
+  format: titleKindSchema.optional(),
+  status: titleStatusSchema.optional(),
+  genre: genreFilterSchema,
 });
 export type RecommendationsQuery = z.infer<typeof recommendationsQuerySchema>;
 

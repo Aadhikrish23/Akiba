@@ -352,11 +352,17 @@ export function createJikanAdapter(options: JikanAdapterOptions = {}): SourceAda
   async function filterParams(
     filters: TitleFilters,
   ): Promise<Record<string, string | number | undefined> | null> {
-    let genres: number | undefined;
-    if (filters.genre !== undefined) {
-      const id = (await loadGenreIds()).get(filters.genre.toLowerCase());
-      if (id === undefined) return null; // an unknown genre matches nothing
-      genres = id;
+    let genres: string | undefined;
+    if (filters.genres !== undefined && filters.genres.length > 0) {
+      const known = await loadGenreIds();
+      const ids: number[] = [];
+      for (const name of filters.genres) {
+        const id = known.get(name.toLowerCase());
+        if (id === undefined) return null; // an unknown genre matches nothing
+        ids.push(id);
+      }
+      // Comma-separated ids: Jikan matches titles that carry all of them.
+      genres = ids.join(',');
     }
     const order =
       filters.sort === 'score'

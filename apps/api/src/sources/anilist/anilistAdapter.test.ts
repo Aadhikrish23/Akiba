@@ -93,15 +93,38 @@ describe('AniList adapter: contract against recorded responses (NFR-MNT-003)', (
   it('maps filters onto AniList enums', async () => {
     const net = serving('browse-fall-2024');
     await adapterFor(net).browse(
-      { kind: 'tv_short', status: 'not_yet_released', genre: 'Comedy', sort: 'score' },
+      { kind: 'tv_short', status: 'not_yet_released', genres: ['Comedy'], sort: 'score' },
       PAGE_1,
     );
     expect(net.variables()).toMatchObject({
       format: 'TV_SHORT',
       status: 'NOT_YET_RELEASED',
-      genre: 'Comedy',
+      genre_in: ['Comedy'],
       sort: ['SCORE_DESC'],
     });
+    expect(net.variables()['tag_in']).toBeUndefined();
+  });
+
+  it('FR-DISC-006: sends several genres as genre_in and the adult tag-genres as tag_in', async () => {
+    const net = serving('browse-fall-2024');
+    await adapterFor(net).browse(
+      { genres: ['Action', 'Harem', 'Comedy', 'Gore'], includeAdult: true },
+      PAGE_1,
+    );
+    expect(net.variables()['genre_in']).toEqual(['Action', 'Comedy']);
+    expect(net.variables()['tag_in']).toEqual(['Harem', 'Gore']);
+    // The document asks AniList for both lists, and no longer for a single genre or tag.
+    const query = (net.requests[0]?.body?.['query'] ?? '') as string;
+    expect(query).toContain('genre_in: $genre_in');
+    expect(query).toContain('tag_in: $tag_in');
+    expect(query).not.toMatch(/\bgenre: \$genre\b/);
+  });
+
+  it('sends no genre or tag variable when no genre is asked for', async () => {
+    const net = serving('browse-fall-2024');
+    await adapterFor(net).browse({ genres: [] }, PAGE_1);
+    expect(net.variables()['genre_in']).toBeUndefined();
+    expect(net.variables()['tag_in']).toBeUndefined();
   });
 
   it('searches by relevance unless a sort is given, and clamps perPage to 50', async () => {

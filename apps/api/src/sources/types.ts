@@ -158,7 +158,8 @@ export interface PageRequest {
 export type SortKey = 'popularity' | 'score' | 'newest';
 
 export interface TitleFilters {
-  readonly genre?: string;
+  /** Every genre listed must match (the source is asked for all of them, not any). */
+  readonly genres?: readonly string[];
   readonly season?: Season;
   readonly seasonYear?: number;
   readonly kind?: TitleKind;

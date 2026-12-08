@@ -12,7 +12,7 @@ import { loadCandidates } from './candidates.js';
 import { scoreCandidates } from './engine.js';
 import { buildRecommendationPrompt, RECOMMENDATION_PROMPT_VERSION } from './prompt.js';
 import { buildTasteProfile } from './tasteProfile.js';
-import type { LibraryFact, ScoredCandidate } from './types.js';
+import type { LibraryFact, RecommendationFilters, ScoredCandidate } from './types.js';
 import { validateRecommendationAnswer, type ValidatedPick } from './validate.js';
 
 export interface RecommendationsService {
@@ -22,7 +22,7 @@ export interface RecommendationsService {
    */
   list(
     userId: string,
-    query: { readonly limit: number },
+    query: { readonly limit: number } & RecommendationFilters,
     options?: { readonly useModel?: boolean },
   ): Promise<RecommendationsResponse>;
   dismiss(userId: string, titleId: string): Promise<void>;
@@ -219,6 +219,7 @@ export function createRecommendationsService(options: {
         anchors: profile.anchors,
         showAdult,
         language,
+        filters: { format: query.format, status: query.status, genre: query.genre },
       });
       const scored = scoreCandidates(candidates, profile);
       if (scored.length === 0) return empty('ok');

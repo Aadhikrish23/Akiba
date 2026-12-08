@@ -626,6 +626,18 @@ describe('@akiba/api-client: titles (T12 endpoints)', () => {
     });
   });
 
+  it('FR-DISC-006: repeats the genre name for several genres and sends one as before', async () => {
+    const { client, calls } = signedIn(() => json(200, list));
+    await client.titles.browse({ genre: ['Action', 'Comedy'], format: 'tv' });
+    const several = new URL(calls.at(-1)?.url ?? '').searchParams;
+    expect(several.getAll('genre')).toEqual(['Action', 'Comedy']);
+    expect(several.get('format')).toBe('tv');
+    await client.titles.browse({ genre: 'Action' });
+    expect(new URL(calls.at(-1)?.url ?? '').searchParams.getAll('genre')).toEqual(['Action']);
+    await client.titles.browse({ genre: [] });
+    expect(new URL(calls.at(-1)?.url ?? '').search).toBe('');
+  });
+
   it('parses a list, a season and a title page with the shared schemas', async () => {
     const { client } = signedIn((request) => {
       if (request.url.includes('/seasons/'))
@@ -1049,6 +1061,17 @@ describe('@akiba/api-client: AI (consent, status, For you)', () => {
     expect(new URL(calls.at(-1)?.url ?? '').searchParams.get('limit')).toBe('6');
     await client.ai.recommendations();
     expect(new URL(calls.at(-1)?.url ?? '').search).toBe('');
+    // FR-AI-022: the Discover filters ride along, the genre repeated.
+    await client.ai.recommendations({
+      limit: 12,
+      format: 'tv',
+      status: 'releasing',
+      genre: ['Action', 'Comedy'],
+    });
+    const filtered = new URL(calls.at(-1)?.url ?? '').searchParams;
+    expect(filtered.get('format')).toBe('tv');
+    expect(filtered.get('status')).toBe('releasing');
+    expect(filtered.getAll('genre')).toEqual(['Action', 'Comedy']);
 
     const changed = signedIn(() => json(200, { ...body, data: [{ title: card, reason: '' }] }));
     await expect(changed.client.ai.recommendations()).rejects.toBeInstanceOf(ContractError);

@@ -13,6 +13,13 @@ export interface LibraryFact {
   readonly studios: readonly string[];
 }
 
+/** The Discover filters the picks can be narrowed by; every genre listed must match. */
+export interface RecommendationFilters {
+  readonly format?: string | undefined;
+  readonly status?: string | undefined;
+  readonly genre?: readonly string[] | undefined;
+}
+
 /** A catalog title that could be recommended. */
 export interface CandidateFact {
   readonly titleId: string;

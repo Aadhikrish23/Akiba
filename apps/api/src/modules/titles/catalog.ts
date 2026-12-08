@@ -378,7 +378,8 @@ export interface LocalFilters {
   readonly includeAdult?: boolean | undefined;
   readonly kind?: string | undefined;
   readonly status?: string | undefined;
-  readonly genre?: string | undefined;
+  /** Every genre listed must be on the title. */
+  readonly genres?: readonly string[] | undefined;
   readonly season?: string | undefined;
   readonly seasonYear?: number | undefined;
   readonly sort?: 'popularity' | 'score' | 'start_date' | undefined;
@@ -422,9 +423,14 @@ export async function localBrowseIds(
     ...(filters.status === undefined ? {} : { status: filters.status as never }),
     ...(filters.season === undefined ? {} : { season: filters.season as never }),
     ...(filters.seasonYear === undefined ? {} : { seasonYear: filters.seasonYear }),
-    ...(filters.genre === undefined
+    // One clause per genre, so the title must carry all of them.
+    ...(filters.genres === undefined || filters.genres.length === 0
       ? {}
-      : { genres: { some: { genre: { name: { equals: filters.genre, mode: 'insensitive' } } } } }),
+      : {
+          AND: filters.genres.map((name) => ({
+            genres: { some: { genre: { name: { equals: name, mode: 'insensitive' as const } } } },
+          })),
+        }),
   };
   const orderBy: Prisma.TitleOrderByWithRelationInput[] =
     filters.sort === 'score'

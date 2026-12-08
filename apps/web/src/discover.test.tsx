@@ -1,5 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import {
   USER,
   json,
@@ -58,6 +58,19 @@ const detailOf = (n: number, extra: Record<string, unknown> = {}) => ({
 
 const query = (call: Call): URLSearchParams => new URLSearchParams(call.search);
 
+type App = ReturnType<typeof renderApp>;
+/** Choose one entry of a single-choice filter (Format, Status, Sort by). */
+async function pick(app: App, filter: string, option: string) {
+  await app.user.click(screen.getByRole('combobox', { name: filter }));
+  await app.user.click(await screen.findByRole('option', { name: option }));
+}
+/** Open the genre menu, tick one name and close it again. */
+async function tick(app: App, genre: string) {
+  await app.user.click(screen.getByRole('button', { name: /^Genre/ }));
+  await app.user.click(await screen.findByRole('option', { name: genre }));
+  await app.user.keyboard('{Escape}');
+}
+
 /** A signed-in server whose catalog endpoints are scripted by `routes`. */
 function server(routes: (call: Call) => Response | undefined) {
   return signedInHandler({}, (call) => routes(call) ?? problem(404, 'NOT_FOUND'));
@@ -90,11 +103,10 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
   it('sends combined filters to the API (format + status + genre + sort)', async () => {
     const app = renderApp({ route: '/discover', handler: catalog });
     await screen.findByRole('list', { name: 'Titles' });
-    await screen.findByRole('option', { name: 'Drama' });
-    await app.user.selectOptions(screen.getByLabelText('Format'), 'tv');
-    await app.user.selectOptions(screen.getByLabelText('Status'), 'finished');
-    await app.user.selectOptions(screen.getByLabelText('Genre'), 'Comedy');
-    await app.user.selectOptions(screen.getByLabelText('Sort by'), 'score');
+    await pick(app, 'Format', 'TV');
+    await pick(app, 'Status', 'Finished');
+    await tick(app, 'Comedy');
+    await pick(app, 'Sort by', 'Highest rated');
     await waitFor(() => {
       const last = app.to('/titles/browse').at(-1);
       expect(Object.fromEntries(query(last!))).toMatchObject({
@@ -126,7 +138,8 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
       format: 'movie',
       sort: 'start_date',
     });
-    expect(screen.getByLabelText<HTMLSelectElement>('Format').value).toBe('movie');
+    expect(screen.getByRole('combobox', { name: 'Format' }).textContent).toBe('Movie');
+    expect(screen.getByRole('combobox', { name: 'Sort by' }).textContent).toBe('Newest');
   });
 
   it('ignores a filter value it does not know instead of sending it', async () => {
@@ -391,9 +404,14 @@ describe('Discover: search (FR-DISC-001)', () => {
   it('turns off the filters search cannot use, and says why', async () => {
     renderApp({ route: '/discover?q=attack', handler: catalog });
     await screen.findByRole('list', { name: 'Search results' });
-    expect(screen.getByLabelText<HTMLSelectElement>('Genre').disabled).toBe(true);
-    expect(screen.getByLabelText<HTMLSelectElement>('Status').disabled).toBe(true);
-    expect(screen.getByLabelText<HTMLSelectElement>('Format').disabled).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /^Genre/ }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('combobox', { name: 'Status' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('combobox', { name: 'Sort by' }).disabled).toBe(
+      true,
+    );
+    expect(screen.getByRole<HTMLButtonElement>('combobox', { name: 'Format' }).disabled).toBe(
+      false,
+    );
     expect(screen.getByText(/apply when browsing/)).toBeTruthy();
   });
 
@@ -482,6 +500,275 @@ describe('Discover: search (FR-DISC-001)', () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(screen.queryByText('Old Result')).toBeNull();
     expect(screen.getByText('New Result')).toBeTruthy();
+  });
+});
+
+describe('Discover: results first, chips and the genre checklist (FR-DISC-011)', () => {
+  const GENRES = ['Action', 'Adventure', 'Comedy', 'Drama'];
+  const pickCard = (n: number) => ({
+    title: card(n, { titleRomaji: `Pick ${n}` }),
+    reason: `Because of ${n}.`,
+    source: 'engine',
+  });
+  const picks = () =>
+    json(200, {
+      data: [pickCard(31), pickCard(32)],
+      meta: {
+        state: 'ok',
+        aiWritten: false,
+        aiUnavailable: null,
+        generatedAt: '2026-12-07T10:00:00.000Z',
+      },
+    });
+  const catalog = server((call) => {
+    if (call.path.endsWith('/genres')) return json(200, { data: GENRES });
+    if (call.path.includes('/titles/search')) return list([card(5)]);
+    if (call.path.includes('/titles/browse')) return list([card(1), card(2), card(3)]);
+    if (call.path.endsWith('/ai/recommendations')) return picks();
+    return undefined;
+  });
+  const lastBrowse = (app: App) => query(app.to('/titles/browse').at(-1)!);
+  const picked = () =>
+    within(screen.getByRole('list', { name: 'Active filters' }))
+      .getAllByRole('button')
+      .map((button) => button.getAttribute('aria-label'))
+      .filter((label) => label !== null);
+
+  it('puts the results right under the filters, chips and tabs: no For you block in front of them', async () => {
+    const app = renderApp({ route: '/discover?format=tv&genre=Action', handler: catalog });
+    const grid = await screen.findByRole('list', { name: 'Titles' });
+    const before = (a: Element, b: Element) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const search = screen.getByRole('search', { name: 'Find titles' });
+    const chips = screen.getByRole('list', { name: 'Active filters' });
+    const tabs = screen.getByRole('tablist');
+    expect(before(search, chips)).toBe(true);
+    expect(before(chips, tabs)).toBe(true);
+    expect(before(tabs, grid)).toBe(true);
+    // The picks are one tab away, not above the list, and are not even asked for.
+    expect(screen.queryByRole('heading', { name: 'For you' })).toBeNull();
+    expect(app.to('/ai/recommendations')).toHaveLength(0);
+    expect(screen.getByText('3 titles')).toBeTruthy();
+  });
+
+  it('shows every active filter as a chip, removes one on click, and clears all with one button', async () => {
+    const app = renderApp({
+      route: '/discover?format=tv&status=releasing&genre=Action&genre=Comedy&sort=score',
+      handler: catalog,
+    });
+    await screen.findByRole('list', { name: 'Titles' });
+    expect(picked()).toEqual([
+      'Remove filter TV',
+      'Remove filter Airing',
+      'Remove filter Action',
+      'Remove filter Comedy',
+    ]);
+    expect(lastBrowse(app).getAll('genre')).toEqual(['Action', 'Comedy']);
+
+    await app.user.click(screen.getByRole('button', { name: 'Remove filter Comedy' }));
+    await waitFor(() => {
+      expect(lastBrowse(app).getAll('genre')).toEqual(['Action']);
+    });
+    expect(screen.getByRole('button', { name: /^Genre/ }).textContent).toBe('Action');
+
+    await app.user.click(screen.getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('list', { name: 'Active filters' })).toBeNull();
+    });
+    await waitFor(() => {
+      const sent = Object.fromEntries(lastBrowse(app));
+      expect(sent).not.toHaveProperty('format');
+      expect(sent).not.toHaveProperty('status');
+      expect(sent).not.toHaveProperty('genre');
+      // Sorting is not a filter: it stays.
+      expect(sent).toMatchObject({ sort: 'score' });
+    });
+    expect(screen.getByRole('combobox', { name: 'Format' }).textContent).toBe('Any format');
+  });
+
+  it('keeps every tick when two genres are ticked in quick succession', async () => {
+    const app = renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    await app.user.click(screen.getByRole('button', { name: /^Genre/ }));
+    const drama = await screen.findByRole('option', { name: 'Drama' });
+    const action = screen.getByRole('option', { name: 'Action' });
+    // Two clicks before the address has had time to follow the first.
+    fireEvent.click(drama);
+    fireEvent.click(action);
+    await waitFor(() => {
+      expect(lastBrowse(app).getAll('genre')).toEqual(['Drama', 'Action']);
+    });
+    expect(screen.getByRole('button', { name: /^Genre/ }).textContent).toBe('Drama, Action');
+  });
+
+  it('sends the ticked genres as a repeated parameter and reads them back from the address', async () => {
+    const app = renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    await app.user.click(screen.getByRole('button', { name: /^Genre/ }));
+    await app.user.click(await screen.findByRole('option', { name: 'Drama' }));
+    await app.user.click(screen.getByRole('option', { name: 'Action' }));
+    await app.user.click(screen.getByRole('option', { name: 'Comedy' }));
+    expect(screen.getByRole('listbox')).toBeTruthy(); // still open after three ticks
+    await waitFor(() => {
+      expect(lastBrowse(app).getAll('genre')).toEqual(['Drama', 'Action', 'Comedy']);
+    });
+    expect(screen.getByRole('button', { name: /^Genre/ }).textContent).toBe('Drama +2');
+    expect(
+      screen.getByText((_, element) => element?.textContent === '3 selected · all must match'),
+    ).toBeTruthy();
+    expect(picked()).toContain('Remove filter Drama');
+  });
+
+  it('keeps an old link with one genre working, ignores repeats, and caps the list at five', async () => {
+    const app = renderApp({
+      route: '/discover?genre=Action&genre=action&genre=B&genre=C&genre=D&genre=E&genre=F',
+      handler: catalog,
+    });
+    await screen.findByRole('list', { name: 'Titles' });
+    expect(lastBrowse(app).getAll('genre')).toEqual(['Action', 'B', 'C', 'D', 'E']);
+  });
+
+  it('says nothing matches, and offers to clear the filters', async () => {
+    const app = renderApp({
+      route: '/discover?genre=Drama&genre=Action',
+      handler: server((call) => {
+        if (call.path.endsWith('/genres')) return json(200, { data: GENRES });
+        if (call.path.includes('/titles/browse')) {
+          return query(call).getAll('genre').length > 0 ? list([]) : list([card(1)]);
+        }
+        return undefined;
+      }),
+    });
+    expect(
+      await screen.findByText('No titles match these filters. Remove one to see more.'),
+    ).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
+  });
+
+  it('offers Best match as a sort on the For you tab only', async () => {
+    const app = renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    const sortOptions = async () => {
+      await app.user.click(screen.getByRole('combobox', { name: 'Sort by' }));
+      const names = screen.getAllByRole('option').map((option) => option.textContent);
+      await app.user.keyboard('{Escape}');
+      return names;
+    };
+    expect(await sortOptions()).toEqual(['Most popular', 'Highest rated', 'Newest']);
+    await app.user.click(screen.getByRole('tab', { name: 'For you' }));
+    await screen.findByRole('list', { name: 'Picks for you' });
+    expect(screen.getByRole('combobox', { name: 'Sort by' }).textContent).toBe('Best match');
+    expect(await sortOptions()).toEqual(['Best match', 'Highest rated', 'Newest']);
+  });
+
+  it('switches between Browse and For you with the tabs, keeping the filters', async () => {
+    const app = renderApp({ route: '/discover?format=tv&genre=Action', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    const browse = screen.getByRole('tab', { name: 'Browse' });
+    const forYou = screen.getByRole('tab', { name: 'For you' });
+    expect(browse.getAttribute('aria-selected')).toBe('true');
+    expect(forYou.getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(browse.id);
+
+    await app.user.click(forYou);
+    expect(await screen.findByRole('list', { name: 'Picks for you' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Titles' })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'For you' }).getAttribute('aria-selected')).toBe('true');
+    expect(picked()).toEqual(['Remove filter TV', 'Remove filter Action']);
+
+    await app.user.click(screen.getByRole('tab', { name: 'Browse' }));
+    expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'For you' })).toBeNull();
+  });
+
+  it('moves between the tabs with Left and Right, and only the current tab is a tab stop', async () => {
+    const app = renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    screen.getByRole('tab', { name: 'Browse' }).focus();
+    expect(screen.getByRole('tab', { name: 'For you' }).getAttribute('tabindex')).toBe('-1');
+    await app.user.keyboard('{ArrowRight}');
+    expect(await screen.findByRole('list', { name: 'Picks for you' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'For you' }));
+    await app.user.keyboard('{ArrowLeft}');
+    expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Browse' }));
+  });
+
+  it('opens on For you when the address says so, and the picks follow the same filters', async () => {
+    const app = renderApp({
+      route: '/discover?view=for-you&format=tv&status=releasing&genre=Action&genre=Comedy',
+      handler: catalog,
+    });
+    await screen.findByRole('list', { name: 'Picks for you' });
+    expect(screen.getByRole('tab', { name: 'For you' }).getAttribute('aria-selected')).toBe('true');
+    const asked = query(app.to('/ai/recommendations')[0]!);
+    expect(asked.get('format')).toBe('tv');
+    expect(asked.get('status')).toBe('releasing');
+    expect(asked.getAll('genre')).toEqual(['Action', 'Comedy']);
+    expect(asked.get('limit')).toBe('12');
+    // The browse list is not fetched behind the tab.
+    expect(app.to('/titles/browse')).toHaveLength(0);
+    expect(screen.getByText('Picked from your list · TV · Airing · Action, Comedy')).toBeTruthy();
+  });
+
+  it('remembers the last tab you chose, but the address wins', async () => {
+    const first = renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    await first.user.click(screen.getByRole('tab', { name: 'For you' }));
+    await screen.findByRole('list', { name: 'Picks for you' });
+    expect(window.localStorage.getItem('akiba.discover.view')).toBe('for-you');
+    cleanup();
+
+    // A later visit with nothing in the address opens where you left off...
+    renderApp({ route: '/discover', handler: catalog });
+    expect(await screen.findByRole('list', { name: 'Picks for you' })).toBeTruthy();
+    cleanup();
+
+    // ...a link that says Browse is Browse...
+    renderApp({ route: '/discover?view=browse', handler: catalog });
+    expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
+    cleanup();
+
+    // ...and choosing Browse is remembered too, and survives a filter change (it is in the address).
+    const again = renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Picks for you' });
+    await again.user.click(screen.getByRole('tab', { name: 'Browse' }));
+    await screen.findByRole('list', { name: 'Titles' });
+    expect(window.localStorage.getItem('akiba.discover.view')).toBe('browse');
+    await pick(again, 'Format', 'Movie');
+    await waitFor(() => {
+      expect(lastBrowse(again).get('format')).toBe('movie');
+    });
+    expect(screen.queryByRole('list', { name: 'Picks for you' })).toBeNull();
+  });
+
+  it('a search is always the search results: no tabs, whatever tab was remembered', async () => {
+    window.localStorage.setItem('akiba.discover.view', 'for-you');
+    const app = renderApp({ route: '/discover?q=attack&view=for-you', handler: catalog });
+    expect(await screen.findByRole('list', { name: 'Search results' })).toBeTruthy();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Active filters' })).toBeNull();
+    expect(app.to('/ai/recommendations')).toHaveLength(0);
+  });
+
+  it('works when the browser will not store the choice', async () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    const app = renderApp({ route: '/discover', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    await app.user.click(screen.getByRole('tab', { name: 'For you' }));
+    expect(await screen.findByRole('list', { name: 'Picks for you' })).toBeTruthy();
+    spy.mockRestore();
+  });
+
+  it('has no accessibility violations with chips, tabs and the genre menu open', async () => {
+    const app = renderApp({ route: '/discover?format=tv&genre=Action', handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    await app.user.click(screen.getByRole('button', { name: /^Genre/ }));
+    await screen.findByRole('listbox');
+    expect(await violations(app.container)).toEqual([]);
   });
 });
 

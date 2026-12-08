@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { FloatingAsk } from '../components/FloatingAsk';
 import { Button, Notice } from '../components/ui';
-import { AiAccessProvider, useAiAccess } from '../lib/aiAccess';
+import { AiAccessProvider } from '../lib/aiAccess';
 import { describeError } from '../lib/errors';
 import { InboxProvider, badgeText, useInbox } from '../lib/inbox';
 
@@ -98,17 +99,6 @@ const NAV: readonly NavItem[] = [
   },
 ];
 
-const ASSISTANT_ITEM: NavItem = {
-  to: '/assistant',
-  label: 'Assistant',
-  icon: (
-    <Icon>
-      <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
-      <path d="M8.5 9.5h7M8.5 12.5h4" />
-    </Icon>
-  ),
-};
-
 /**
  * The signed-in frame (doc 08 §4): a left rail from 880 px up, a slim top bar and a bottom tab bar
  * below it. It is one `nav`, restyled by width, so there is one set of links to read and test.
@@ -184,7 +174,7 @@ export function AppShell() {
               </Button>
             </div>
           </header>
-          <div className="min-w-0 pb-24 min-[880px]:pb-0">
+          <div className="min-w-0 pb-36 min-[880px]:pb-20">
             {!state.user.emailVerified && <VerifyBanner />}
             {signOutError !== null && (
               <div style={{ padding: '16px var(--gutter) 0' }}>
@@ -199,22 +189,22 @@ export function AppShell() {
               </div>
             </main>
           </div>
+          {/* Not in the nav: a round button in the corner, only when the assistant is on. */}
+          <FloatingAsk />
         </div>
       </AiAccessProvider>
     </InboxProvider>
   );
 }
 
-/** The main navigation. "Assistant" appears only when it can be used (AI configured and turned on). */
+/** The main navigation. The assistant is not here: it is the floating "Ask" button. */
 function MainNav() {
-  const { access } = useAiAccess();
-  const items = access === 'on' ? [...NAV.slice(0, 3), ASSISTANT_ITEM, ...NAV.slice(3)] : NAV;
   return (
     <nav
       aria-label="Main"
       className="border-rule bg-paper fixed inset-x-0 bottom-0 z-40 flex justify-around border-t px-1.5 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[880px]:static min-[880px]:z-auto min-[880px]:flex-col min-[880px]:items-center min-[880px]:justify-start min-[880px]:gap-1 min-[880px]:border-0 min-[880px]:bg-transparent min-[880px]:p-0"
     >
-      {items.map((item) => (
+      {NAV.map((item) => (
         <NavLink
           key={item.to}
           to={item.to}

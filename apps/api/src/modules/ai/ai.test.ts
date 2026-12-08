@@ -478,6 +478,148 @@ describe('AI module (consent, quota, For you)', () => {
       );
     });
 
+    describe('filters (FR-AI-022)', () => {
+      /** The fantasy fan's catalog plus a few titles that differ in format, status and genres. */
+      async function withVariety() {
+        const fan = await fantasyFan();
+        await addTitle('Airing Quest', {
+          genres: ['Fantasy'],
+          status: 'releasing',
+          popularity: 4000,
+          score: 78,
+        });
+        await addTitle('Quest The Movie', { genres: ['Fantasy'], kind: 'movie', popularity: 2000 });
+        await addTitle('Funny Quest', {
+          genres: ['Fantasy', 'Comedy'],
+          status: 'releasing',
+          popularity: 1500,
+          score: 82,
+        });
+        await addTitle('Dark Quest', {
+          genres: ['Fantasy', 'Comedy', 'Horror'],
+          popularity: 900,
+          score: 71,
+        });
+        return fan;
+      }
+
+      it('with no filter lists everything it would have before', async () => {
+        const { user } = await withVariety();
+        const all = names(await recs(user.auth));
+        expect(all).toHaveLength(7);
+        expect(names(await recs(user.auth, '?limit=12'))).toEqual(all);
+      });
+
+      it('narrows by format and by status, still best taste first', async () => {
+        const { user } = await withVariety();
+        expect(names(await recs(user.auth, '?format=movie'))).toEqual(['Quest The Movie']);
+        const airing = await recs(user.auth, '?status=releasing');
+        expect(names(airing).sort()).toEqual(['Airing Quest', 'Funny Quest']);
+        const both = await recs(user.auth, '?status=releasing&format=tv');
+        expect(names(both).sort()).toEqual(['Airing Quest', 'Funny Quest']);
+        // Every pick still says why.
+        for (const item of airing.body.data) expect(item.reason).not.toBe('');
+      });
+
+      it('needs every genre when several are given (repeated), and one genre as before', async () => {
+        const { user } = await withVariety();
+        expect(names(await recs(user.auth, '?genre=Comedy')).sort()).toEqual([
+          'Dark Quest',
+          'Funny Quest',
+        ]);
+        expect(names(await recs(user.auth, '?genre=Comedy&genre=Horror'))).toEqual(['Dark Quest']);
+        expect(names(await recs(user.auth, '?genre=comedy&genre=Adventure'))).toEqual([]);
+        expect(names(await recs(user.auth, '?genre=Comedy&genre=Horror&status=releasing'))).toEqual(
+          [],
+        );
+      });
+
+      it('says "ok" with no picks when the filters leave nothing, and keeps the empty list valid', async () => {
+        const { user } = await withVariety();
+        const res = await recs(user.auth, '?genre=Comedy&genre=Adventure');
+        expect(res.status).toBe(200);
+        expect(res.body.data).toEqual([]);
+        expect(res.body.meta.state).toBe('ok');
+      });
+
+      it('never widens: a format or status the rail does not offer matches nothing', async () => {
+        const { user } = await withVariety();
+        await addTitle('A Song', { genres: ['Fantasy'], kind: 'music' });
+        await addTitle('Not Yet', { genres: ['Fantasy'], status: 'not_yet_released' });
+        expect(names(await recs(user.auth, '?format=music'))).toEqual([]);
+        expect(names(await recs(user.auth, '?status=not_yet_released'))).toEqual([]);
+      });
+
+      it('keeps adult and explicit titles out under any filter, and shelf and dismissed titles too', async () => {
+        const { user, a } = await withVariety();
+        await addTitle('Adult Fantasy', { genres: ['Fantasy'], adult: true, popularity: 9000 });
+        await addTitle('Explicit Fantasy', { genres: ['Fantasy', 'Hentai'], popularity: 9500 });
+        expect(names(await recs(user.auth, '?genre=Fantasy'))).not.toContain('Adult Fantasy');
+        // Asking for the explicit genre itself returns nothing, in any setting.
+        expect(names(await recs(user.auth, '?genre=Hentai'))).toEqual([]);
+        await sql(`UPDATE "user" SET show_adult = true WHERE id = $1`, [user.userId]);
+        expect(names(await recs(user.auth, '?genre=Fantasy'))).toContain('Adult Fantasy');
+        expect(names(await recs(user.auth, '?genre=Hentai'))).toEqual([]);
+        expect(names(await recs(user.auth, '?genre=Fantasy&genre=Hentai'))).toEqual([]);
+        expect(names(await recs(user.auth, '?genre=Fantasy'))).not.toContain('Explicit Fantasy');
+        await request(t.app)
+          .post('/v1/ai/recommendations/dismiss')
+          .set('Authorization', user.auth)
+          .send({ titleId: a });
+        expect(names(await recs(user.auth, '?genre=Fantasy'))).not.toContain('Alpha Quest');
+      });
+
+      it('validates the filters: unknown format or status, a sixth genre, an empty genre', async () => {
+        const { user } = await withVariety();
+        for (const query of [
+          '?format=film',
+          '?status=nope',
+          '?genre=A&genre=B&genre=C&genre=D&genre=E&genre=F',
+          '?genre=',
+        ]) {
+          expect((await recs(user.auth, query)).status).toBe(422);
+        }
+      });
+
+      it('does not serve a cached unfiltered answer as a filtered one', async () => {
+        const { user } = await withVariety();
+        await consentOn(user.auth);
+        const unfiltered = await recs(user.auth);
+        expect(fake.calls).toHaveLength(1);
+        expect(unfiltered.body.data.length).toBeGreaterThan(3);
+        const filtered = await recs(user.auth, '?genre=Comedy&genre=Horror');
+        // A different set of candidates is a different request to the model, and its own cache row.
+        expect(fake.calls).toHaveLength(2);
+        expect(names(filtered)).toEqual(['Dark Quest']);
+        // The same filter again is served from its cache row; so is the unfiltered list.
+        await recs(user.auth, '?genre=Horror&genre=Comedy');
+        await recs(user.auth);
+        expect(fake.calls).toHaveLength(2);
+        expect(
+          (await sql(`SELECT count(*)::int AS n FROM ai_recommendation_cache`)).rows[0].n,
+        ).toBe(2);
+      });
+
+      it('writes the model reasons only for titles that match the filter', async () => {
+        const { user } = await withVariety();
+        await consentOn(user.auth);
+        // The model is only shown the matching candidates (c1 is the only one), so c2 is invented.
+        fake.enqueue(
+          JSON.stringify({
+            picks: [
+              { id: 'c2', reason: 'Not a real candidate.' },
+              { id: 'c1', reason: 'It is funny and dark.' },
+            ],
+          }),
+        );
+        const res = await recs(user.auth, '?genre=Comedy&genre=Horror');
+        expect(names(res)).toEqual(['Dark Quest']);
+        expect(res.body.data[0]).toMatchObject({ reason: 'It is funny and dark.', source: 'ai' });
+        expect(sent()).toContain('Dark Quest');
+        expect(sent()).not.toContain('Alpha Quest');
+      });
+    });
+
     it('honours limit, and validates it', async () => {
       const { user } = await fantasyFan();
       expect((await recs(user.auth, '?limit=2')).body.data).toHaveLength(2);
