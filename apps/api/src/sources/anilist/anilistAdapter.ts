@@ -292,6 +292,9 @@ export function englishFromSynonyms(
   return null;
 }
 
+const namesOrUndefined = (names: readonly string[]): string[] | undefined =>
+  names.length === 0 ? undefined : [...names];
+
 /**
  * A title's genres: AniList's own, plus the adult tags it carries (Harem, Gore…) once they are
  * prominent enough to describe it (rank 50 or more), so they can be browsed like genres.
@@ -597,6 +600,7 @@ export function createAniListAdapter(options: AniListAdapterOptions = {}): Sourc
     filters: TitleFilters,
     page: PageRequest,
   ): Record<string, unknown> {
+    const genres = filters.genres ?? [];
     const sort =
       filters.sort !== undefined
         ? SORT_BY_KEY[filters.sort]
@@ -608,10 +612,9 @@ export function createAniListAdapter(options: AniListAdapterOptions = {}): Sourc
       perPage: Math.min(50, Math.max(1, page.perPage)),
       search: query,
       // Harem, Gore and the like are tags on AniList, not genres: they are asked for as tags.
-      genre:
-        filters.genre !== undefined && isAdultTagGenre(filters.genre) ? undefined : filters.genre,
-      tag:
-        filters.genre !== undefined && isAdultTagGenre(filters.genre) ? filters.genre : undefined,
+      // `genre_in` and `tag_in` each need every name listed to match (checked against the live API).
+      genre_in: namesOrUndefined(genres.filter((name) => !isAdultTagGenre(name))),
+      tag_in: namesOrUndefined(genres.filter((name) => isAdultTagGenre(name))),
       season: filters.season?.toUpperCase(),
       seasonYear: filters.seasonYear,
       format: filters.kind === undefined ? undefined : FORMAT_BY_KIND[filters.kind],

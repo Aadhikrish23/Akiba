@@ -12,7 +12,7 @@ import { createJobScheduler } from './index.js';
 const USAGE = `usage:
   pnpm jobs:run <job>
 
-jobs: airing-sync, inbox-fanout, metadata-refresh, account-cleanup, import-resolve`;
+jobs: airing-sync, inbox-fanout, metadata-refresh, account-cleanup, import-resolve, ai-retention`;
 
 const [name] = process.argv.slice(2);
 if (name === undefined) {

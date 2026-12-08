@@ -11,6 +11,7 @@ import {
   ResetPasswordPage,
   VerifyEmailPage,
 } from './pages/auth';
+import { AssistantPage } from './pages/Assistant';
 import { DiscoverPage } from './pages/Discover';
 import { CharacterPage, StudioPage } from './pages/Explore';
 import { FranchisePage } from './pages/Franchise';
@@ -54,6 +55,7 @@ export function AppRoutes() {
         <Route index element={<HomePage />} />
         <Route path="schedule" element={<SchedulePage />} />
         <Route path="discover" element={<DiscoverPage />} />
+        <Route path="assistant" element={<AssistantPage />} />
         <Route path="library" element={<LibraryPage />} />
         <Route path="inbox" element={<InboxPage />} />
         <Route path="settings" element={<SettingsPage />} />

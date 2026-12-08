@@ -172,11 +172,38 @@ const limit = z.coerce.number().int().min(1).max(100).default(24);
 
 const searchTerm = z.string().trim().min(1).max(100);
 
+/** Most genres that can be ticked at once: more than this almost never matches anything. */
+export const MAX_GENRE_FILTERS = 5;
+
+const genreName = z.string().trim().min(1).max(50);
+
+/**
+ * Genres to match, all of them: `genre=Action&genre=Comedy`. A single `genre=Action` (the old
+ * form) is a list of one. Repeats that differ only in case count once.
+ */
+export const genreFilterSchema = z
+  .preprocess(
+    (value) => (value === undefined || Array.isArray(value) ? value : [value]),
+    z
+      .array(genreName)
+      .min(1)
+      .max(MAX_GENRE_FILTERS)
+      .transform((names) => {
+        const seen = new Set<string>();
+        return names.filter((name) => {
+          const key = name.toLowerCase();
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+      }),
+  )
+  .optional();
+
 /** Filters shared by search, browse and the season chart. */
 const filterFields = {
   format: titleKindSchema.optional(),
   status: titleStatusSchema.optional(),
-  genre: z.string().trim().min(1).max(50).optional(),
   sort: titleSortSchema.optional(),
 };
 
@@ -189,6 +216,8 @@ export const searchQuerySchema = z.strictObject({
 
 export const browseQuerySchema = z.strictObject({
   ...filterFields,
+  /** Every listed genre must match (up to {@link MAX_GENRE_FILTERS}). */
+  genre: genreFilterSchema,
   season: seasonSchema.optional(),
   year: z.coerce.number().int().min(1940).max(2100).optional(),
   limit,
@@ -196,7 +225,8 @@ export const browseQuerySchema = z.strictObject({
 });
 
 export const seasonQuerySchema = z.strictObject({
-  genre: filterFields.genre,
+  /** One genre only: the seasonal chart's own filter stays single. */
+  genre: genreName.optional(),
   format: filterFields.format,
   sort: filterFields.sort,
   limit,

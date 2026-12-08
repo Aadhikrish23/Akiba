@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { FloatingAsk } from '../components/FloatingAsk';
 import { Button, Notice } from '../components/ui';
+import { AiAccessProvider } from '../lib/aiAccess';
 import { describeError } from '../lib/errors';
 import { InboxProvider, badgeText, useInbox } from '../lib/inbox';
 
@@ -130,83 +132,94 @@ export function AppShell() {
 
   return (
     <InboxProvider>
-      <div className="min-h-dvh min-[880px]:grid min-[880px]:grid-cols-[104px_1fr]">
-        <a
-          href="#main"
-          className="bg-ink text-paper absolute -top-20 left-2 z-50 rounded-sm px-4 py-2 focus:top-2"
-        >
-          Skip to content
-        </a>
-        <header
-          className="border-rule flex items-center gap-x-4 border-b min-[880px]:sticky min-[880px]:top-0 min-[880px]:h-dvh min-[880px]:flex-col min-[880px]:items-center min-[880px]:justify-start min-[880px]:gap-1 min-[880px]:border-r min-[880px]:border-b-0 min-[880px]:py-5"
-          style={{ padding: '10px var(--gutter)' }}
-        >
-          <Link
-            to="/"
-            aria-label="Akiba"
-            className="bg-accent text-on-accent grid size-11 shrink-0 -rotate-3 place-items-center rounded-md font-display text-3xl leading-none font-black min-[880px]:mb-5 min-[880px]:size-[52px]"
+      <AiAccessProvider>
+        <div className="min-h-dvh min-[880px]:grid min-[880px]:grid-cols-[104px_1fr]">
+          <a
+            href="#main"
+            className="bg-ink text-paper absolute -top-20 left-2 z-50 rounded-sm px-4 py-2 focus:top-2"
           >
-            <span lang="ja" aria-hidden="true">
-              秋
-            </span>
-          </Link>
-          <nav
-            aria-label="Main"
-            className="border-rule bg-paper fixed inset-x-0 bottom-0 z-40 flex justify-around border-t px-1.5 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[880px]:static min-[880px]:z-auto min-[880px]:flex-col min-[880px]:items-center min-[880px]:justify-start min-[880px]:gap-1 min-[880px]:border-0 min-[880px]:bg-transparent min-[880px]:p-0"
+            Skip to content
+          </a>
+          <header
+            className="border-rule flex items-center gap-x-4 border-b min-[880px]:sticky min-[880px]:top-0 min-[880px]:h-dvh min-[880px]:flex-col min-[880px]:items-center min-[880px]:justify-start min-[880px]:gap-1 min-[880px]:border-r min-[880px]:border-b-0 min-[880px]:py-5"
+            style={{ padding: '10px var(--gutter)' }}
           >
-            {NAV.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end === true}
-                className={({ isActive }) =>
-                  `relative flex flex-1 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-xs font-medium min-[880px]:w-[76px] min-[880px]:flex-none ${
-                    item.phoneHidden === true ? 'max-[879px]:hidden' : ''
-                  } ${isActive ? 'bg-raised text-accent' : 'text-mute hover:text-ink'}`
-                }
-              >
-                {item.icon}
-                {item.to === '/inbox' ? <InboxLabel label={item.label} /> : item.label}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="ml-auto flex items-center gap-x-4 text-sm min-[880px]:mt-auto min-[880px]:ml-0 min-[880px]:grid min-[880px]:justify-items-center min-[880px]:gap-0.5 min-[880px]:text-center">
-            <span
-              className="text-mute max-w-[8rem] truncate text-xs max-[419px]:sr-only min-[880px]:max-w-[88px]"
-              data-testid="account-name"
+            <Link
+              to="/"
+              aria-label="Akiba"
+              className="bg-accent text-on-accent grid size-11 shrink-0 -rotate-3 place-items-center rounded-md font-display text-3xl leading-none font-black min-[880px]:mb-5 min-[880px]:size-[52px]"
             >
-              {state.user.displayName ?? state.user.email}
-            </span>
-            <span className="flex gap-4 min-[880px]:hidden">
-              <Link
-                to="/settings"
-                className="inline-flex min-h-8 items-center underline underline-offset-4"
+              <span lang="ja" aria-hidden="true">
+                秋
+              </span>
+            </Link>
+            <MainNav />
+            <div className="ml-auto flex items-center gap-x-4 text-sm min-[880px]:mt-auto min-[880px]:ml-0 min-[880px]:grid min-[880px]:justify-items-center min-[880px]:gap-0.5 min-[880px]:text-center">
+              <span
+                className="text-mute max-w-[8rem] truncate text-xs max-[419px]:sr-only min-[880px]:max-w-[88px]"
+                data-testid="account-name"
               >
-                Settings
-              </Link>
-            </span>
-            <Button variant="link" onClick={signOut} className="min-h-8 whitespace-nowrap">
-              Log out
-            </Button>
-          </div>
-        </header>
-        <div className="min-w-0 pb-24 min-[880px]:pb-0">
-          {!state.user.emailVerified && <VerifyBanner />}
-          {signOutError !== null && (
-            <div style={{ padding: '16px var(--gutter) 0' }}>
-              <Notice tone="error">{signOutError}</Notice>
+                {state.user.displayName ?? state.user.email}
+              </span>
+              <span className="flex gap-4 min-[880px]:hidden">
+                <Link
+                  to="/settings"
+                  className="inline-flex min-h-8 items-center underline underline-offset-4"
+                >
+                  Settings
+                </Link>
+              </span>
+              <Button variant="link" onClick={signOut} className="min-h-8 whitespace-nowrap">
+                Log out
+              </Button>
             </div>
-          )}
-          <main id="main" tabIndex={-1} style={{ padding: '28px var(--gutter)' }}>
-            {/* One centred column for every screen, so wide windows have equal margins; a page
+          </header>
+          <div className="min-w-0 pb-36 min-[880px]:pb-20">
+            {!state.user.emailVerified && <VerifyBanner />}
+            {signOutError !== null && (
+              <div style={{ padding: '16px var(--gutter) 0' }}>
+                <Notice tone="error">{signOutError}</Notice>
+              </div>
+            )}
+            <main id="main" tabIndex={-1} style={{ padding: '28px var(--gutter)' }}>
+              {/* One centred column for every screen, so wide windows have equal margins; a page
                 that is narrower than the column sits in its middle. */}
-            <div className="mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full">
-              <Outlet />
-            </div>
-          </main>
+              <div className="mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full">
+                <Outlet />
+              </div>
+            </main>
+          </div>
+          {/* Not in the nav: a round button in the corner, only when the assistant is on. */}
+          <FloatingAsk />
         </div>
-      </div>
+      </AiAccessProvider>
     </InboxProvider>
+  );
+}
+
+/** The main navigation. The assistant is not here: it is the floating "Ask" button. */
+function MainNav() {
+  return (
+    <nav
+      aria-label="Main"
+      className="border-rule bg-paper fixed inset-x-0 bottom-0 z-40 flex justify-around border-t px-1.5 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[880px]:static min-[880px]:z-auto min-[880px]:flex-col min-[880px]:items-center min-[880px]:justify-start min-[880px]:gap-1 min-[880px]:border-0 min-[880px]:bg-transparent min-[880px]:p-0"
+    >
+      {NAV.map((item) => (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.end === true}
+          className={({ isActive }) =>
+            `relative flex flex-1 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-xs font-medium min-[880px]:w-[76px] min-[880px]:flex-none ${
+              item.phoneHidden === true ? 'max-[879px]:hidden' : ''
+            } ${isActive ? 'bg-raised text-accent' : 'text-mute hover:text-ink'}`
+          }
+        >
+          {item.icon}
+          {item.to === '/inbox' ? <InboxLabel label={item.label} /> : item.label}
+        </NavLink>
+      ))}
+    </nav>
   );
 }
 

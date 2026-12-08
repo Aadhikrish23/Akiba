@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Akiba · Discover round · proposed changes (mock)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@300..900&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../desktop-redesign/ticket-night.css">
+<style>
+  body { padding: 32px clamp(16px, 4vw, 56px) 80px; max-width: 1180px; margin: 0 auto; }
+  h1 { font: 900 clamp(36px, 5vw, 60px)/.95 var(--display); text-transform: uppercase; margin: 0 0 8px; }
+  .lede { color: var(--mute); max-width: 74ch; margin: 0 0 36px; }
+  section.s { margin: 0 0 64px; padding-top: 28px; border-top: 1.5px solid var(--rule); }
+  h2 { font: 800 28px/1 var(--display); text-transform: uppercase; letter-spacing: .03em; margin: 0 0 6px; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+  h2 .n { color: var(--punch); }
+  .why { color: var(--mute); margin: 0 0 18px; max-width: 80ch; }
+  .why b, .note b { color: var(--text); font-weight: 500; }
+  .note { color: var(--mute); font-size: 13.5px; margin: 14px 0 0; max-width: 80ch; }
+  .lab { font: 700 11px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--mute); margin: 0 0 8px; display: block; }
+  .lab.new { color: var(--punch); }
+  .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 24px; align-items: start; }
+
+  /* a browser-ish frame */
+  .win { position: relative; border: 1.5px solid var(--rule); border-radius: 14px; background: var(--night); overflow: hidden; padding: 18px 20px 28px; min-height: 560px; }
+  .win.tall { min-height: 760px; }
+  .bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .bar h3 { font: 900 34px/1 var(--display); text-transform: uppercase; margin: 0; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1.5px solid var(--rule); background: var(--night-2); font: 500 13px var(--sans); }
+  .pill span { color: var(--mute); }
+  .search { display: flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--rule); border-radius: 10px; background: var(--night-2); color: var(--mute); margin-bottom: 10px; }
+  .filters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 10px; }
+  .f { position: relative; }
+  .f small { display: block; font: 700 10.5px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--mute); margin-bottom: 4px; }
+  .f .box { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 42px; padding: 0 12px; border: 1.5px solid var(--rule); border-radius: 10px; background: var(--night-2); font-weight: 500; font-size: 14px; white-space: nowrap; overflow: hidden; }
+  .f .box.on { border-color: var(--punch); }
+  .f .box i { font-style: normal; color: var(--mute); }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 4px 0 12px; }
+  .chip { display: inline-flex; gap: 6px; align-items: center; min-height: 30px; padding: 0 10px; border-radius: 999px; background: var(--night-3); font-size: 12.5px; font-weight: 700; }
+  .chip b { color: var(--mute); font-weight: 500; }
+  .clear { color: var(--mute); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
+
+  /* checklist dropdown */
+  .menu { position: absolute; z-index: 5; top: 68px; left: 0; width: 270px; background: var(--night-2); border: 1.5px solid var(--rule); border-radius: 14px; padding: 8px; box-shadow: 0 24px 38px -12px oklch(0% 0 0 / .75); }
+  .menu .find { display: flex; align-items: center; min-height: 38px; padding: 0 10px; border: 1.5px solid var(--rule); border-radius: 9px; color: var(--mute); font-size: 13.5px; margin-bottom: 6px; }
+  .menu ul { list-style: none; margin: 0; padding: 0; max-height: 236px; overflow: hidden; }
+  .menu li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: 9px; font-weight: 500; font-size: 14px; }
+  .menu li.hl { background: var(--night-3); }
+  .menu .cb { width: 18px; height: 18px; border-radius: 5px; border: 1.8px solid var(--mute); display: grid; place-items: center; font-size: 12px; font-weight: 900; color: var(--on-punch); flex: none; }
+  .menu li.on .cb { background: var(--punch); border-color: var(--punch); }
+  .menu li.on { font-weight: 700; }
+  .menu .foot { display: flex; justify-content: space-between; align-items: center; padding: 8px 6px 2px; font-size: 12.5px; color: var(--mute); border-top: 1.5px solid var(--rule); margin-top: 6px; }
+  .menu .foot b { color: var(--text); font-weight: 700; }
+  .native { background: #fff; color: #111; border: 1px solid #aaa; width: 200px; font: 14px Arial; box-shadow: 0 4px 8px #0006; }
+  .native div { padding: 4px 8px; } .native .on { background: #0a64d6; color: #fff; }
+
+  /* tabs */
+  .tabs { display: inline-flex; border: 1.5px solid var(--rule); border-radius: 999px; padding: 3px; background: var(--night-2); margin: 6px 0 14px; }
+  .tabs span { min-height: 36px; padding: 0 18px; display: grid; place-items: center; border-radius: 999px; font: 700 13.5px var(--sans); color: var(--mute); }
+  .tabs span.on { background: var(--punch); color: var(--on-punch); }
+  .count { color: var(--mute); font-size: 13px; margin: 0 0 12px; }
+
+  /* poster grid (gradients stand in for covers) */
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 16px 14px; }
+  .p { display: grid; gap: 5px; align-content: start; font-size: 12.5px; line-height: 1.25; }
+  .p i { display: block; aspect-ratio: 2/3; border-radius: 8px; background: linear-gradient(160deg, var(--a), var(--b)); }
+  .p b { font-weight: 500; }
+  .p span { color: var(--mute); font-size: 11.5px; }
+  .why-line { color: var(--text); font-size: 12px; }
+  .p:nth-child(7n+1) { --a: #e4a128; --b: #7a4a10; } .p:nth-child(7n+2) { --a: #4a7fd0; --b: #1c2f66; }
+  .p:nth-child(7n+3) { --a: #c0507a; --b: #4a1630; } .p:nth-child(7n+4) { --a: #3fae8a; --b: #123f35; }
+  .p:nth-child(7n+5) { --a: #8a63d2; --b: #2a1a55; } .p:nth-child(7n+6) { --a: #d0644a; --b: #52190d; }
+  .p:nth-child(7n+7) { --a: #5bb6c9; --b: #12404c; }
+
+  /* compact rail (option B) */
+  .rail { border: 1.5px solid var(--rule); border-radius: 12px; background: var(--night-2); padding: 10px 12px; margin: 0 0 14px; }
+  .rail .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+  .rail .head b { font: 800 16px var(--display); text-transform: uppercase; letter-spacing: .04em; }
+  .rail .head a { color: var(--mute); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
+  .rail .row { display: flex; gap: 10px; overflow: hidden; }
+  .rail .row .p { width: 74px; flex: none; }
+  .rail .row .p i { border-radius: 6px; }
+
+  /* floating ask */
+  .fab { position: absolute; right: 18px; bottom: 18px; display: inline-flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 20px 0 16px; border-radius: 999px; background: var(--punch); color: var(--on-punch); font: 700 15px var(--sans); box-shadow: 0 16px 28px -8px oklch(0% 0 0 / .7); }
+  .fab svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* phone */
+  .phones { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
+  .phone { position: relative; width: 300px; height: 640px; border: 2px solid var(--rule); border-radius: 28px; padding: 14px 12px 70px; background: var(--night); overflow: hidden; }
+  .phone .filters { grid-template-columns: 1fr 1fr; }
+  .phone .grid { grid-template-columns: repeat(3, 1fr); gap: 12px 8px; }
+  .phone .bar h3 { font-size: 28px; }
+  .tabbar { position: absolute; left: 0; right: 0; bottom: 0; height: 58px; border-top: 1.5px solid var(--rule); background: var(--night); display: flex; justify-content: space-around; align-items: center; font-size: 11px; color: var(--mute); }
+  .tabbar .on { color: var(--punch); }
+  .phone .fab { bottom: 72px; right: 12px; min-height: 48px; }
+
+  ul.steps { margin: 0; padding-left: 18px; color: var(--mute); max-width: 84ch; }
+  ul.steps li { margin: 6px 0; } ul.steps b { color: var(--text); font-weight: 500; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; }
+</style>
+</head>
+<body>
+
+<h1>Discover · proposed changes</h1>
+<p class="lede">Four fixes from your testing: results should be the first thing under the filters, genre should be a checklist you can tick several in, the assistant should sit in the right corner, and For you needs a home that is not in front of the results. Nothing here is built yet. Covers are stand-ins.</p>
+
+<!-- 1 results first + tabs -->
+<section class="s">
+  <h2><span class="n">1</span> Results sit right under the filters</h2>
+  <p class="why"><b>Today:</b> header, search, four filters, then the whole For you block (two rows of posters), then Browse. After you set TV, Releasing, an action genre and Highest rated, the answer is a full screen below where you are. <b>Proposed:</b> filters, then a count, then the results. For you moves into its own tab beside Browse, so it is one tap away but never in the way. The same filters apply to both tabs.</p>
+  <div class="pair">
+    <div>
+      <span class="lab">Today</span>
+      <div class="win">
+        <div class="bar"><h3>Discover</h3><span class="pill">Ask the assistant</span></div>
+        <div class="search">Search by name</div>
+        <div class="filters">
+          <div class="f"><small>Format</small><div class="box on">TV <i>▾</i></div></div>
+          <div class="f"><small>Status</small><div class="box on">Releasing <i>▾</i></div></div>
+          <div class="f"><small>Genre</small><div class="box on">Action <i>▾</i></div></div>
+          <div class="f"><small>Sort by</small><div class="box on">Highest rated <i>▾</i></div></div>
+        </div>
+        <div class="bar" style="margin:14px 0 8px"><b style="font:800 20px var(--display);text-transform:uppercase">For you</b></div>
+        <div class="grid" style="grid-template-columns:repeat(5,1fr)">
+          <div class="p"><i></i><b>Pick one</b></div><div class="p"><i></i><b>Pick two</b></div><div class="p"><i></i><b>Pick three</b></div><div class="p"><i></i><b>Pick four</b></div><div class="p"><i></i><b>Pick five</b></div>
+        </div>
+        <p class="note" style="margin-top:18px">… second row of picks … then “Browse” starts here, a screen further down.</p>
+      </div>
+    </div>
+    <div>
+      <span class="lab new">Proposed</span>
+      <div class="win">
+        <div class="bar"><h3>Discover</h3><span class="pill">Seasonal chart <span>Winter 2027</span></span></div>
+        <div class="search">Search by name</div>
+        <div class="filters">
+          <div class="f"><small>Format</small><div class="box on">TV <i>▾</i></div></div>
+          <div class="f"><small>Status</small><div class="box on">Releasing <i>▾</i></div></div>
+          <div class="f"><small>Genre</small><div class="box on">Action +1 <i>▾</i></div></div>
+          <div class="f"><small>Sort by</small><div class="box on">Highest rated <i>▾</i></div></div>
+        </div>
+        <div class="chips"><span class="chip">TV</span><span class="chip">Releasing</span><span class="chip">Action</span><span class="chip">Comedy</span><span class="clear">Clear all</span></div>
+        <div class="tabs"><span class="on">Browse</span><span>For you</span></div>
+        <p class="count">96 titles</p>
+        <div class="grid">
+          <div class="p"><i></i><b>Title one</b><span>TV · 9.1</span></div><div class="p"><i></i><b>Title two</b><span>TV · 8.9</span></div><div class="p"><i></i><b>Title three</b><span>TV · 8.8</span></div><div class="p"><i></i><b>Title four</b><span>TV · 8.7</span></div><div class="p"><i></i><b>Title five</b><span>TV · 8.6</span></div><div class="p"><i></i><b>Title six</b><span>TV · 8.6</span></div>
+        </div>
+        <span class="fab"><svg viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></svg>Ask</span>
+      </div>
+    </div>
+  </div>
+  <p class="note"><b>Active filters show as chips</b> under the bar with one “Clear all”, so you can see what is narrowing the list without opening each menu. The count says how many titles match.</p>
+</section>
+
+<!-- 2 for you -->
+<section class="s">
+  <h2><span class="n">2</span> Where For you lives, and what it does with your filters</h2>
+  <p class="why">Two ways to keep it close without sitting in front of the results. I recommend <b>A</b>.</p>
+  <div class="pair">
+    <div>
+      <span class="lab new">A · its own tab (recommended)</span>
+      <div class="win">
+        <div class="bar"><h3>Discover</h3></div>
+        <div class="search">Search by name</div>
+        <div class="filters">
+          <div class="f"><small>Format</small><div class="box on">TV <i>▾</i></div></div>
+          <div class="f"><small>Status</small><div class="box on">Releasing <i>▾</i></div></div>
+          <div class="f"><small>Genre</small><div class="box">Any genre <i>▾</i></div></div>
+          <div class="f"><small>Sort by</small><div class="box">Best match <i>▾</i></div></div>
+        </div>
+        <div class="tabs"><span>Browse</span><span class="on">For you</span></div>
+        <p class="count">Picked from your list · TV · Releasing</p>
+        <div class="grid" style="grid-template-columns:repeat(4,1fr)">
+          <div class="p"><i></i><b>Title one</b><span class="why-line">Because you rated Frieren 9</span></div>
+          <div class="p"><i></i><b>Title two</b><span class="why-line">Fantasy and Adventure, your top genres</span></div>
+          <div class="p"><i></i><b>Title three</b><span class="why-line">Same studio as a show you finished</span></div>
+          <div class="p"><i></i><b>Title four</b><span class="why-line">Highly rated and airing now</span></div>
+        </div>
+        <span class="fab"><svg viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></svg>Ask</span>
+      </div>
+    </div>
+    <div>
+      <span class="lab">B · a slim rail above the results, hidden once you filter</span>
+      <div class="win">
+        <div class="bar"><h3>Discover</h3></div>
+        <div class="search">Search by name</div>
+        <div class="filters">
+          <div class="f"><small>Format</small><div class="box">Any format <i>▾</i></div></div>
+          <div class="f"><small>Status</small><div class="box">Any status <i>▾</i></div></div>
+          <div class="f"><small>Genre</small><div class="box">Any genre <i>▾</i></div></div>
+          <div class="f"><small>Sort by</small><div class="box">Most popular <i>▾</i></div></div>
+        </div>
+        <div class="rail"><div class="head"><b>For you</b><a>See all picks</a></div>
+          <div class="row"><div class="p"><i></i></div><div class="p"><i></i></div><div class="p"><i></i></div><div class="p"><i></i></div><div class="p"><i></i></div><div class="p"><i></i></div><div class="p"><i></i></div></div></div>
+        <p class="count">Browse · 4,210 titles</p>
+        <div class="grid"><div class="p"><i></i><b>Title one</b></div><div class="p"><i></i><b>Title two</b></div><div class="p"><i></i><b>Title three</b></div><div class="p"><i></i><b>Title four</b></div><div class="p"><i></i><b>Title five</b></div><div class="p"><i></i><b>Title six</b></div></div>
+      </div>
+    </div>
+  </div>
+  <ul class="steps" style="margin-top:16px">
+    <li><b>A</b> keeps the page one thing at a time: Browse for searching, For you for “I do not know what to watch”. The tab is remembered and goes in the address, so a link opens on it.</li>
+    <li><b>For you now follows the filters.</b> Pick TV and Releasing and the picks are narrowed to that, still ranked by your taste, each with its reason. With no filters it works as it does today. If your filters leave nothing it says so, and offers to loosen them.</li>
+    <li>Sort by gains <b>Best match</b> (for you tab only), next to Most popular, Highest rated and Newest.</li>
+    <li><b>B</b> is the smaller change, but the rail is still above your results until you touch a filter, and then it jumps away, which can feel unstable.</li>
+  </ul>
+</section>
+
+<!-- 3 genre checklist -->
+<section class="s">
+  <h2><span class="n">3</span> Genre becomes a checklist</h2>
+  <p class="why"><b>Today</b> it is the browser's own one-at-a-time list: about forty genres in a white pop-up you scroll through and can pick only one from. <b>Proposed:</b> the dark themed menu used elsewhere, with a small “Find a genre” box, a tick box for each genre, and several can be on at once. It stays open while you tick, so you do not reopen it for each one. Titles must match <b>all</b> ticked genres (Action and Comedy means both), which is what narrows a long list.</p>
+  <div class="pair">
+    <div>
+      <span class="lab">Today</span>
+      <div class="win" style="min-height:300px">
+        <div class="filters" style="grid-template-columns:1fr 1fr 1fr 1fr"><div class="f"><small>Format</small><div class="box on">TV <i>▾</i></div></div><div class="f"><small>Status</small><div class="box">Any status <i>▾</i></div></div>
+        <div class="f"><small>Genre</small><div class="box">Any genre <i>▾</i></div>
+          <div class="native" style="position:absolute;top:70px;left:0;z-index:3"><div>Any genre</div><div>Action</div><div class="on">Adventure</div><div>Comedy</div><div>Drama</div><div>Ecchi</div><div>Fantasy</div><div>…</div></div></div></div>
+      </div>
+    </div>
+    <div>
+      <span class="lab new">Proposed</span>
+      <div class="win" style="min-height:420px">
+        <div class="filters"><div class="f"><small>Format</small><div class="box on">TV <i>▾</i></div></div><div class="f"><small>Status</small><div class="box on">Releasing <i>▾</i></div></div>
+          <div class="f"><small>Genre</small><div class="box on">Action, Comedy <i>▴</i></div>
+            <div class="menu">
+              <div class="find">Find a genre</div>
+              <ul>
+                <li class="on"><span class="cb">✓</span>Action</li>
+                <li><span class="cb"></span>Adventure</li>
+                <li class="on hl"><span class="cb">✓</span>Comedy</li>
+                <li><span class="cb"></span>Drama</li>
+                <li><span class="cb"></span>Fantasy</li>
+                <li><span class="cb"></span>Horror</li>
+                <li><span class="cb"></span>Mystery</li>
+              </ul>
+              <div class="foot"><span><b>2</b> selected · all must match</span><span>Clear</span></div>
+            </div>
+          </div>
+          <div class="f"><small>Sort by</small><div class="box">Most popular <i>▾</i></div></div></div>
+      </div>
+    </div>
+  </div>
+  <ul class="steps" style="margin-top:16px">
+    <li><b>Keyboard:</b> Down/Up move, Space ticks, typing filters the list, Escape closes. Labelled for screen readers as a group of checkboxes.</li>
+    <li><b>Closed it reads</b> “Action, Comedy”, or “Action +2” when it is long. Ticks also show as chips under the bar (section 1).</li>
+    <li><b>Limit of five genres</b> at once, since more than that almost never matches anything, and the message says so.</li>
+    <li>I would also switch <b>Format, Status and Sort</b> to the same themed menu (single choice), so the four filters look and behave alike. Same look as the rating menu you already approved.</li>
+  </ul>
+</section>
+
+<!-- 4 assistant corner -->
+<section class="s">
+  <h2><span class="n">4</span> The assistant sits in the right corner</h2>
+  <p class="why">A round button fixed to the bottom-right of every signed-in page (only when AI is on), opening the assistant. It replaces the “Ask the assistant” buttons in the page headers and the Assistant entry in the menu, which also frees a space in the phone's tab bar (it was going to be six tabs). It hides on the assistant page itself, and sits above the tab bar on a phone so it never covers it. On pages that suggest a question (Home, Discover) it opens with that question ready, as today.</p>
+  <div class="phones">
+    <div class="phone">
+      <div class="bar"><h3>Discover</h3></div>
+      <div class="search" style="min-height:40px">Search by name</div>
+      <div class="filters">
+        <div class="f"><small>Format</small><div class="box on">TV <i>▾</i></div></div>
+        <div class="f"><small>Status</small><div class="box on">Releasing <i>▾</i></div></div>
+        <div class="f"><small>Genre</small><div class="box on">Action +1 <i>▾</i></div></div>
+        <div class="f"><small>Sort by</small><div class="box on">Top rated <i>▾</i></div></div>
+      </div>
+      <div class="tabs" style="margin-top:2px"><span class="on">Browse</span><span>For you</span></div>
+      <div class="grid"><div class="p"><i></i><b>One</b></div><div class="p"><i></i><b>Two</b></div><div class="p"><i></i><b>Three</b></div><div class="p"><i></i><b>Four</b></div><div class="p"><i></i><b>Five</b></div><div class="p"><i></i><b>Six</b></div></div>
+      <span class="fab"><svg viewBox="0 0 24 24"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></svg>Ask</span>
+      <div class="tabbar"><span>Home</span><span>Schedule</span><span class="on">Discover</span><span>Library</span><span>Inbox</span></div>
+    </div>
+    <div class="phone">
+      <div class="bar"><h3>Discover</h3></div>
+      <div class="search" style="min-height:40px">Search by name</div>
+      <div class="filters">
+        <div class="f"><small>Format</small><div class="box on">TV <i>▾</i></div></div>
+        <div class="f"><small>Status</small><div class="box on">Releasing <i>▾</i></div></div>
+        <div class="f" style="grid-column:1/-1"><small>Genre</small><div class="box on">Action, Comedy <i>▴</i></div>
+          <div class="menu" style="width:100%;top:66px">
+            <div class="find">Find a genre</div>
+            <ul><li class="on"><span class="cb">✓</span>Action</li><li><span class="cb"></span>Adventure</li><li class="on"><span class="cb">✓</span>Comedy</li><li><span class="cb"></span>Drama</li></ul>
+            <div class="foot"><span><b>2</b> selected</span><span><b style="color:var(--punch)">Done</b></span></div>
+          </div></div>
+      </div>
+      <div class="tabbar"><span>Home</span><span>Schedule</span><span class="on">Discover</span><span>Library</span><span>Inbox</span></div>
+    </div>
+  </div>
+  <p class="note">On a phone the genre menu opens full width under its box, with a Done button, because a narrow floating list is hard to hit with a thumb.</p>
+</section>
+
+<!-- how -->
+<section class="s">
+  <h2><span class="n">5</span> How it gets built</h2>
+  <ul class="steps">
+    <li><b>Multi-genre needs the server.</b> Browse takes a list of genres (<b>genre</b> repeated in the address, up to five), passes them to AniList (and Jikan as the backup) as an all-must-match filter, and the local fallback does the same. The cache key uses the sorted list. The old single <b>genre</b> link still works. I will check against live AniList that more than one genre does narrow rather than widen; if it does not behave as “all”, I filter the extra genres on our side.</li>
+    <li><b>For you takes the filters.</b> The picks request accepts format, status and genres, and the engine only considers titles that match, still ranked by your taste. Best match is a sort for this tab only.</li>
+    <li><b>Web:</b> a checklist menu component, chips and the count, the Browse / For you tabs (in the address, remembered), the floating Ask button, and the three other filters on the themed menu. The For you rail component keeps its dismiss/undo and reason lines.</li>
+    <li><b>Tests:</b> unit tests for the menu (keyboard, limit, clear), API tests for multi-genre on browse and the local fallback, recommendation filtering tests, and the browser journey: set filters, see results without scrolling, switch to For you, ask button on every page. Accessibility checks at phone and desktop widths, both themes.</li>
+    <li><b>Not in this round:</b> the seasonal chart's own genre filter stays single for now. The Expo app is unchanged.</li>
+  </ul>
+</section>
+
+</body>
+</html>

@@ -32,8 +32,8 @@
 | Method & path | Purpose |
 |---|---|
 | `GET /titles/search?q=&format=&limit=&cursor=` | Text search. Every card (here and everywhere) carries `crunchyrollUrl` (the show's Crunchyroll page or null) and `franchise`: `null`, or `{ id, size, seasons, titleRomaji, titleEnglish, titleNative }` for a title in a franchise of two or more (`size` titles, `seasons` of them on the main line, the names being the earliest title's). A list page from AniList also brings how its titles relate; the links whose far end is already stored are saved and franchises follow, so the seasons of one show are grouped from the first search |
-| `GET /titles/browse?genre=&season=&year=&format=&status=&sort=popularity|score|start_date&limit=&cursor=` | Filtered browse. `tag` and `order` are not offered: the sources only sort descending and tags are post-MVP |
-| `GET /seasons/current` · `GET /seasons/:year/:season` | Seasonal chart (accepts `genre`, `format`, `sort`, `limit`, `cursor`; the answer adds `season` and `seasonYear`) |
+| `GET /titles/browse?genre=&genre=&season=&year=&format=&status=&sort=popularity|score|start_date&limit=&cursor=` | Filtered browse. `genre` may repeat (`genre=Action&genre=Comedy`, at most 5, each trimmed, repeats that differ only in case count once): every genre must match, and a single `genre` works as before. AniList is sent `genre_in` (and `tag_in` for the adult tag-genres), Jikan a comma-separated list of genre ids; the local fallback needs all. `tag` and `order` are not offered: the sources only sort descending and tags are post-MVP |
+| `GET /seasons/current` · `GET /seasons/:year/:season` | Seasonal chart (accepts one `genre`, `format`, `sort`, `limit`, `cursor`; the answer adds `season` and `seasonYear`) |
 | `GET /titles/:titleId` | Title detail incl. user's `libraryStatus`; `meta` says whether it is stale; 404 for an unknown or adult title; 503 `SOURCES_UNAVAILABLE` if it was never fetched and no source answers |
 | `GET /titles/:titleId/relations` | Related titles grouped by relation type |
 | `GET /franchises/:franchiseId` | `{data:{id,name,titles[],relations[],totals},meta}`: every visible title, oldest first (unknown dates last), each a card with `startDate` and the caller's `libraryStatus`/`libraryEntryId`; `relations` are the `{fromTitleId,toTitleId,relationType}` edges between those titles; each title also carries `entry` (`{progress,total}` or null) for the caller; `totals` = `{titles,inLibrary,completed}` for the caller. A title detail carries its `franchiseId` (null when it has none) |
@@ -87,6 +87,22 @@ Import files are never trusted: a `DOCTYPE`/`ENTITY` is refused, the unpacked si
 | `DELETE /me` | `{ password }` → 202. Ends every session and schedules erasure after 14 days. **Restore** is `POST /auth/restore` `{ email, password }` (public: a deleted account cannot sign in), same throttling and one uniform error as login |
 | `GET /me/share` · `PUT /me/share` · `DELETE /me/share` | Status (never the token), create/regenerate with `{ scope: { statuses, showRatings, showReviews } }` (needs a verified email; the response is the only one that carries the token), revoke (idempotent). The old link stops working the moment it is replaced or revoked |
 | `GET /shared/:token` 🔓 | Read-only public list per scope: `{ owner: { displayName }, scope, data, nextCursor }`. 60/min per IP; every bad token is the same 404; `noindex`, `no-referrer`, `no-store`; adult titles and removed entries are left out; ratings and reviews are absent unless the scope shows them |
+
+## 6a. AI features (authenticated; proposed addendum, see [PRD §12](03-prd.md))
+| Method & path | Purpose |
+|---|---|
+| `GET /me/ai-consent` · `PUT /me/ai-consent` | The caller's per-feature choices (all off until they opt in), the accepted policy version, the current policy text and version, and whether this server has a model provider at all. `PUT` takes `{ recommendations, assistant?, policyVersion }` for the version the user was shown (the policy text is version 2 since the assistant) (a stale version gets 409); turning a feature off deletes the saved AI text for it |
+| `GET /ai/status` | `{ available, recommendations, assistant, quota: { limit, used, resetsAt } }`: whether model-written text can run for this user now and how much of today's allowance is left (resets 00:00 UTC) |
+| `GET /ai/recommendations?limit=&format=&status=&genre=` | "For you", optionally narrowed by the Discover filters (`genre` repeated up to 5, all must match; same values as browse): `{ data: [{ title, reason, source: engine|ai }], meta: { state, aiWritten, aiUnavailable, generatedAt } }`. `limit` 1 to 24, default 12. Works with no consent and no provider (`source: engine`). 30/min per user |
+| `POST /ai/recommendations/dismiss` · `DELETE /ai/recommendations/dismiss/:titleId` | "Not interested" `{ titleId }` (204, idempotent) and its undo |
+| `POST /ai/chat` | One assistant turn: `{ message (1 to 1000 chars), conversationId? }` gives `{ data: { conversationId, userMessage, message, notice } }`. A message carries `cards` (catalog rows), `actions` (proposals) and `aiWritten`. `notice` is `not_configured` or `no_consent` when the answer did not come from a model (then no conversation is created). 429 `AI_QUOTA_EXCEEDED` when today’s allowance is spent. 20/min per user. Plain JSON, no streaming. Never changes the library: changes come back as proposals |
+| `GET /ai/conversations` | The caller’s 30 most recent chats `{ data: [{ id, title, updatedAt }] }` |
+| `GET /ai/conversations/:id` · `DELETE /ai/conversations/:id` | The messages of one chat (with their proposals as they are now); delete it with its undo history (204). Another user’s id is a 404 |
+| `POST /ai/actions/:id/confirm` | The only way a proposal is applied: runs each step through the library service and returns the action `{ id, status, steps[{ tool, title, description, outcome, note }], expiresAt, undoableUntil }`. 409 `AI_ACTION_NOT_PENDING` if it was already answered or has expired. Steps that no longer apply (title removed, progress already further) are reported per step, never forced |
+| `POST /ai/actions/:id/cancel` | Cancel a proposal; nothing changes. Same 409 rule |
+| `POST /ai/actions/:id/undo` | Within 24 hours of confirming: compensate each applied step in reverse. 409 `AI_UNDO_EXPIRED` after that, 409 `AI_UNDO_CONFLICT` if a title was changed after the action (it is left as it is) |
+
+Model features answer **429** (`Daily AI limit reached`) when the daily allowance is spent; "For you" instead falls back to code-built reasons and reports `aiUnavailable: quota`.
 
 ## 7. Operations
 `GET /health` (liveness) · `GET /ready` (DB + source-adapter status).

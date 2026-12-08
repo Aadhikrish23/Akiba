@@ -1,6 +1,7 @@
 import type { DbClient } from '../db/index.js';
 import type { Logger } from '../lib/logger.js';
 import type { ImportService } from '../modules/libraryImport/index.js';
+import { purgeAiData } from '../modules/ai/assistant/retention.js';
 import type { TitlesService } from '../modules/titles/index.js';
 import type { SourceGateway } from '../sources/index.js';
 import { syncAiring } from './airingSync.js';
@@ -42,6 +43,7 @@ export interface JobsOptions {
  *  - `account-cleanup` (daily): expired tokens, and accounts past their deletion grace period;
  *  - `import-resolve` (every 30 s, when the library import is wired): looks up the titles of
  *    uploaded lists that Akiba has not seen yet, in batches within the sources' rate limits.
+ *  - `ai-retention` (daily): assistant conversations idle for 30 days, lapsed proposals, old cache.
  *
  * `mapping-refresh` (weekly) is still the `mapping:import` command, run by hand or by the host's
  * own cron: it downloads a dataset and belongs to a deployment decision (doc 10 §M7).
@@ -86,6 +88,12 @@ export function createJobs(options: JobsOptions): Job[] {
         const accounts = await purgeDeletedAccounts(db, now());
         return { ...tokens, accounts };
       },
+    },
+    {
+      name: 'ai-retention',
+      everyMs: 24 * HOUR,
+      firstRunAfterMs: 15 * MINUTE,
+      run: async () => ({ ...(await purgeAiData(db, now())) }),
     },
   ];
   const libraryImport = options.libraryImport;

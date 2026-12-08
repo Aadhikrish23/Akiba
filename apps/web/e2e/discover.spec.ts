@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { openResult, setAniList, showResult, signedIn } from './helpers';
+import { openResult, rate, setAniList, showResult, signedIn } from './helpers';
 
 /**
  * T13/T14 journeys: discovery in real Chrome against the built web app, the built API, a real
@@ -16,6 +16,15 @@ test.afterAll(async () => {
 });
 
 const grid = (page: Page, name = 'Titles') => page.getByRole('list', { name }).getByRole('article');
+
+/** Choose one entry of a single-choice filter (Format, Status, Sort by). */
+async function chooseFilter(page: Page, filter: string, option: string): Promise<void> {
+  await page.getByRole('combobox', { name: filter }).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
+const genreButton = (page: Page) => page.getByRole('button', { name: /^Genre/ });
+const genreOption = (page: Page, name: string) =>
+  page.getByRole('listbox', { name: 'Genre' }).getByRole('option', { name, exact: true });
 
 test('journey: search for a title, open it, follow a related title (FR-DISC-001, -004, -005, -008)', async ({
   page,
@@ -51,31 +60,153 @@ test('journey: search for a title, open it, follow a related title (FR-DISC-001,
   ).toBeVisible();
 });
 
-test('journey: filters combine and narrow the list (FR-DISC-002)', async ({ page }) => {
+test('journey: filters combine and narrow the list, and the results are on screen at once (FR-DISC-002, FR-DISC-011)', async ({
+  page,
+}) => {
   await signedIn(page, 'filters');
   await page.goto('/discover');
   await expect(grid(page)).toHaveCount(4);
+  await expect(page.getByText('4 titles', { exact: true })).toBeVisible();
 
-  await page.getByLabel('Genre').selectOption('Romance');
+  // Genre is a checklist: it stays open while ticking, and a find box narrows its list.
+  await genreButton(page).click();
+  await page.getByRole('combobox', { name: 'Find a genre' }).fill('rom');
+  await expect(page.getByRole('listbox', { name: 'Genre' }).getByRole('option')).toHaveCount(1);
+  await genreOption(page, 'Romance').click();
   await expect(grid(page)).toHaveCount(3);
-  await page.getByLabel('Format').selectOption('tv');
+  await page.getByRole('combobox', { name: 'Find a genre' }).fill('act');
+  await genreOption(page, 'Action').click();
+  // All ticked genres must match: Romance and Action.
+  await expect(grid(page)).toHaveCount(2);
+  await expect(page.getByRole('listbox', { name: 'Genre' })).toBeVisible(); // still open
+  await expect(page.getByText('2 selected · all must match')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(genreButton(page)).toBeFocused();
+  await expect(genreButton(page)).toHaveText('Romance, Action');
+
+  await chooseFilter(page, 'Format', 'TV');
   await expect(grid(page)).toHaveCount(2);
   await expect(page.getByRole('link', { name: 'Dandadan' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Ao no Hako' })).toHaveCount(0);
+  // The results come first: the first card is in the window without scrolling, with no For you
+  // block in front of it, and the active filters are shown as chips.
+  await expect(grid(page).first()).toBeInViewport();
+  await expect(page.getByRole('heading', { name: 'For you' })).toHaveCount(0);
+  await expect(
+    page
+      .getByRole('list', { name: 'Active filters' })
+      .getByRole('button', { name: /^Remove filter/ }),
+  ).toHaveText(['TV', 'Romance', 'Action']);
+
   // The state is in the address, so it survives a reload and can be shared.
-  await expect(page).toHaveURL(/genre=Romance/);
+  await expect(page).toHaveURL(/genre=Romance&genre=Action/);
   await expect(page).toHaveURL(/format=tv/);
   await page.reload();
   await expect(grid(page)).toHaveCount(2);
-  await expect(page.getByLabel('Genre')).toHaveValue('Romance');
+  await expect(genreButton(page)).toHaveText('Romance, Action');
 
-  await page.getByLabel('Genre').selectOption('Sports');
-  await page.getByLabel('Format').selectOption('');
-  await expect(grid(page)).toHaveCount(2); // Ao no Hako and Blue Lock
-  await page.getByLabel('Format').selectOption('movie');
+  // A chip removes its filter; "Clear all" removes the rest.
+  await page.getByRole('button', { name: 'Remove filter Action' }).click();
+  await expect(grid(page)).toHaveCount(2);
+  await genreButton(page).click();
+  await genreOption(page, 'Sports').click();
+  await expect(grid(page)).toHaveCount(0);
   await expect(
     page.getByText('No titles match these filters. Remove one to see more.'),
   ).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(grid(page)).toHaveCount(4);
+  await expect(page.getByRole('list', { name: 'Active filters' })).toHaveCount(0);
+});
+
+test('the genre checklist stops at five genres and works from the keyboard', async ({ page }) => {
+  await signedIn(page, 'genre-keys');
+  await page.goto('/discover');
+  await expect(grid(page)).toHaveCount(4);
+  await genreButton(page).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('combobox', { name: 'Find a genre' })).toBeFocused();
+  await expect(genreOption(page, 'Action')).toBeVisible(); // the list of genres has arrived
+  // Down moves, Space ticks (Action, then Adventure, Comedy).
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Space');
+  await expect(page.getByText('3 selected · all must match')).toBeVisible();
+  await expect(grid(page)).toHaveCount(0); // nothing is Action, Adventure and Comedy at once
+  for (const name of ['Drama', 'Fantasy']) await genreOption(page, name).click();
+  await genreOption(page, 'Horror').click();
+  await expect(
+    page.getByText('You can pick up to 5 genres. Untick one to add another.'),
+  ).toBeVisible();
+  await expect(page.getByText('5 selected · all must match')).toBeVisible();
+  await expect(genreButton(page)).toHaveText('Action +4');
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(page.getByText('0 selected · all must match')).toBeVisible();
+  await expect(grid(page)).toHaveCount(4);
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('listbox', { name: 'Genre' })).toHaveCount(0);
+});
+
+test('journey: For you is a tab that follows the same filters, and is remembered (FR-AI-022)', async ({
+  page,
+}) => {
+  await signedIn(page, 'for-you');
+  // Nothing on the list yet: the tab says what to do.
+  await page.goto('/discover');
+  await page.getByRole('tab', { name: 'For you' }).click();
+  await expect(page).toHaveURL(/view=for-you/);
+  await expect(page.getByText(/Add or rate a few shows/)).toBeVisible();
+
+  // Rate Dandadan, so there is a taste to go on.
+  await page.goto('/discover');
+  await page.getByRole('tab', { name: 'Browse' }).click();
+  await openResult(page, 'Dandadan');
+  await page.getByLabel('Status').selectOption('completed');
+  await page.getByRole('button', { name: 'Add to library' }).click();
+  await expect(page.getByRole('heading', { name: 'On your shelf' })).toBeVisible();
+  await rate(page, 9);
+
+  await page.goto('/discover');
+  // The tab you used last is where you land when the address does not say.
+  await expect(page.getByRole('tab', { name: 'Browse', selected: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'For you' }).click();
+  const picks = page.getByRole('list', { name: 'Picks for you' });
+  await expect(picks.getByRole('listitem')).not.toHaveCount(0);
+  await page.goto('/discover');
+  await expect(page.getByRole('tab', { name: 'For you', selected: true })).toBeVisible();
+  await expect(picks).toBeVisible();
+
+  // The same filters narrow the picks, each pick keeps its reason.
+  await genreButton(page).click();
+  await genreOption(page, 'Sports').click();
+  await page.keyboard.press('Escape');
+  await expect(picks.getByRole('listitem').getByRole('link')).toHaveText([
+    'Blue Lock VS. U-20 JAPAN',
+    'Ao no Hako',
+  ]);
+  await expect(picks.getByText(/Because you rated Dandadan 9/).first()).toBeVisible();
+  // Best match is the sort of this tab; Browse does not offer it.
+  await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveText('Best match');
+  await genreButton(page).click();
+  await genreOption(page, 'Romance').click();
+  await page.keyboard.press('Escape');
+  await expect(picks.getByRole('listitem').getByRole('link')).toHaveText(['Ao no Hako']);
+  // Filters that leave nothing say so, and offer to loosen them.
+  await chooseFilter(page, 'Format', 'Movie');
+  await expect(page.getByText(/None of your picks match these filters/)).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(picks.getByRole('listitem')).not.toHaveCount(0);
+
+  // Back to Browse: the same filters are still on, and the choice is remembered.
+  await genreButton(page).click();
+  await genreOption(page, 'Sports').click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('tab', { name: 'Browse' }).click();
+  await expect(page).toHaveURL(/view=browse/);
+  await expect(grid(page)).toHaveCount(2);
+  await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveText('Most popular');
 });
 
 test('the search box has one clear button, reachable by keyboard, and focus returns to the box', async ({
@@ -223,6 +354,23 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.goto('/discover');
     await expect(grid(page)).toHaveCount(4);
     await check('/discover');
+
+    // The genre menu open, and with a few genres ticked (chips on show).
+    await genreButton(page).click();
+    await genreOption(page, 'Action').click();
+    await genreOption(page, 'Drama').click();
+    await expect(page.getByRole('listbox', { name: 'Genre' })).toBeVisible();
+    await check('/discover (genre menu open)');
+    await page.keyboard.press('Escape');
+    await check('/discover (chips)');
+
+    await page.goto('/discover?view=for-you');
+    await expect(page.getByRole('tab', { name: 'For you', selected: true })).toBeVisible();
+    await expect(page.getByText(/Add or rate a few shows/)).toBeVisible();
+    await check('/discover (for you)');
+
+    await page.goto('/discover?view=browse');
+    await expect(grid(page)).toHaveCount(4);
 
     await page.goto('/discover?q=attack');
     await expect(grid(page, 'Search results').first()).toBeVisible();

@@ -127,6 +127,14 @@ async function mapLimit<T, R>(
   return results;
 }
 
+/** A genre list in a fixed order (case-insensitive), or nothing when there is none. */
+function sortedGenres(names: readonly string[] | undefined): string[] | undefined {
+  if (names === undefined || names.length === 0) return undefined;
+  return [...names].sort(
+    (a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || a.localeCompare(b),
+  );
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function toSourceFilters(
@@ -134,7 +142,7 @@ function toSourceFilters(
   filters: {
     format?: string | undefined;
     status?: string | undefined;
-    genre?: string | undefined;
+    genres?: readonly string[] | undefined;
     sort?: 'popularity' | 'score' | 'start_date' | undefined;
     season?: Season | undefined;
     year?: number | undefined;
@@ -143,7 +151,9 @@ function toSourceFilters(
   return {
     ...(filters.format === undefined ? {} : { kind: filters.format as never }),
     ...(filters.status === undefined ? {} : { status: filters.status as never }),
-    ...(filters.genre === undefined ? {} : { genre: filters.genre }),
+    ...(filters.genres === undefined || filters.genres.length === 0
+      ? {}
+      : { genres: filters.genres }),
     ...(filters.season === undefined ? {} : { season: filters.season }),
     ...(filters.year === undefined ? {} : { seasonYear: filters.year }),
     ...(filters.sort === undefined
@@ -434,14 +444,14 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
   const localFilters = (filters: {
     format?: string | undefined;
     status?: string | undefined;
-    genre?: string | undefined;
+    genres?: readonly string[] | undefined;
     season?: string | undefined;
     year?: number | undefined;
     sort?: 'popularity' | 'score' | 'start_date' | undefined;
   }): LocalFilters => ({
     kind: filters.format,
     status: filters.status,
-    genre: filters.genre,
+    genres: filters.genres,
     season: filters.season,
     seasonYear: filters.year,
     sort: filters.sort,
@@ -472,7 +482,8 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
     const filters = {
       format: query.format,
       status: query.status,
-      genre: query.genre,
+      // Sorted, so the same set of genres in any order is one cache entry.
+      genres: sortedGenres(query.genre),
       sort: query.sort,
       season: query.season,
       year: query.year,
@@ -497,7 +508,7 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
     const adult = await adultFor(userId);
     const filters = {
       format: query.format,
-      genre: query.genre,
+      genres: query.genre === undefined ? undefined : [query.genre],
       sort: query.sort ?? ('popularity' as const),
       season: seasonName,
       year,

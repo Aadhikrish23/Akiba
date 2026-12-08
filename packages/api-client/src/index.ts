@@ -102,9 +102,11 @@ import {
   type EpisodeInfoResponse,
   type TitleCharactersResponse,
 } from '@akiba/shared';
+import { createAiApi, type AiApi } from './ai.js';
 import { ApiError, ContractError, NetworkError, NotSignedInError } from './errors.js';
 
 export { ApiError, ContractError, NetworkError, NotSignedInError } from './errors.js';
+export type { AiApi, RecommendationsParams } from './ai.js';
 export { describeError, describeIssues, fieldLabel, type Described } from './describe.js';
 
 /** Where a mobile client keeps its refresh token (SecureStore on a device). Web/desktop never use it. */
@@ -176,7 +178,10 @@ export interface AuthApi {
 
 /** Query parameters of the list endpoints; `limit` and `cursor` page through the answer. */
 export type SearchParams = Pick<SearchQuery, 'q'> & Partial<Omit<SearchQuery, 'q'>>;
-export type BrowseParams = Partial<BrowseQuery>;
+/** `genre` may be one name or several (every one must match, at most five). */
+export type BrowseParams = Partial<Omit<BrowseQuery, 'genre'>> & {
+  genre?: string | readonly string[] | undefined;
+};
 export type SeasonParams = Partial<SeasonQuery>;
 
 /** Discovery (doc 07 §3). Every call needs a signed-in user. */
@@ -279,6 +284,7 @@ export interface ApiClient {
   readonly library: LibraryApi;
   readonly history: { list(params?: Partial<HistoryQuery>): Promise<HistoryResponse> };
   readonly account: AccountApi;
+  readonly ai: AiApi;
   /** `GET /me`. Refreshes the session first if needed. */
   me(): Promise<MeResponse>;
   /**
@@ -634,11 +640,17 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
   };
 
-  /** `/path?a=1&b=2`, skipping parameters that are not set. */
+  /** `/path?a=1&b=2`, skipping parameters that are not set; a list repeats its name (`g=1&g=2`). */
   const withQuery = (path: string, params: object | undefined): string => {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(params ?? {})) {
-      if (value !== undefined && value !== null && value !== '') query.set(key, String(value));
+      if (Array.isArray(value)) {
+        for (const item of value as (string | number | boolean | null | undefined)[]) {
+          if (item !== undefined && item !== null && item !== '') query.append(key, String(item));
+        }
+      } else if (value !== undefined && value !== null && value !== '') {
+        query.set(key, String(value));
+      }
     }
     const text = query.toString();
     return text === '' ? path : `${path}?${text}`;
@@ -894,6 +906,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       },
     },
     account,
+    ai: createAiApi({ get, send: (method, path, body) => send(method, path, body) }),
     me,
 
     async restoreSession() {

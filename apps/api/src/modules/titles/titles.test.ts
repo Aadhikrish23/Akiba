@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call -- supertest response bodies are untyped JSON; this suite reads them field by field */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createTestDatabase, type TestDatabase } from '../../testing/database.js';
-import { insertEntry } from '../../testing/fixtures.js';
+import { insertEntry, insertTitle } from '../../testing/fixtures.js';
 import {
   buildCatalogTestApp,
   recordedAniList,
@@ -180,7 +180,7 @@ describe('titles read API (T12, FR-DISC-001…010)', () => {
         auth,
       );
       expect(t.anilist.variables()).toMatchObject({
-        genre: 'Comedy',
+        genre_in: ['Comedy'],
         format: 'TV',
         status: 'FINISHED',
         season: 'FALL',
@@ -189,6 +189,82 @@ describe('titles read API (T12, FR-DISC-001…010)', () => {
         perPage: 4,
         isAdult: false,
       });
+    });
+
+    it('FR-DISC-006: several genres: asks the source for all of them, and keeps the old single genre', async () => {
+      await t.get('/titles/browse?genre=Comedy&genre=Action&format=tv', auth);
+      expect(t.anilist.variables()['genre_in']).toEqual(['Action', 'Comedy']);
+      const asked = t.anilist.requests.length;
+      await t.get('/titles/browse?genre=Action', auth);
+      expect(t.anilist.variables(asked)['genre_in']).toEqual(['Action']);
+    });
+
+    it('FR-DISC-006: the same genres in another order are one cache entry', async () => {
+      await t.get('/titles/browse?genre=Comedy&genre=Action', auth);
+      await t.get('/titles/browse?genre=Action&genre=Comedy', auth);
+      expect(t.anilist.requests).toHaveLength(1);
+      await t.get('/titles/browse?genre=Action', auth);
+      expect(t.anilist.requests).toHaveLength(2);
+    });
+
+    it('FR-DISC-006: refuses a sixth genre and an empty one with 422', async () => {
+      const six = ['A', 'B', 'C', 'D', 'E', 'F'].map((g) => `genre=${g}`).join('&');
+      for (const path of [
+        `/titles/browse?${six}`,
+        '/titles/browse?genre=',
+        '/titles/browse?genre=A&genre=',
+      ]) {
+        const response = await t.get(path, auth);
+        expect(response.status).toBe(422);
+        expect(response.body.errors[0].path).toMatch(/^query.genre/);
+      }
+      expect(t.anilist.requests).toHaveLength(0);
+    });
+
+    it('keeps the season chart to one genre', async () => {
+      await t.get('/seasons/2024/fall?genre=Comedy', auth);
+      expect(t.anilist.variables()['genre_in']).toEqual(['Comedy']);
+      expect((await t.get('/seasons/2024/fall?genre=Comedy&genre=Action', auth)).status).toBe(422);
+    });
+
+    it('FR-DISC-006: the local copy needs every ticked genre when no source can answer', async () => {
+      const genreIds = new Map<string, string>();
+      const add = async (name: string, genres: string[], popularity: number) => {
+        const id = await insertTitle(testDb.sql, { romaji: name });
+        await testDb.sql.query('UPDATE title SET popularity = $2 WHERE id = $1', [id, popularity]);
+        for (const genre of genres) {
+          if (!genreIds.has(genre)) {
+            const row = await testDb.sql.query<{ id: string }>(
+              'INSERT INTO genre (name) VALUES ($1) RETURNING id',
+              [genre],
+            );
+            genreIds.set(genre, row.rows[0]?.id ?? '');
+          }
+          await testDb.sql.query('INSERT INTO title_genre (title_id, genre_id) VALUES ($1, $2)', [
+            id,
+            genreIds.get(genre),
+          ]);
+        }
+      };
+      await add('Both', ['Action', 'Comedy', 'Drama'], 1);
+      await add('Only action', ['Action'], 2);
+      await add('Only comedy', ['Comedy'], 3);
+      await add('Both too', ['Comedy', 'Action'], 4);
+      t.anilist.responder = down;
+      t.jikan.responder = down;
+      const names = async (path: string) =>
+        ((await t.get(path, auth)).body.data as Array<Record<string, unknown>>).map(
+          (card) => card['titleRomaji'],
+        );
+      expect(await names('/titles/browse?genre=Action&genre=Comedy')).toEqual(['Both', 'Both too']);
+      expect(await names('/titles/browse?genre=action')).toEqual([
+        'Both',
+        'Only action',
+        'Both too',
+      ]);
+      expect(await names('/titles/browse?genre=Action&genre=Comedy&genre=Drama')).toEqual(['Both']);
+      // Nothing has all of them: with no source to ask either, that is the usual 503.
+      expect((await t.get('/titles/browse?genre=Comedy&genre=Nonexistent', auth)).status).toBe(503);
     });
 
     it("maps start_date onto the sources' newest-first order", async () => {
@@ -454,12 +530,12 @@ describe('titles read API (T12, FR-DISC-001…010)', () => {
     it('asks AniList for a tag when the genre is one (Harem), and for a genre otherwise', async () => {
       await turnAdultOn();
       await t.get('/titles/browse?genre=Harem', auth);
-      expect(t.anilist.variables()['tag']).toBe('Harem');
-      expect(t.anilist.variables()['genre']).toBeUndefined();
+      expect(t.anilist.variables()['tag_in']).toEqual(['Harem']);
+      expect(t.anilist.variables()['genre_in']).toBeUndefined();
       const asked = t.anilist.requests.length;
       await t.get('/titles/browse?genre=Action', auth);
-      expect(t.anilist.variables(asked)['genre']).toBe('Action');
-      expect(t.anilist.variables(asked)['tag']).toBeUndefined();
+      expect(t.anilist.variables(asked)['genre_in']).toEqual(['Action']);
+      expect(t.anilist.variables(asked)['tag_in']).toBeUndefined();
     });
 
     it('keeps explicit titles out of every list even for a reader who turned adult on', async () => {

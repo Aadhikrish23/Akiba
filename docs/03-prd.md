@@ -113,3 +113,31 @@ All v0.1–v0.4 acceptance criteria pass; NFR targets in the [SRS](04-srs.md) me
 
 ## 11. Open items
 See [Decisions §4](02-decisions.md). Recommendation engine design is a separate PRD addendum before post-MVP work.
+
+## 12. Addendum: AI features (recommendations and assistant, proposed; owner approval pending)
+Source: [plans/ai-modules.md](plans/ai-modules.md). Everything here is optional: with no AI configured, or with no consent, Akiba behaves as before and the "For you" picks still work.
+| ID | Requirement |
+|---|---|
+| FR-AI-001 | The server builds a taste profile from the user's own list by code (statuses, ratings, favourites, genres; tags are not stored, so genres only). |
+| FR-AI-002 | "For you" candidates are real catalog titles that are not on the user's shelf, not dismissed, and respect the adult setting. Each card carries a reason built from the user's data. |
+| FR-AI-003 | The picks work without consent and without a model call; the UI does not mention AI when the reasons come from code. |
+| FR-AI-004 | Sending list data to the model provider needs the user's explicit, per-feature consent, recorded against a versioned policy text. A consent given to an older version no longer counts. |
+| FR-AI-005 | Turning consent off stops sending at once and deletes the saved AI-written text for that user. |
+| FR-AI-006 | The model may only re-rank and rephrase the candidate IDs the server gave it. Output is validated strictly; an unknown or repeated ID, or an over-long reason, rejects the answer and the code-built reasons are used. Cards are always rendered from catalog rows. |
+| FR-AI-007 | Reasons written by the model are marked "AI-written" wherever they appear. |
+| FR-AI-008 | Model calls have a daily per-user limit; when it is used up the picks continue with code-built reasons and the status endpoint says when the count resets. |
+| FR-AI-009 | A user can dismiss a pick ("not interested"); the dismissal persists and can be undone. |
+| FR-AI-010 | Untrusted text (titles, genres) reaches the model only inside escaped `<data>` blocks, within a size budget, by local ids; never email, name, reviews, notes or credentials. |
+| FR-AI-011 | The assistant is a chat that answers questions about the user’s own list (search, my library, title details, airing next, recommendations, stats, "what to watch tonight"). It is a separate consent feature (`assistant`), off until the user turns it on in Settings. With no provider, or no consent, it says so plainly and sends nothing. |
+| FR-AI-012 | One model call per turn, low temperature, plain request and response (no streaming; streaming is future work). The model answers with a JSON `{ say, calls }` drawn from a closed tool set; the answer is validated strictly, gets one repair attempt, and otherwise the user sees "I did not understand" with examples. Nothing unvalidated is ever executed. |
+| FR-AI-013 | The model names titles by short local ids from the prompt or by the user’s own words; the server resolves them (shelf, then local search, then the sources). The model never supplies a database id, and every card in a reply is rendered from catalog rows. |
+| FR-AI-014 | Changes (add to library, set status, set progress, set rating, set alerts, remove) are proposals only, stored in a persistent ledger (`ai_action`). A request for several changes becomes one proposal. Progress is capped to the aired or total episodes. |
+| FR-AI-015 | Only the Confirm button (`POST /ai/actions/:id/confirm`) applies a proposal, through the same library service as manual edits, so history, inbox and alerts behave the same. Chat text such as "yes" never confirms anything. A proposal lapses after 1 hour; Cancel is always available. |
+| FR-AI-016 | A confirmed change can be undone for 24 hours by compensating changes. If a title was changed again since, that title is left as it is and Undo says why. The undo state survives restarts (it is in the database). |
+| FR-AI-017 | The daily per-user allowance (FR-AI-008) also covers chat. When it is spent the chat answers 429 `AI_QUOTA_EXCEEDED` and stores nothing; a call that fails at the provider is not charged. |
+| FR-AI-018 | Titles and the user’s words reach the model only inside escaped `<data>` blocks. The adult setting is respected (adult titles are not shown or proposed unless the user allows them). Reviews and notes are never read. AI-written text is labelled. |
+| FR-AI-019 | Chats are kept 30 days after the last message (daily retention job) and the user can delete any chat. Turning the assistant off deletes all chats and the undo history. |
+| FR-AI-020 | Web: an Assistant page with suggested prompts, result cards, proposal cards (Confirm and Cancel, then Undo), and quota, offline and error states. The way in is the floating "Ask" button (FR-AI-023), which appears only when AI is configured and turned on; when it is off nothing is shown and Settings holds the switch. Polite live region, keyboard use, reduced motion. |
+| FR-AI-022 | "For you" takes the Discover filters: `GET /ai/recommendations?format=&status=&genre=&genre=` (genre repeated, at most 5, every genre must match). Only matching titles are candidates, still ranked by taste, each with its reason; the format and status the rail never offers (music, announced) match nothing. Adult and explicit titles stay excluded exactly as before; dismissals, consent and the daily allowance are unchanged. The model is shown the filtered candidates, so each filter set has its own cached answer and an unfiltered answer is never served as a filtered one. With no filter the response is as before. On Discover the tab keeps Sort (Best match is the order of the picks; Highest rated and Newest reorder them on the page) and says when nothing matches, offering "Clear filters". |
+| FR-AI-023 | Web: a round "Ask" button, fixed to the bottom-right of every signed-in page, opens the assistant when it is on. It is hidden on the assistant page, sits above the tab bar below 880 px so it never covers it, and opens with the suggested question on Home and Discover (with none elsewhere). It replaces the nav entry and the header buttons. |
+| FR-AI-021 | On start-up the server probes each configured model once and logs a warning for any that answers 404 or 410 (retired), so a dead model chain is noticed. |
