@@ -276,7 +276,7 @@ export function CheckListSelect({
             role="listbox"
             aria-multiselectable="true"
             aria-labelledby={labelId}
-            className="grid max-h-[min(18rem,50dvh)] list-none gap-0.5 overflow-y-auto p-0"
+            className="grid max-h-[min(18rem,34dvh)] list-none gap-0.5 overflow-y-auto p-0"
           >
             {shown.length === 0 && (
               <li

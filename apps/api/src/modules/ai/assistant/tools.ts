@@ -13,7 +13,7 @@ import { buildTasteProfile } from '../recommendations/tasteProfile.js';
 import type { RecommendationsService } from '../recommendations/service.js';
 import type { LibraryFact } from '../recommendations/types.js';
 import { isLocalId, nameScore } from './names.js';
-import type { ToolCallPlan } from './plan.js';
+import type { StatsFocus, ToolCallPlan } from './plan.js';
 import type { ShelfItem, Viewer } from './shelf.js';
 
 /** A write the model asked for, once validated and checked against the shelf. */
@@ -122,7 +122,14 @@ export async function resolveTitle(ctx: ToolContext, ref: string): Promise<Resol
     .map((card) => ({ card, score: nameScore(ref, cardNames(card)) }))
     .sort((a, b) => b.score - a.score);
   const best = ranked[0];
-  if (best !== undefined && best.score >= 0.7 && (ranked[1]?.score ?? 0) < best.score) {
+  // Two near-equal matches (a franchise's seasons, say) are a question, not a coin toss.
+  const second = ranked[1]?.score ?? 0;
+  if (
+    best !== undefined &&
+    best.score >= 0.7 &&
+    second < best.score &&
+    !(second >= 0.7 && best.score - second < 0.1 && best.score < 0.99)
+  ) {
     const onShelf = ctx.shelf.find((item) => item.titleId === best.card.id);
     return {
       kind: 'found',
@@ -357,7 +364,7 @@ async function readRecommendations(
   };
 }
 
-function readStats(ctx: ToolContext): Pick<TurnOutput, 'cards' | 'lines'> {
+function readStats(ctx: ToolContext, focus?: StatsFocus): Pick<TurnOutput, 'cards' | 'lines'> {
   const shelf = ctx.shelf;
   if (shelf.length === 0) return { cards: [], lines: ['Your shelf is empty.'] };
   const count = (status: EntryStatus): number => shelf.filter((i) => i.status === status).length;
@@ -388,13 +395,28 @@ function readStats(ctx: ToolContext): Pick<TurnOutput, 'cards' | 'lines'> {
       ? 'You have not rated anything yet.'
       : `Average rating ${average}/10 across ${rated.length} rated title${rated.length === 1 ? '' : 's'}.`,
     `About ${hours} hours watched (${episodes} episodes, estimated at ${MINUTES_PER_EPISODE} minutes each).`,
-    `Backlog: ${count('planned')} planned, and ${left} episode${left === 1 ? '' : 's'} left in what you are watching.`,
+    `Backlog: ${count('planned')} planned, and ${left} episode${left === 1 ? '' : 's'} left to watch in what you are watching (counting episodes that have not aired yet).`,
   ];
-  if (profile.topGenres.length > 0) {
-    lines.push(
-      `Genres you lean towards: ${profile.topGenres.slice(0, 4).join(', ')} (from genres only; tags are not stored).`,
-    );
+  const taste =
+    profile.topGenres.length > 0
+      ? `Genres you lean towards: ${profile.topGenres.slice(0, 4).join(', ')} (from genres only; tags are not stored).`
+      : undefined;
+  if (focus !== undefined) {
+    // [counts, rating, hours, backlog] are lines 0..3; a question about one of them gets only it.
+    const picked = {
+      counts: lines[0],
+      rating: lines[1],
+      hours: lines[2],
+      backlog: lines[3],
+      taste,
+    };
+    const only = picked[focus];
+    return {
+      cards: [],
+      lines: only === undefined ? ['Not enough ratings or genres yet to say.'] : [only],
+    };
   }
+  if (taste !== undefined) lines.push(taste);
   return { cards: [], lines };
 }
 
@@ -540,7 +562,7 @@ export async function runCalls(
                   : call.tool === 'recommendations'
                     ? await readRecommendations(ctx, call)
                     : call.tool === 'stats'
-                      ? readStats(ctx)
+                      ? readStats(ctx, call.focus)
                       : await readTonight(ctx);
         addCards(out.cards);
         lines.push(...out.lines);

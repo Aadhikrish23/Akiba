@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groundPlan, isBareConfirmation } from './guard.js';
+import { groundPlan, isBareConfirmation, statsFocus } from './guard.js';
 
 describe('isBareConfirmation', () => {
   it('knows a message that only says "go on"', () => {
@@ -39,10 +39,10 @@ describe('groundPlan', () => {
       'How many fantasy shows have I finished?',
       'How much time have I spent watching?',
     ]) {
-      expect(groundPlan(text, { say: 'You have completed 7 shows.', calls: [] }), text).toEqual({
-        say: '',
-        calls: [{ tool: 'stats' }],
-      });
+      const plan = groundPlan(text, { say: 'You have completed 7 shows.', calls: [] });
+      expect(plan.say, text).toBe('');
+      expect(plan.calls, text).toHaveLength(1);
+      expect(plan.calls[0]?.tool, text).toBe('stats');
     }
   });
 
@@ -52,7 +52,10 @@ describe('groundPlan', () => {
         say: '',
         calls: [{ tool: 'my_library', status: 'completed' }],
       }).calls,
-    ).toEqual([{ tool: 'stats' }, { tool: 'my_library', status: 'completed' }]);
+    ).toEqual([
+      { tool: 'stats', focus: 'counts' },
+      { tool: 'my_library', status: 'completed' },
+    ]);
   });
 
   it('leaves other questions as the model planned them', () => {
@@ -64,5 +67,21 @@ describe('groundPlan', () => {
       const plan = { say: 'Sure.', calls: [] };
       expect(groundPlan(text, plan), text).toBe(plan);
     }
+  });
+});
+
+describe('statsFocus', () => {
+  it('names the one part of the summary a question asks about', () => {
+    expect(statsFocus('How many shows have I completed?')).toBe('counts');
+    expect(statsFocus('How many hours have I watched?')).toBe('hours');
+    expect(statsFocus("What's my average rating?")).toBe('rating');
+    expect(statsFocus('how many episodes are left in my backlog')).toBe('backlog');
+    expect(statsFocus('how many of my favourite genres')).toBe('taste');
+    expect(statsFocus('how many have I')).toBeUndefined();
+  });
+
+  it('puts the focus on the stats call it forces', () => {
+    const plan = groundPlan('How many hours have I watched?', { say: 'x', calls: [] });
+    expect(plan.calls).toEqual([{ tool: 'stats', focus: 'hours' }]);
   });
 });

@@ -149,14 +149,10 @@ export function SchedulePage() {
           week.start.m === sunday.m ? '' : `${MONTHS_SHORT[sunday.m - 1]} `
         }${sunday.d}${week.start.y === sunday.y && week.start.y === today.y ? '' : `, ${sunday.y}`}`;
 
-  const waiting = slots.filter(
-    (slot) =>
-      new Date(slot.airsAt) <= now &&
-      progressOf(slot) < slot.episode &&
-      slot.entryStatus === 'watching',
-  ).length;
-  const count = (state: 'seen' | 'soon') =>
+  const count = (state: 'seen' | 'soon' | 'aired') =>
     slots.filter((slot) => stateOf(slot, progressOf(slot), now) === state).length;
+  // The tally counts exactly what the grid rings: every aired episode not yet watched.
+  const waiting = count('aired');
   const period = `${onThisPeriod ? 'this' : 'in this'} ${unit}`;
 
   const todayIndex = daysBetween(week.start, today);

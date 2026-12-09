@@ -19,6 +19,7 @@ import type { RecommendationsService } from '../recommendations/service.js';
 import type { UsageService } from '../usage.js';
 import type { ActionsService } from './actions.js';
 import { groundPlan, isBareConfirmation } from './guard.js';
+import { READ_TOOLS } from './plan.js';
 import { planTurn } from './planner.js';
 import { ASSISTANT_PROMPT_VERSION, buildAssistantPrompt, type PromptTurn } from './prompt.js';
 import { loadShelf, loadViewer } from './shelf.js';
@@ -225,8 +226,13 @@ export function createAssistantService(options: {
           plan.calls,
         );
         proposedSteps = out.steps;
+        // "I'll propose ..." from the model is wrong when nothing could be prepared (title not found).
+        const proposedNothing =
+          out.steps.length === 0 &&
+          plan.calls.some((call) => !(READ_TOOLS as readonly string[]).includes(call.tool));
+        const say = proposedNothing ? '' : plan.say;
         const lines = [
-          ...(plan.say === '' ? [] : [plan.say]),
+          ...(say === '' ? [] : [say]),
           ...out.lines,
           ...(out.steps.length === 0
             ? []
@@ -239,7 +245,7 @@ export function createAssistantService(options: {
           cardIds: out.cards.map((card) => card.id),
           tools: out.tools,
           model: planned.model,
-          aiWritten: plan.say !== '',
+          aiWritten: say !== '',
         };
         logger.info(
           {

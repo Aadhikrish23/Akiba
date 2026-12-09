@@ -1,4 +1,4 @@
-import type { Plan } from './plan.js';
+import type { Plan, StatsFocus } from './plan.js';
 
 /**
  * What code decides instead of the model. The prompt asks for both, but a model does not always
@@ -28,9 +28,29 @@ const ABOUT_ME = /\b(?:i|my|i've|ive)\b/i;
 const isShelfCount = (message: string): boolean =>
   ABOUT_ME.test(message) && COUNTS.some((pattern) => pattern.test(message));
 
+/** The one part of the summary a question asks about, when it names one (else all of it). */
+export function statsFocus(message: string): StatsFocus | undefined {
+  const text = message.toLowerCase();
+  if (/\b(?:hours?|time)\b/.test(text)) return 'hours';
+  if (/\b(?:average|rating|rated|score)\b/.test(text)) return 'rating';
+  if (/\b(?:backlog|left|remaining|waiting)\b/.test(text)) return 'backlog';
+  if (/\b(?:genres?|taste|favou?rite)\b/.test(text)) return 'taste';
+  if (/\b(?:completed|finished|watching|planned|dropped|on hold|shows?|titles?|anime|series|entries)\b/.test(text)) return 'counts'; // prettier-ignore
+  return undefined;
+}
+
 /** For "how many ... have I", the numbers come from the shelf and the model's sentence is dropped. */
 export function groundPlan(message: string, plan: Plan): Plan {
   if (!isShelfCount(message)) return plan;
+  const focus = statsFocus(message);
+  const withFocus = plan.calls.map((call) =>
+    call.tool === 'stats' && focus !== undefined ? { ...call, focus } : call,
+  );
   const counted = plan.calls.some((call) => call.tool === 'stats');
-  return { say: '', calls: counted ? plan.calls : [{ tool: 'stats' }, ...plan.calls] };
+  return {
+    say: '',
+    calls: counted
+      ? withFocus
+      : [{ tool: 'stats', ...(focus === undefined ? {} : { focus }) }, ...withFocus],
+  };
 }

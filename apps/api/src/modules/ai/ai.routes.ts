@@ -6,6 +6,7 @@ import {
 } from '@akiba/shared';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
+import { notFound } from '../../lib/errors.js';
 import { getAuth } from '../../middleware/auth.js';
 import { getValidated, validate } from '../../middleware/validate.js';
 import type { ActionsService } from './assistant/actions.js';
@@ -13,6 +14,15 @@ import type { AssistantService } from './assistant/service.js';
 import type { ConsentService } from './consent.js';
 import type { RecommendationsService } from './recommendations/service.js';
 import type { UsageService } from './usage.js';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A malformed ID names nothing, so it is "not found" like any other unknown ID (not a 422). */
+const uuidOr404 =
+  (name: string): RequestHandler =>
+  (req, _res, next) => {
+    const value = req.params[name];
+    next(typeof value === 'string' && UUID.test(value) ? undefined : notFound());
+  };
 
 const titleParams = { params: z.object({ titleId: z.uuid() }) };
 const idParams = { params: z.object({ id: z.uuid() }) };
@@ -102,6 +112,7 @@ export function createAiRouter(options: {
   router.delete(
     '/ai/recommendations/dismiss/:titleId',
     ...guarded,
+    uuidOr404('titleId'),
     validate(titleParams),
     async (_req, res) => {
       const { params } = getValidated(res, titleParams);
@@ -126,31 +137,61 @@ export function createAiRouter(options: {
     res.json({ data: await options.assistant.listConversations(getAuth(res).userId) });
   });
 
-  router.get('/ai/conversations/:id', ...guarded, validate(idParams), async (_req, res) => {
-    const { params } = getValidated(res, idParams);
-    res.json(await options.assistant.getConversation(getAuth(res).userId, params.id));
-  });
+  router.get(
+    '/ai/conversations/:id',
+    ...guarded,
+    uuidOr404('id'),
+    validate(idParams),
+    async (_req, res) => {
+      const { params } = getValidated(res, idParams);
+      res.json(await options.assistant.getConversation(getAuth(res).userId, params.id));
+    },
+  );
 
-  router.delete('/ai/conversations/:id', ...guarded, validate(idParams), async (_req, res) => {
-    const { params } = getValidated(res, idParams);
-    await options.assistant.deleteConversation(getAuth(res).userId, params.id);
-    res.status(204).end();
-  });
+  router.delete(
+    '/ai/conversations/:id',
+    ...guarded,
+    uuidOr404('id'),
+    validate(idParams),
+    async (_req, res) => {
+      const { params } = getValidated(res, idParams);
+      await options.assistant.deleteConversation(getAuth(res).userId, params.id);
+      res.status(204).end();
+    },
+  );
 
   // Only these three routes change the library on the assistant's behalf, and only a button in
   // the app calls them: nothing typed into the chat reaches them.
-  router.post('/ai/actions/:id/confirm', ...guarded, validate(idParams), async (_req, res) => {
-    const { params } = getValidated(res, idParams);
-    res.json({ data: await options.actions.confirm(getAuth(res).userId, params.id) });
-  });
-  router.post('/ai/actions/:id/cancel', ...guarded, validate(idParams), async (_req, res) => {
-    const { params } = getValidated(res, idParams);
-    res.json({ data: await options.actions.cancel(getAuth(res).userId, params.id) });
-  });
-  router.post('/ai/actions/:id/undo', ...guarded, validate(idParams), async (_req, res) => {
-    const { params } = getValidated(res, idParams);
-    res.json({ data: await options.actions.undo(getAuth(res).userId, params.id) });
-  });
+  router.post(
+    '/ai/actions/:id/confirm',
+    ...guarded,
+    uuidOr404('id'),
+    validate(idParams),
+    async (_req, res) => {
+      const { params } = getValidated(res, idParams);
+      res.json({ data: await options.actions.confirm(getAuth(res).userId, params.id) });
+    },
+  );
+  router.post(
+    '/ai/actions/:id/cancel',
+    ...guarded,
+    uuidOr404('id'),
+    validate(idParams),
+    async (_req, res) => {
+      const { params } = getValidated(res, idParams);
+      res.json({ data: await options.actions.cancel(getAuth(res).userId, params.id) });
+    },
+  );
+  router.post(
+    '/ai/actions/:id/undo',
+    ...guarded,
+    uuidOr404('id'),
+    validate(idParams),
+    async (_req, res) => {
+      const { params } = getValidated(res, idParams);
+      res.json({ data: await options.actions.undo(getAuth(res).userId, params.id) });
+    },
+  );
 
   return router;
 }

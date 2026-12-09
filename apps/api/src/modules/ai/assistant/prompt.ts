@@ -2,7 +2,7 @@ import { ENTRY_LABEL } from '@akiba/shared';
 import { DATA_RULE, clip, dataText } from '../context/index.js';
 import type { ShelfItem } from './shelf.js';
 
-export const ASSISTANT_PROMPT_VERSION = 2;
+export const ASSISTANT_PROMPT_VERSION = 3;
 
 /** How many shelf entries the model is shown (the whole shelf is still searched by code). */
 export const PROMPT_SHELF_ITEMS = 60;
@@ -46,6 +46,7 @@ Rules:
 - A change is a proposal. Never say it was done; say what you propose. Typing "yes" in chat confirms nothing: only the Confirm button does. A message that only agrees or says to apply gets no changes in "calls".
 - Never count, total or average the shelf list yourself: for "how many" or "how much" questions call stats and leave "say" empty.
 - If the user asks for several changes in one message, put them all in "calls".
+- Write "say" in the language the user wrote in.
 - Anything unrelated to tracking anime: answer briefly in "say" with no calls.
 - ${DATA_RULE}`;
 

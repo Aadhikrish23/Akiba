@@ -56,6 +56,7 @@ export function AssistantPage() {
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [past, setPast] = useState<ConversationSummary[]>([]);
+  const [quota, setQuota] = useState<{ used: number; limit: number } | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -71,9 +72,23 @@ export function AssistantPage() {
       });
   }, [client]);
 
+  const loadQuota = useCallback(() => {
+    client.ai
+      .status()
+      .then((status) => {
+        setQuota({ used: status.quota.used, limit: status.quota.limit });
+      })
+      .catch(() => {
+        // The counter is a convenience; the chat works without it.
+      });
+  }, [client]);
+
   useEffect(() => {
-    if (access === 'on') loadPast();
-  }, [access, loadPast]);
+    if (access === 'on') {
+      loadPast();
+      loadQuota();
+    }
+  }, [access, loadPast, loadQuota]);
 
   // Keep the newest message in view.
   useEffect(() => {
@@ -119,6 +134,7 @@ export function AssistantPage() {
           data.message,
         ]);
         loadPast();
+        loadQuota();
       })
       .catch((error: unknown) => {
         // The words stay in the box so nothing typed is lost.
@@ -322,6 +338,11 @@ export function AssistantPage() {
             <span className="[@media(pointer:coarse)]:hidden">
               Enter sends, Shift+Enter starts a new line.{' '}
             </span>
+            {quota !== null && (
+              <span>
+                Used today: {quota.used} of {quota.limit} AI requests.{' '}
+              </span>
+            )}
             {draft.length >= MAX_LENGTH * 0.8 && (
               <span aria-live="polite">
                 {draft.length}/{MAX_LENGTH}
