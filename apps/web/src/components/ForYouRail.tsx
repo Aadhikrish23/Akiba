@@ -269,7 +269,7 @@ export function ForYouRail({
                 onClick={() => {
                   dismiss(item, index);
                 }}
-                className="text-mute justify-self-start text-sm underline underline-offset-4"
+                className="text-mute inline-flex min-h-6 items-center justify-self-start text-sm underline underline-offset-4"
               >
                 Not interested
               </button>

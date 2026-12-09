@@ -24,7 +24,7 @@ export function FloatingAsk() {
       state={SUGGESTS_A_QUESTION.includes(pathname) ? { prompt: SUGGESTED_PROMPT } : undefined}
       aria-label="Ask the assistant"
       data-floating-ask=""
-      className="ai-fab bg-accent text-on-accent fixed right-4 bottom-[calc(88px+env(safe-area-inset-bottom))] z-40 inline-flex min-h-12 items-center gap-2 rounded-full pr-5 pl-4 text-base font-bold shadow-[0_16px_28px_-8px_rgb(0_0_0/0.55)] min-[880px]:right-8 min-[880px]:bottom-8 min-[880px]:min-h-[52px]"
+      className="ai-fab bg-accent text-on-accent fixed right-4 bottom-[calc(88px+env(safe-area-inset-bottom))] z-40 inline-flex size-12 items-center justify-center gap-2 rounded-full text-base min-[880px]:size-auto min-[880px]:pr-5 min-[880px]:pl-4 font-bold shadow-[0_16px_28px_-8px_rgb(0_0_0/0.55)] min-[880px]:right-8 min-[880px]:bottom-8 min-[880px]:min-h-[52px]"
     >
       <svg
         viewBox="0 0 24 24"
@@ -37,7 +37,7 @@ export function FloatingAsk() {
         <path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z" />
         <path d="M8.5 9.5h7M8.5 12.5h4" />
       </svg>
-      Ask
+      <span className="sr-only min-[880px]:not-sr-only">Ask</span>
     </Link>
   );
 }

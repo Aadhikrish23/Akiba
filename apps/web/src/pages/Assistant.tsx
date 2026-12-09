@@ -14,11 +14,12 @@ import { useHeadingFocus, usePageTitle } from '../lib/page';
 const SUGGESTIONS = [
   'What should I watch tonight?',
   'Show my backlog',
-  'Mark Frieren ep 12 watched',
-  'Rate Dandadan 8',
+  'How many shows have I completed?',
+  'What airs next?',
 ] as const;
 
 const MAX_LENGTH = 1000;
+const DRAFT_KEY = 'akiba.assistant.draft';
 
 /** What a failed turn says. The quota and offline cases get their own plain sentences. */
 function failureText(error: unknown): string {
@@ -44,7 +45,12 @@ export function AssistantPage() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [draft, setDraft] = useState(() => {
     const state = location.state as { prompt?: unknown } | null;
-    return typeof state?.prompt === 'string' ? state.prompt : '';
+    if (typeof state?.prompt === 'string') return state.prompt;
+    try {
+      return sessionStorage.getItem(DRAFT_KEY) ?? '';
+    } catch {
+      return '';
+    }
   });
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -76,6 +82,16 @@ export function AssistantPage() {
       el.scrollTo({ top: el.scrollHeight });
     }
   }, [messages, pending]);
+
+  // An unsent message survives a reload; it is cleared once it is sent.
+  useEffect(() => {
+    try {
+      if (draft === '') sessionStorage.removeItem(DRAFT_KEY);
+      else sessionStorage.setItem(DRAFT_KEY, draft);
+    } catch {
+      // Storage can be blocked; the draft then lives only on the page.
+    }
+  }, [draft]);
 
   const send = (text: string) => {
     const message = text.trim();
@@ -303,7 +319,14 @@ export function AssistantPage() {
         />
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p id={`${inputId}-hint`} className="text-mute text-xs">
-            Enter sends, Shift+Enter starts a new line.
+            <span className="[@media(pointer:coarse)]:hidden">
+              Enter sends, Shift+Enter starts a new line.{' '}
+            </span>
+            {draft.length >= MAX_LENGTH * 0.8 && (
+              <span aria-live="polite">
+                {draft.length}/{MAX_LENGTH}
+              </span>
+            )}
           </p>
           <Button variant="primary" type="submit" busy={pending} disabled={draft.trim() === ''}>
             Send

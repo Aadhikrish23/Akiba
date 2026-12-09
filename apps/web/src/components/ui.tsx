@@ -119,7 +119,7 @@ export function Button({
         : variant === 'subtle'
           ? // A small secondary action with an icon: still a 44px target, but quieter than outline.
             'text-sm inline-flex h-11 items-center gap-2 rounded-full pr-4 pl-3.5 border-[1.5px] border-rule bg-raised text-ink hover:border-ink hover:bg-raised-2'
-          : 'text-base underline underline-offset-4';
+          : 'text-base underline underline-offset-4 inline-flex min-h-6 items-center';
   const base = 'font-medium disabled:opacity-60 cursor-pointer';
   return (
     <button

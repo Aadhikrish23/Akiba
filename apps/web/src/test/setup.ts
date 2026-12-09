@@ -8,5 +8,6 @@ configure({ asyncUtilTimeout: 3_000 });
 afterEach(() => {
   cleanup();
   window.localStorage.clear();
+  window.sessionStorage.clear();
   window.history.replaceState(null, '', '/');
 });

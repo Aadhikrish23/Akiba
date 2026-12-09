@@ -8,7 +8,7 @@ import type {
 } from '@akiba/shared';
 import type { DbClient } from '../../db/index.js';
 import { invalidCursor, notFound } from '../../lib/errors.js';
-import { episodesAired } from '../library/view.js';
+import { AIRING_ROWS_FOR_COUNT, episodesAired } from '../library/view.js';
 import { cardSelect, toCard } from '../titles/catalog.js';
 import { decodeCursor, encodeCursor } from '../titles/cursor.js';
 import { toVoiceActors, voiceActorSelect } from './characters.js';
@@ -66,7 +66,7 @@ export function createExploreService(options: { readonly db: DbClient }): Explor
         startDate: true,
         airingEpisodes: {
           orderBy: { episodeNumber: 'desc' },
-          take: 1,
+          take: AIRING_ROWS_FOR_COUNT,
           select: { episodeNumber: true, airsAt: true },
         },
       },

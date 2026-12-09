@@ -234,8 +234,8 @@ describe('Assistant: chat', () => {
     for (const text of [
       'What should I watch tonight?',
       'Show my backlog',
-      'Mark Frieren ep 12 watched',
-      'Rate Dandadan 8',
+      'How many shows have I completed?',
+      'What airs next?',
     ]) {
       expect(screen.getByRole('button', { name: text })).toBeTruthy();
     }
@@ -479,7 +479,7 @@ describe('Assistant: earlier chats', () => {
       expect(screen.queryByRole('region', { name: 'Change applied' })).toBeNull();
     });
     expect(screen.queryByText('Earlier chats')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Rate Dandadan 8' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'What airs next?' })).toBeTruthy();
   });
 });
 

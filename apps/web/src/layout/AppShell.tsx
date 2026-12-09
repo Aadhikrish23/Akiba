@@ -174,7 +174,7 @@ export function AppShell() {
               </Button>
             </div>
           </header>
-          <div className="min-w-0 pb-36 min-[880px]:pb-20">
+          <div className="min-w-0 pb-40 min-[880px]:pb-28">
             {!state.user.emailVerified && <VerifyBanner />}
             {signOutError !== null && (
               <div style={{ padding: '16px var(--gutter) 0' }}>
