@@ -212,7 +212,7 @@ export function DiscoverPage() {
             small underlined link lost at the edge of the page. */}
         <Link
           to="/discover/season"
-          className="border-rule bg-raised text-ink hover:border-ink hover:bg-raised-2 inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] pr-4 pl-3.5 text-sm font-medium"
+          className="ui-btn border-rule bg-raised text-ink hover:border-ink hover:bg-raised-2 inline-flex min-h-11 items-center gap-2 rounded-full border-[1.5px] pr-4 pl-3.5 text-sm font-medium"
         >
           <svg
             viewBox="0 0 24 24"
@@ -236,7 +236,7 @@ export function DiscoverPage() {
         role="search"
         aria-label="Find titles"
         onSubmit={submit}
-        className="grid max-w-5xl gap-4"
+        className="grid gap-4"
       >
         <SearchField
           label="Search by name"
@@ -349,10 +349,11 @@ export function DiscoverPage() {
       {!searching && <ViewTabs view={view} onChoose={chooseView} />}
 
       <div
+        key={forYou ? 'for-you' : 'browse'}
         id="discover-panel"
         role={searching ? undefined : 'tabpanel'}
         aria-labelledby={searching ? undefined : `discover-tab-${view}`}
-        className="grid gap-4"
+        className="route-in grid gap-4"
       >
         {forYou ? (
           <ForYouRail
@@ -413,7 +414,7 @@ function ViewTabs({ view, onChoose }: { view: View; onChoose: (view: View) => vo
               onChoose(tab.view);
             }}
             onKeyDown={onKeyDown}
-            className={`min-h-10 cursor-pointer rounded-full px-5 text-sm font-bold ${
+            className={`ui-field min-h-10 cursor-pointer rounded-full px-5 text-sm font-bold ${
               on ? 'bg-accent text-on-accent' : 'text-mute hover:text-ink'
             }`}
           >

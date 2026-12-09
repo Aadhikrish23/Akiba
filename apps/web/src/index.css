@@ -738,7 +738,7 @@
     }
     .brief__body {
       margin-top: 8px;
-      min-height: 4.6rem;
+      min-height: 6.6rem;
       font-size: 0.875rem;
       line-height: 1.4;
     }
@@ -756,6 +756,44 @@
       -webkit-line-clamp: 4;
       -webkit-box-orient: vertical;
       overflow: hidden;
+    }
+    .brief__synopsis[data-open='true'] {
+      display: block;
+      -webkit-line-clamp: unset;
+    }
+    .brief__hint {
+      margin-top: 2px !important;
+      font-size: 0.8125rem;
+      opacity: 0.75;
+    }
+    .brief__more,
+    .brief__retry {
+      appearance: none;
+      cursor: pointer;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      padding: 2px 0;
+      min-height: 24px;
+      font: 700 0.78rem var(--sans);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    .brief__skeleton {
+      display: grid;
+      gap: 7px;
+      padding-top: 4px;
+    }
+    .brief__skeleton span {
+      height: 0.7rem;
+      border-radius: 999px;
+      background: color-mix(in oklch, var(--stub-ink) 16%, transparent);
+    }
+    .brief__skeleton span:nth-child(1) {
+      width: 42%;
+    }
+    .brief__skeleton span:nth-child(3) {
+      width: 70%;
     }
     .brief__reveal {
       margin-top: 6px;
@@ -855,6 +893,79 @@
     }
   }
 
+  /* ── Home board: a ticket drags by its body; "Make featured" is a real button ───────────── */
+  .board-card {
+    cursor: grab;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .board-card img {
+    pointer-events: none;
+  }
+  .board-card input {
+    user-select: text;
+  }
+  .board-card a,
+  .board-card button {
+    cursor: pointer;
+  }
+  .board-card [data-grip] {
+    cursor: grab;
+  }
+  [data-arranging='true'],
+  [data-arranging='true'] * {
+    cursor: grabbing !important;
+  }
+  .board-card__face {
+    transition:
+      transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      scale 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      rotate 220ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 150ms ease-out;
+  }
+  @media (hover: hover) {
+    div:not([data-arranging]) > .board-card:not([data-dragging]):hover > .board-card__face {
+      transform: translateY(-2px);
+    }
+  }
+  .feature-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px 0 13px;
+    border: 1.5px solid var(--rule);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink);
+    font: 600 0.875rem/1 var(--sans);
+    cursor: pointer;
+    transition:
+      border-color 150ms ease-out,
+      background-color 150ms ease-out,
+      transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .feature-btn__star {
+    transition:
+      fill 150ms ease-out,
+      stroke 150ms ease-out,
+      transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .feature-btn:hover,
+  .feature-btn:focus-visible {
+    border-color: var(--accent);
+    background: color-mix(in oklch, var(--accent) 9%, transparent);
+  }
+  .feature-btn:hover .feature-btn__star,
+  .feature-btn:focus-visible .feature-btn__star {
+    fill: var(--accent);
+    stroke: var(--accent);
+    transform: rotate(72deg) scale(1.12);
+  }
+  .feature-btn:active {
+    transform: scale(0.97);
+  }
+
   /* ── Poster ticket: a cover with a perforated stub underneath (Discover, lists) ────────── */
   .poster {
     position: relative;
@@ -879,6 +990,84 @@
   }
   .poster:hover .poster__cover img {
     transform: scale(1.05);
+  }
+  /* Equal-height tickets in a row: the stub takes the spare height. */
+  .poster {
+    height: 100%;
+    grid-template-rows: auto 1fr;
+  }
+  .poster__cover img[data-fade] {
+    transition:
+      transform 0.45s cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .poster__cover img[data-fade]:not([data-loaded]) {
+    opacity: 0;
+  }
+  @media (hover: hover) {
+    .poster {
+      transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    .poster:hover {
+      transform: translateY(-3px);
+    }
+  }
+  .poster:active {
+    transform: scale(0.985);
+  }
+  /* Soft route change, menus opening, buttons and fields answering the pointer. */
+  .route-in {
+    animation: ui-rise 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  .ui-pop {
+    transform-origin: top left;
+    animation: ui-pop 160ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  .ui-btn {
+    transition:
+      background-color 150ms,
+      border-color 150ms,
+      color 150ms,
+      transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .ui-btn:active:not([aria-disabled='true']):not(:disabled) {
+    transform: scale(0.97);
+  }
+  .ui-field {
+    transition:
+      border-color 150ms,
+      background-color 150ms,
+      color 150ms;
+  }
+  .ui-nav {
+    transition:
+      background-color 150ms,
+      color 150ms,
+      transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .ui-nav:active {
+    transform: scale(0.96);
+  }
+  .ui-nav-logo {
+    transition:
+      rotate 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .ui-nav-logo:hover {
+    rotate: 0deg;
+    transform: scale(1.04);
+  }
+  @keyframes ui-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes ui-pop {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
   }
   .poster__stub {
     position: relative;
@@ -1407,6 +1596,38 @@
     .mchip--aired {
       outline-width: 1.5px;
     }
+  }
+
+  /* Schedule: the weekday row stays put while the grid scrolls (overflow: clip keeps the rounded
+     corners without making the table a scroll container, which would break sticky), and today's
+     number pill takes no extra height, so today's chips sit level with the other days. */
+  .mgrid {
+    overflow: clip;
+  }
+  .mgrid th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .mday {
+    transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .mday__num {
+    min-height: 25px;
+  }
+  .mday--today .mday__num span {
+    padding: 2px 9px 1px;
+  }
+  @media (max-width: 879px) {
+    .mday__num {
+      min-height: 21px;
+    }
+    .mday--today .mday__num span {
+      padding: 1px 7px 1px;
+    }
+  }
+  .sched-swap {
+    animation: ui-rise 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
   /* ---- One tile for a whole show: a stack of covers (Discover, Library) ---- */

@@ -283,14 +283,18 @@ export function InboxPage() {
             {items.length} {items.length === 1 ? 'notification' : 'notifications'} shown,{' '}
             {unreadHere} unread
           </p>
-          <ul aria-label="Notifications" className="grid list-none gap-3 p-0">
+          <ul
+            key={filter}
+            aria-label="Notifications"
+            className="sched-swap grid list-none gap-3 p-0"
+          >
             {items.map((item) => {
               const name = displayTitle(item.title);
               const isNew = item.readAt === null;
               return (
                 <li key={item.id}>
                   <article
-                    className={`bg-raised grid grid-cols-[48px_1fr] gap-4 rounded-md border p-3 ${isNew ? 'border-ink' : 'border-rule'}`}
+                    className={`bg-raised grid grid-cols-[48px_minmax(0,1fr)] gap-4 rounded-md border p-3 transition-colors duration-200 ${isNew ? 'border-ink' : 'border-rule'}`}
                   >
                     <div className="bg-raised-2 aspect-[2/3] overflow-hidden rounded-sm">
                       {item.title.coverUrl !== null && (
@@ -304,7 +308,7 @@ export function InboxPage() {
                       )}
                     </div>
                     <div className="grid content-start gap-1.5">
-                      <h2 className="h-sub">
+                      <h2 className="h-sub [overflow-wrap:anywhere]">
                         <Link
                           to={`/title/${item.title.id}`}
                           className="underline-offset-4 hover:underline"

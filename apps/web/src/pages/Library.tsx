@@ -14,7 +14,7 @@ import { useAuth } from '../auth/AuthContext';
 import { LibraryPoster, LibraryRow } from '../components/EntryParts';
 import { FranchiseTile } from '../components/FranchiseTile';
 import { GridSkeleton } from '../components/TitleResults';
-import { Button, Field, Notice, Select } from '../components/ui';
+import { Button, Notice, SearchField, Select } from '../components/ui';
 import { groupByFranchise, type Grouped } from '../lib/franchise';
 import { useEntryList } from '../lib/library';
 import { usePageTitle } from '../lib/page';
@@ -172,11 +172,14 @@ export function LibraryPage() {
             onClick={() => {
               update({ tab: value });
             }}
-            className={`min-h-10 shrink-0 cursor-pointer rounded-full px-3 py-2 min-[560px]:px-4 text-sm whitespace-nowrap ${tab === value ? 'bg-ink text-paper font-bold' : 'text-mute hover:text-ink'}`}
+            className={`ui-nav min-h-10 shrink-0 cursor-pointer rounded-full px-3 py-2 text-sm whitespace-nowrap min-[560px]:px-4 ${tab === value ? 'bg-ink text-paper font-bold' : 'text-mute hover:text-ink'}`}
           >
             {TAB_LABEL(value)}
             {count(value) !== null && (
-              <span className="text-mute tabular-nums"> {count(value)}</span>
+              <span className={`tabular-nums ${tab === value ? 'text-paper/75' : 'text-mute'}`}>
+                {' '}
+                {count(value)}
+              </span>
             )}
           </button>
         ))}
@@ -191,38 +194,45 @@ export function LibraryPage() {
         }}
         className="flex flex-wrap items-end gap-3"
       >
-        <div className="min-w-[12rem] flex-1">
-          <Field
+        <div className="min-w-[12rem] basis-full min-[880px]:basis-0 min-[880px]:flex-1">
+          <SearchField
             label="Search your library"
-            type="search"
             value={draft}
             autoComplete="off"
             onChange={(event) => {
               setDraft(event.target.value);
             }}
+            onClear={() => {
+              setDraft('');
+              update({ q: '' });
+            }}
           />
         </div>
-        <Select
-          label="Format"
-          anyLabel="Any format"
-          value={format ?? ''}
-          options={TITLE_KINDS.map((value) => ({ value, label: KIND_LABEL[value] }))}
-          onChange={(event) => {
-            update({ format: event.target.value });
-          }}
-        />
-        <Select
-          label="Sort by"
-          anyLabel="Recently updated"
-          value={sort === 'updated' ? '' : sort}
-          options={LIBRARY_SORTS.filter((value) => value !== 'updated').map((value) => ({
-            value,
-            label: SORT_LABEL[value],
-          }))}
-          onChange={(event) => {
-            update({ sort: event.target.value });
-          }}
-        />
+        <div className="min-w-[9rem] flex-1 min-[880px]:flex-none">
+          <Select
+            label="Format"
+            anyLabel="Any format"
+            value={format ?? ''}
+            options={TITLE_KINDS.map((value) => ({ value, label: KIND_LABEL[value] }))}
+            onChange={(event) => {
+              update({ format: event.target.value });
+            }}
+          />
+        </div>
+        <div className="min-w-[9rem] flex-1 min-[880px]:flex-none">
+          <Select
+            label="Sort by"
+            anyLabel="Recently updated"
+            value={sort === 'updated' ? '' : sort}
+            options={LIBRARY_SORTS.filter((value) => value !== 'updated').map((value) => ({
+              value,
+              label: SORT_LABEL[value],
+            }))}
+            onChange={(event) => {
+              update({ sort: event.target.value });
+            }}
+          />
+        </div>
         <fieldset className="grid gap-1.5">
           <legend className="text-sm font-medium">Layout</legend>
           <div className="flex h-11 items-center gap-4">
@@ -279,7 +289,7 @@ export function LibraryPage() {
               {state.items.length} {state.items.length === 1 ? 'title' : 'titles'} shown
             </p>
             {view === 'list' ? (
-              <ul aria-label="Library" className="list-none p-0">
+              <ul key="list" aria-label="Library" className="sched-swap list-none p-0">
                 {groups.map((group) =>
                   group.kind === 'one' ? (
                     <LibraryRow key={group.key} entry={group.item} />
@@ -292,8 +302,9 @@ export function LibraryPage() {
               </ul>
             ) : (
               <ul
+                key="grid"
                 aria-label="Library"
-                className="grid list-none gap-x-4 gap-y-10 min-[560px]:gap-x-7 p-0"
+                className="sched-swap grid list-none gap-x-4 gap-y-10 p-0 min-[560px]:gap-x-7"
                 style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 160px), 1fr))' }}
               >
                 {groups.map((group) =>

@@ -36,7 +36,7 @@ function readMode(): Mode {
 }
 
 const selectClass =
-  'border-rule bg-raised text-ink h-11 min-w-0 flex-1 rounded-md border px-3 text-base min-[880px]:flex-none';
+  'ui-field border-rule bg-raised text-ink h-11 min-w-0 flex-1 rounded-md border px-3 text-base min-[880px]:flex-none';
 
 function Chevron({ direction }: { direction: 'left' | 'right' }) {
   return (
@@ -213,7 +213,7 @@ export function SchedulePage() {
       )}
 
       <section aria-labelledby="week-heading" className="grid gap-4">
-        <h2 id="week-heading" className="h-section flex flex-wrap items-baseline gap-x-4">
+        <h2 id="week-heading" className="h-section flex flex-wrap items-baseline gap-x-4 gap-y-1">
           {mode === 'week' ? 'The week' : 'The month'}
           <small className="text-mute font-sans text-sm font-normal tracking-normal normal-case">
             Times are broadcast time: 25:00 is 1 am the next morning.
@@ -238,7 +238,7 @@ export function SchedulePage() {
                   }}
                   className="peer absolute inset-0 cursor-pointer opacity-0"
                 />
-                <span className="text-mute peer-checked:bg-ink peer-checked:text-paper peer-focus-visible:outline-accent block rounded-full px-5 py-2 text-center text-sm font-bold capitalize peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2">
+                <span className="text-mute ui-nav peer-checked:bg-ink peer-checked:text-paper peer-focus-visible:outline-accent block rounded-full px-5 py-2 text-center text-sm font-bold capitalize peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2">
                   {value}
                 </span>
               </label>
@@ -369,7 +369,7 @@ export function SchedulePage() {
         )}
 
         {load.phase === 'ready' && mode === 'month' && (
-          <div className="grid items-start gap-6 min-[1181px]:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="sched-swap grid items-start gap-6 min-[1181px]:grid-cols-[minmax(0,1fr)_340px]">
             <MonthGrid
               start={monday}
               weeks={month.weeks}
@@ -400,13 +400,16 @@ export function SchedulePage() {
         {load.phase === 'ready' && mode === 'week' && slots.length > 0 && (
           <>
             {/* Wide screens: the timetable. */}
-            <table className="border-rule hidden w-full table-fixed border-separate border-spacing-0 overflow-hidden rounded-lg border min-[880px]:table">
+            <table className="border-rule hidden w-full table-fixed border-separate border-spacing-0 overflow-clip rounded-lg border min-[880px]:table sched-swap">
               <caption className="sr-only">
                 Weekly airing schedule for the shows on your list, in broadcast time
               </caption>
               <thead>
                 <tr>
-                  <th scope="col" className="bg-raised border-rule w-24 border-r border-b">
+                  <th
+                    scope="col"
+                    className="bg-raised border-rule sticky top-0 z-10 w-24 border-r border-b"
+                  >
                     <span className="sr-only">Time of night</span>
                   </th>
                   {DAY_NAMES.map((name, index) => {
@@ -416,7 +419,7 @@ export function SchedulePage() {
                       <th
                         key={name}
                         scope="col"
-                        className={`border-rule border-r border-b px-3 pt-3 pb-2 text-left font-normal last:border-r-0 ${
+                        className={`border-rule sticky top-0 z-10 border-r border-b px-3 pt-3 pb-2 text-left font-normal last:border-r-0 ${
                           isToday ? 'bg-ink text-paper' : 'bg-raised'
                         }`}
                       >
@@ -485,8 +488,12 @@ export function SchedulePage() {
             </table>
 
             {/* Phones: a day at a time. */}
-            <div className="grid gap-4 min-[880px]:hidden">
-              <div role="tablist" aria-label="Day of the week" className="grid grid-cols-7 gap-1">
+            <div className="sched-swap grid gap-4 min-[880px]:hidden">
+              <div
+                role="tablist"
+                aria-label="Day of the week"
+                className="bg-paper sticky top-0 z-10 -mx-[var(--gutter)] grid grid-cols-7 gap-1 px-[var(--gutter)] py-2"
+              >
                 {DAY_NAMES.map((name, index) => {
                   const dayCount = slotsFor(index).length;
                   const active = selectedIndex === index;
@@ -499,7 +506,7 @@ export function SchedulePage() {
                       onClick={() => {
                         setPicked(addDays(monday, index));
                       }}
-                      className={`border-rule grid min-h-16 cursor-pointer content-center justify-items-center gap-0.5 rounded-lg border-[1.5px] ${
+                      className={`ui-btn border-rule grid min-h-16 cursor-pointer content-center justify-items-center gap-0.5 rounded-lg border-[1.5px] ${
                         active ? 'bg-ink text-paper border-ink' : 'bg-raised'
                       }`}
                     >

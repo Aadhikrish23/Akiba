@@ -1,8 +1,17 @@
 import type { TitleCard } from '@akiba/shared';
+import { useState } from 'react';
 import { Link } from 'react-router';
 import { ENTRY_LABEL, displayTitle, metaLine } from '../lib/titles';
 import { stockFor } from '../lib/stock';
 import { CoverTick } from './CoverTick';
+
+/** Cover images fade in once decoded (CSS keys off `data-loaded`); a cached one shows at once. */
+function reveal(event: { currentTarget: HTMLImageElement }) {
+  event.currentTarget.dataset['loaded'] = '';
+}
+function settled(img: HTMLImageElement | null) {
+  if (img?.complete === true) img.dataset['loaded'] = '';
+}
 
 /**
  * Poster ticket (doc 08 §3): a 2:3 cover with a perforated stub under it, name and meta on the
@@ -14,13 +23,14 @@ import { CoverTick } from './CoverTick';
 export function PosterCard({ title }: { title: TitleCard }) {
   const name = displayTitle(title);
   const stock = stockFor(title);
+  const [broken, setBroken] = useState(false);
   return (
     <article
       className="poster has-[:focus-visible]:outline-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4"
       style={{ '--stock': stock } as React.CSSProperties}
     >
       <div className="poster__cover">
-        {title.coverUrl === null ? (
+        {title.coverUrl === null || broken ? (
           <div
             className="font-display text-stub-ink grid h-full place-items-center p-3 text-center text-xl leading-none font-extrabold uppercase"
             style={{ background: stock }}
@@ -28,7 +38,18 @@ export function PosterCard({ title }: { title: TitleCard }) {
             {name}
           </div>
         ) : (
-          <img src={title.coverUrl} alt="" loading="lazy" decoding="async" />
+          <img
+            src={title.coverUrl}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            data-fade=""
+            ref={settled}
+            onLoad={reveal}
+            onError={() => {
+              setBroken(true);
+            }}
+          />
         )}
         {title.libraryStatus === 'completed' ? (
           <CoverTick />
