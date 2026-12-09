@@ -190,7 +190,7 @@ export function AssistantPage() {
         <h1
           ref={heading}
           tabIndex={-1}
-          className="font-serif text-2xl font-semibold tracking-tight focus-visible:outline-none"
+          className="h-page focus-visible:outline-accent focus-visible:outline-2 focus-visible:outline-offset-4"
         >
           Assistant
         </h1>
@@ -212,12 +212,12 @@ export function AssistantPage() {
   }
 
   return (
-    <div className="grid max-w-[900px] gap-6">
-      <header className="flex flex-wrap items-baseline justify-between gap-3">
+    <div className="mx-auto grid w-full max-w-[860px] gap-5">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <h1
           ref={heading}
           tabIndex={-1}
-          className="font-serif text-2xl font-semibold tracking-tight focus-visible:outline-none"
+          className="h-page focus-visible:outline-accent focus-visible:outline-2 focus-visible:outline-offset-4"
         >
           Assistant
         </h1>
@@ -227,7 +227,7 @@ export function AssistantPage() {
           </Button>
         )}
       </header>
-      <p className="text-mute max-w-[60ch] text-sm">
+      <p className="text-mute max-w-[60ch] text-sm leading-relaxed">
         Ask about your list or what to watch. If you ask for a change, I prepare it and you press
         Confirm. Nothing changes by just typing “yes”.
       </p>
@@ -239,11 +239,11 @@ export function AssistantPage() {
         aria-live="polite"
         aria-relevant="additions"
         aria-label="Conversation"
-        className="grid content-start gap-4"
+        className="border-rule bg-raised/40 grid max-h-[min(58vh,560px)] min-h-[220px] content-start gap-4 overflow-y-auto rounded-sm border p-4"
       >
         {messages.length === 0 && !pending && (
           <section aria-label="Suggestions" className="grid gap-3">
-            <p className="text-mute text-sm">Try one of these:</p>
+            <p className="text-mute text-sm">Try one of these</p>
             <ul className="flex list-none flex-wrap gap-2 p-0">
               {SUGGESTIONS.map((text) => (
                 <li key={text}>
@@ -269,7 +269,12 @@ export function AssistantPage() {
           />
         ))}
         {pending && (
-          <p role="status" className="text-mute text-sm motion-safe:animate-pulse">
+          <p role="status" className="text-mute ai-rise flex items-center gap-2 text-sm">
+            <span aria-hidden="true" className="ai-dots">
+              <i />
+              <i />
+              <i />
+            </span>
             Thinking…
           </p>
         )}
@@ -279,7 +284,7 @@ export function AssistantPage() {
       {failure !== null && <Notice tone="error">{failure}</Notice>}
 
       <form onSubmit={submit} className="grid gap-2">
-        <label htmlFor={inputId} className="text-sm font-medium">
+        <label htmlFor={inputId} className="sr-only">
           Message
         </label>
         <textarea
@@ -293,12 +298,13 @@ export function AssistantPage() {
           }}
           onKeyDown={onKey}
           aria-describedby={`${inputId}-hint`}
-          className="border-rule bg-raised text-ink w-full resize-y rounded-sm border px-3 py-2 text-base"
+          placeholder="Ask about your list or what to watch…"
+          className="border-rule bg-raised text-ink focus-visible:border-accent placeholder:text-mute w-full resize-none rounded-sm border px-3 py-2.5 text-base transition-colors duration-150"
         />
-        <p id={`${inputId}-hint`} className="text-mute text-xs">
-          Enter sends, Shift+Enter starts a new line.
-        </p>
-        <div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p id={`${inputId}-hint`} className="text-mute text-xs">
+            Enter sends, Shift+Enter starts a new line.
+          </p>
           <Button variant="primary" type="submit" busy={pending} disabled={draft.trim() === ''}>
             Send
           </Button>
@@ -307,7 +313,7 @@ export function AssistantPage() {
 
       {past.length > 0 && (
         <section aria-labelledby="earlier-heading" className="border-rule grid gap-3 border-t pt-4">
-          <h2 id="earlier-heading" className="font-serif text-xl font-semibold">
+          <h2 id="earlier-heading" className="h-section">
             Earlier chats
           </h2>
           <p className="text-mute text-sm">Chats are kept for 30 days, then removed.</p>
@@ -372,11 +378,11 @@ function MessageView({
   return (
     <article
       aria-label={mine ? 'You said' : 'Assistant said'}
-      className={`grid gap-3 ${mine ? 'justify-items-end' : ''}`}
+      className={`ai-rise grid gap-3 ${mine ? 'justify-items-end' : ''}`}
     >
       <p
-        className={`max-w-[65ch] rounded-sm border px-4 py-3 text-base whitespace-pre-line ${
-          mine ? 'border-ink bg-raised' : 'border-rule'
+        className={`max-w-[65ch] rounded-sm border px-4 py-3 text-base leading-relaxed whitespace-pre-line ${
+          mine ? 'border-accent/60 bg-raised' : 'border-rule bg-paper border-l-accent border-l-2'
         }`}
       >
         {message.content}

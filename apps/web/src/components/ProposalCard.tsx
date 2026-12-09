@@ -88,15 +88,16 @@ export function ProposalCard({
 
   return (
     <section
+      key={action.status}
       aria-labelledby={headingId}
       data-status={action.status}
-      className="border-rule bg-raised grid gap-3 rounded-sm border p-4"
+      className="border-rule bg-raised ai-rise data-[status=confirmed]:border-accent/70 grid w-full max-w-[65ch] gap-3 rounded-sm border p-4 transition-colors duration-300"
     >
       <h3
         id={headingId}
         ref={heading}
         tabIndex={-1}
-        className="font-serif text-base font-semibold focus-visible:outline-none"
+        className="h-item focus-visible:outline-accent focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         {HEADING[action.status]}
       </h3>

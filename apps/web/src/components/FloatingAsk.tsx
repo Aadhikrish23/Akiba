@@ -24,7 +24,7 @@ export function FloatingAsk() {
       state={SUGGESTS_A_QUESTION.includes(pathname) ? { prompt: SUGGESTED_PROMPT } : undefined}
       aria-label="Ask the assistant"
       data-floating-ask=""
-      className="bg-accent text-on-accent fixed right-4 bottom-[calc(88px+env(safe-area-inset-bottom))] z-40 inline-flex min-h-12 items-center gap-2 rounded-full pr-5 pl-4 text-base font-bold shadow-[0_16px_28px_-8px_rgb(0_0_0/0.55)] min-[880px]:right-8 min-[880px]:bottom-8 min-[880px]:min-h-[52px]"
+      className="ai-fab bg-accent text-on-accent fixed right-4 bottom-[calc(88px+env(safe-area-inset-bottom))] z-40 inline-flex min-h-12 items-center gap-2 rounded-full pr-5 pl-4 text-base font-bold shadow-[0_16px_28px_-8px_rgb(0_0_0/0.55)] min-[880px]:right-8 min-[880px]:bottom-8 min-[880px]:min-h-[52px]"
     >
       <svg
         viewBox="0 0 24 24"
