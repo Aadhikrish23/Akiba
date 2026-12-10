@@ -1,7 +1,7 @@
 import type { LibraryEntry } from '@akiba/shared';
-import { useRoll } from '../lib/motion';
+import { tearStub, useRoll } from '../lib/motion';
 import { Finished } from './Finished';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useEntryProgress } from '../lib/progress';
 import { stockFor } from '../lib/stock';
@@ -36,8 +36,12 @@ export function Ticket({
   const fraction = total === null || total === 0 ? 0.5 : Math.min(1, track.progress / total);
   const roll = useRoll<HTMLSpanElement>(track.progress);
   const [stamp, setStamp] = useState({ count: 0, at: '' });
+  const stub = useRef<HTMLDivElement>(null);
+  /** Where a press on the stub began, and whether it has already torn (so its click is ignored). */
+  const press = useRef<{ x: number; y: number; torn: boolean } | null>(null);
 
   const onPlus = () => {
+    if (stub.current !== null) tearStub(stub.current);
     setStamp((current) => ({
       count: current.count + 1,
       at: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -61,6 +65,7 @@ export function Ticket({
       <div
         className={`ticket ticket--${size}`}
         style={style}
+        data-complete={track.status === 'completed' ? 'true' : undefined}
         data-jolt={stamp.count === 0 ? undefined : stamp.count % 2 === 0 ? 'a' : 'b'}
       >
         <div className="ticket__cover">
@@ -110,7 +115,33 @@ export function Ticket({
             </p>
           </div>
         </div>
-        <div className="ticket__stub">
+        {/* A tap or a short flick anywhere on the stub is +1; the +1 button is the keyboard way. */}
+        <div
+          className="ticket__stub"
+          ref={stub}
+          data-no-drag=""
+          data-tearable={track.canAdvance ? 'true' : undefined}
+          onPointerDown={(event) => {
+            press.current = { x: event.clientX, y: event.clientY, torn: false };
+          }}
+          onPointerMove={(event) => {
+            const from = press.current;
+            if (from === null || from.torn || event.buttons === 0 || !track.canAdvance) return;
+            const x = Math.max(0, event.clientX - from.x);
+            if (Math.hypot(x, event.clientY - from.y) > 34) {
+              from.torn = true;
+              onPlus();
+            }
+          }}
+          onClick={(event) => {
+            const target = event.target as Element;
+            // The episode picker is a portal: its clicks bubble here in React but not in the DOM.
+            if (!event.currentTarget.contains(target)) return;
+            if (press.current?.torn === true || !track.canAdvance) return;
+            if (target.closest('button, input, a') !== null) return;
+            onPlus();
+          }}
+        >
           <p
             className="ticket__num"
             data-testid="episode-count"

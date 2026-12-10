@@ -1867,3 +1867,120 @@
     padding-block: 0.7em;
   }
 }
+
+/* ── Cinema Home: paper tickets, the featured one on its artwork, a stub that tears off ─────── */
+@layer components {
+  .ticket-wrap {
+    position: relative;
+  }
+  .board-card .ticket {
+    --ticket-paper: oklch(95.5% 0.022 90);
+    --notch: var(--paper);
+    background: var(--ticket-paper);
+  }
+  .board-card .ticket::before,
+  .board-card .ticket::after {
+    background: var(--notch);
+  }
+  .board-card .ticket[data-complete='true'] {
+    --ticket-paper: oklch(91% 0.11 90);
+  }
+  .board-card .ticket__stub,
+  .ticket__torn {
+    background: var(--ticket-paper, oklch(95.5% 0.022 90));
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  }
+  .ticket__stub[data-tearable='true'] {
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    transform-origin: 0 100%;
+  }
+  .ticket__torn {
+    position: absolute;
+    z-index: 20;
+    margin: 0;
+    pointer-events: none;
+    transform-origin: 0 100%;
+    box-shadow: 0 12px 24px oklch(0% 0 0 / 0.35);
+  }
+  .screen {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    align-content: end;
+    min-height: clamp(340px, 46vh, 500px);
+    overflow: hidden;
+    border-radius: 18px;
+    padding: 64px clamp(12px, 2.4vw, 28px) 14px;
+    background: oklch(14% 0.03 265);
+  }
+  .screen__art {
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 25%;
+    animation: screen-in 1.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  @keyframes screen-in {
+    from {
+      opacity: 0;
+      transform: scale(1.12);
+    }
+  }
+  .screen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(0deg, oklch(12% 0.03 265 / 0.95) 12%, transparent 75%);
+  }
+  .board-card .screen .ticket {
+    --notch: oklch(14% 0.03 265);
+    max-width: 920px;
+  }
+  /* Narrow featured ticket: the stub moves to the bottom, where a thumb is. */
+  @container (max-width: 599px) {
+    .ticket.ticket--hero {
+      grid-template-columns: var(--cover) minmax(0, 1fr);
+    }
+    .ticket--hero .ticket__stub {
+      grid-column: 1 / -1;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      justify-items: end;
+      padding: 10px 18px;
+      border-top: 2.5px dashed color-mix(in oklch, var(--stub-ink) 45%, transparent);
+      border-radius: 0 0 var(--radius-md) var(--radius-md);
+      transform-origin: 0 0;
+    }
+    .ticket--hero .ticket__num {
+      justify-self: start;
+    }
+    .ticket--hero .ticket__perf,
+    .ticket--hero::before,
+    .ticket--hero::after {
+      display: none;
+    }
+    .ticket--hero .ticket__cover {
+      border-radius: var(--radius-md) 0 0 0;
+    }
+    .ticket--hero .ticket__stamp {
+      right: 12px;
+      bottom: 90px;
+    }
+    .screen {
+      min-height: 0;
+    }
+  }
+}
+
+/* Unlayered on purpose: these sit on dark artwork in both themes, so they beat the utilities. */
+.screen [data-grip],
+.screen [data-grip] + span,
+.screen .feature-btn {
+  color: oklch(95% 0.012 90);
+}

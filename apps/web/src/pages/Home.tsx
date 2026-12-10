@@ -64,13 +64,7 @@ export function HomePage() {
   }, [client]);
 
   return (
-    <div
-      className={`grid gap-8 ${
-        aired.length > 0
-          ? 'min-[1180px]:grid-cols-[minmax(0,1fr)_340px] min-[1180px]:gap-12'
-          : 'max-w-[1040px]'
-      }`}
-    >
+    <div className="grid max-w-[1180px] gap-8 overflow-x-clip">
       <div className="grid min-w-0 content-start gap-8">
         <div className="grid gap-3">
           <h1 className="h-page">
@@ -122,57 +116,56 @@ export function HomePage() {
           )}
           {entries !== null && entries.length > 0 && <HomeBoard entries={entries} />}
         </section>
+        {aired.length > 0 && (
+          <aside aria-labelledby="aired-heading" className="grid content-start gap-4">
+            <h2 id="aired-heading" className="h-section flex items-baseline gap-3">
+              Aired for you
+              <Link
+                to="/inbox"
+                className="tap text-mute ml-auto justify-end font-sans text-sm font-medium tracking-normal normal-case underline underline-offset-4"
+              >
+                Inbox
+              </Link>
+            </h2>
+            <ul className="grid list-none gap-2.5 p-0 min-[640px]:grid-cols-2 min-[1100px]:grid-cols-4">
+              {aired.map((note) => (
+                <li
+                  key={note.id}
+                  className="border-rule bg-raised relative grid grid-cols-[44px_1fr_auto] items-center gap-3 rounded-md border p-2 pr-3"
+                >
+                  {note.title.coverUrl === null ? (
+                    <span
+                      aria-hidden="true"
+                      className="h-[62px] w-11 rounded-sm"
+                      style={{ background: stockFor(note.title) }}
+                    />
+                  ) : (
+                    <img
+                      src={note.title.coverUrl}
+                      alt=""
+                      loading="lazy"
+                      className="h-[62px] w-11 rounded-sm object-cover"
+                    />
+                  )}
+                  <div className="min-w-0">
+                    <Link
+                      to={`/title/${note.title.id}`}
+                      className="block text-[0.9375rem] leading-tight font-bold after:absolute after:inset-0"
+                    >
+                      {displayTitle(note.title)}
+                    </Link>
+                    <span className="text-mute text-sm">
+                      Episode {note.episode.number} · {timeAgo(note.episode.airsAt)}
+                    </span>
+                  </div>
+                  <span className="bg-accent size-2.5 rounded-full" aria-hidden="true" />
+                </li>
+              ))}
+            </ul>
+          </aside>
+        )}
         <WeekStrip />
       </div>
-
-      {aired.length > 0 && (
-        <aside aria-labelledby="aired-heading" className="grid content-start gap-4">
-          <h2 id="aired-heading" className="h-section flex items-baseline gap-3">
-            Aired for you
-            <Link
-              to="/inbox"
-              className="tap text-mute ml-auto justify-end font-sans text-sm font-medium tracking-normal normal-case underline underline-offset-4"
-            >
-              Inbox
-            </Link>
-          </h2>
-          <ul className="grid list-none gap-2.5 p-0">
-            {aired.map((note) => (
-              <li
-                key={note.id}
-                className="border-rule bg-raised relative grid grid-cols-[44px_1fr_auto] items-center gap-3 rounded-md border p-2 pr-3"
-              >
-                {note.title.coverUrl === null ? (
-                  <span
-                    aria-hidden="true"
-                    className="h-[62px] w-11 rounded-sm"
-                    style={{ background: stockFor(note.title) }}
-                  />
-                ) : (
-                  <img
-                    src={note.title.coverUrl}
-                    alt=""
-                    loading="lazy"
-                    className="h-[62px] w-11 rounded-sm object-cover"
-                  />
-                )}
-                <div className="min-w-0">
-                  <Link
-                    to={`/title/${note.title.id}`}
-                    className="block text-[0.9375rem] leading-tight font-bold after:absolute after:inset-0"
-                  >
-                    {displayTitle(note.title)}
-                  </Link>
-                  <span className="text-mute text-sm">
-                    Episode {note.episode.number} · {timeAgo(note.episode.airsAt)}
-                  </span>
-                </div>
-                <span className="bg-accent size-2.5 rounded-full" aria-hidden="true" />
-              </li>
-            ))}
-          </ul>
-        </aside>
-      )}
     </div>
   );
 }

@@ -24,6 +24,7 @@ const slotAt = (airsAt: string, extra: Partial<ScheduleSlot> = {}): ScheduleSlot
     titleNative: null,
     coverUrl: null,
     coverColor: null,
+    bannerUrl: null,
     franchise: null,
     crunchyrollUrl: null,
     streamingLinks: [],

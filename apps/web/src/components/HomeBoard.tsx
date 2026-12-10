@@ -174,6 +174,7 @@ function BoardItem({
     transition: reduced ? null : { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
   });
   const { isDragging } = sortable;
+  const art = entry.title.bannerUrl ?? entry.title.coverUrl;
 
   const grip = (
     <button
@@ -227,7 +228,10 @@ function BoardItem({
           isDragging ? (reduced ? 'opacity-90' : 'scale-[1.02] -rotate-1 opacity-95') : ''
         } ${targeted ? 'outline-accent outline-2 outline-offset-4' : ''}`}
       >
-        <Ticket entry={entry} size={featured ? 'hero' : 'sm'} controls={controls} />
+        <div className={featured ? 'screen' : undefined}>
+          {featured && art !== null && <img className="screen__art" src={art} alt="" />}
+          <Ticket entry={entry} size={featured ? 'hero' : 'sm'} controls={controls} />
+        </div>
       </div>
       {featured && hint !== 'off' && (
         <div
@@ -508,21 +512,35 @@ export function HomeBoard({ entries }: { entries: readonly LibraryEntry[] }) {
             style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))' }}
             data-arranging={dragging ? 'true' : undefined}
           >
-            {order.map((entry, index) => (
-              <BoardItem
-                key={entry.id}
-                entry={entry}
-                featured={index === 0}
-                hint={hint(entry.id)}
-                targeted={
-                  drag !== null && drag.active === featuredId && drag.over === entry.id && index > 0
-                }
-                reduced={reduced}
-                onFeature={() => {
-                  featureNow(entry.id);
-                }}
-              />
-            ))}
+            {/* One flat list of keyed children: a ticket changing spot is moved, not remounted. */}
+            {order.flatMap((entry, index) => {
+              const item = (
+                <BoardItem
+                  key={entry.id}
+                  entry={entry}
+                  featured={index === 0}
+                  hint={hint(entry.id)}
+                  targeted={
+                    drag !== null &&
+                    drag.active === featuredId &&
+                    drag.over === entry.id &&
+                    index > 0
+                  }
+                  reduced={reduced}
+                  onFeature={() => {
+                    featureNow(entry.id);
+                  }}
+                />
+              );
+              return index === 1
+                ? [
+                    <h3 key="now-showing" className="h-sub col-span-full">
+                      Now showing
+                    </h3>,
+                    item,
+                  ]
+                : [item];
+            })}
           </div>
         </SortableContext>
       </DndContext>

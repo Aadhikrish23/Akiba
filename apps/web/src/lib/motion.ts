@@ -72,3 +72,46 @@ export function flyToLibrary(source: Element | null): void {
   flight.onfinish = land;
   flight.oncancel = land;
 }
+
+/**
+ * The stub comes off along the perforation: a copy falls away while the real one, already holding
+ * the next number, slides out from under the ticket. Decoration only, so it is skipped under
+ * reduced motion and where the browser has no Web Animations.
+ */
+export function tearStub(stub: HTMLElement): void {
+  // Inside the ticket, so the copy keeps every style the real stub has at this size.
+  const home = stub.closest<HTMLElement>('.ticket');
+  if (home === null || reducedMotion() || typeof stub.animate !== 'function') return;
+  const box = stub.getBoundingClientRect();
+  const base = home.getBoundingClientRect();
+  const copy = stub.cloneNode(true) as HTMLElement;
+  copy.setAttribute('aria-hidden', 'true');
+  copy.setAttribute('inert', '');
+  copy.querySelectorAll('[data-testid]').forEach((node) => node.removeAttribute('data-testid'));
+  copy.classList.add('ticket__torn');
+  Object.assign(copy.style, {
+    gridArea: 'auto',
+    left: `${box.left - base.left}px`,
+    top: `${box.top - base.top}px`,
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+  });
+  home.append(copy);
+  const fall = copy.animate(
+    [
+      { transform: 'none', opacity: 1 },
+      { transform: 'rotate(7deg)', opacity: 1, offset: 0.14 },
+      { transform: 'translate(30px,-12px) rotate(13deg)', opacity: 1, offset: 0.3 },
+      { transform: 'translate(90px,300px) rotate(46deg)', opacity: 0 },
+    ],
+    { duration: 850, easing: 'cubic-bezier(0.45, 0, 0.75, 0.6)', fill: 'forwards' },
+  );
+  fall.onfinish = () => copy.remove();
+  fall.oncancel = () => copy.remove();
+  stub.animate([{ transform: 'translateX(-100%)', opacity: 0 }, { opacity: 1, offset: 0.2 }, {}], {
+    duration: 600,
+    delay: 320,
+    easing: 'cubic-bezier(0.2, 1.25, 0.3, 1)',
+    fill: 'backwards',
+  });
+}
