@@ -43,6 +43,7 @@
     *::after {
       transition-duration: 0ms !important;
       animation-duration: 0ms !important;
+      animation-delay: 0ms !important;
     }
   }
 }
@@ -696,7 +697,7 @@
       margin: 3px 0 0;
       font-size: 0.8125rem;
       font-weight: 700;
-      opacity: 0.75;
+      opacity: 0.9;
     }
     .ticket__note {
       margin: 0;
@@ -812,7 +813,7 @@
     .ticket__serial {
       font: 500 0.6875rem/1 var(--sans);
       letter-spacing: 0.12em;
-      opacity: 0.75;
+      opacity: 0.9;
     }
     .ticket--hero .ticket__stub {
       padding: 20px 16px;
