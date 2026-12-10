@@ -343,7 +343,7 @@ export function CheckListSelect({
                   onChange([]);
                   finder.current?.focus();
                 }}
-                className="text-ink min-h-9 px-1 underline underline-offset-4 disabled:no-underline disabled:opacity-50"
+                className="text-ink min-h-11 px-1 underline underline-offset-4 disabled:no-underline disabled:opacity-50"
               >
                 Clear
               </button>
@@ -352,7 +352,7 @@ export function CheckListSelect({
                 onClick={() => {
                   close(true);
                 }}
-                className="bg-accent text-on-accent min-h-9 rounded-md px-4 font-bold min-[880px]:hidden"
+                className="bg-accent text-on-accent min-h-11 rounded-md px-4 font-bold min-[880px]:hidden"
               >
                 Done
               </button>

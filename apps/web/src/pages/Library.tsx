@@ -8,6 +8,7 @@ import {
   type LibrarySort,
   type TitleKind,
 } from '@akiba/shared';
+import { useRoll } from '../lib/motion';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
@@ -69,6 +70,18 @@ const pick = <T extends string>(options: readonly T[], value: string | null): T 
 
 /** How long typing must pause before the library search runs. */
 const SEARCH_DELAY_MS = 300;
+
+function TabCount({ value, className }: { value: number; className: string }) {
+  const roll = useRoll<HTMLSpanElement>(value);
+  return (
+    <>
+      {' '}
+      <span ref={roll} className={`inline-block tabular-nums ${className}`}>
+        {value}
+      </span>
+    </>
+  );
+}
 
 /**
  * The library (FR-LIB-003…005): status tabs with counts, search, filters, sort, and a poster grid
@@ -172,14 +185,14 @@ export function LibraryPage() {
             onClick={() => {
               update({ tab: value });
             }}
-            className={`ui-nav min-h-10 shrink-0 cursor-pointer rounded-full px-3 py-2 text-sm whitespace-nowrap min-[560px]:px-4 ${tab === value ? 'bg-ink text-paper font-bold' : 'text-mute hover:text-ink'}`}
+            className={`ui-nav min-h-11 shrink-0 cursor-pointer rounded-full px-3 py-2 text-sm whitespace-nowrap min-[560px]:px-4 ${tab === value ? 'bg-ink text-paper font-bold' : 'text-mute hover:text-ink'}`}
           >
             {TAB_LABEL(value)}
             {count(value) !== null && (
-              <span className={`tabular-nums ${tab === value ? 'text-paper/75' : 'text-mute'}`}>
-                {' '}
-                {count(value)}
-              </span>
+              <TabCount
+                value={count(value) ?? 0}
+                className={tab === value ? 'text-paper/75' : 'text-mute'}
+              />
             )}
           </button>
         ))}
@@ -289,7 +302,7 @@ export function LibraryPage() {
               {state.items.length} {state.items.length === 1 ? 'title' : 'titles'} shown
             </p>
             {view === 'list' ? (
-              <ul key="list" aria-label="Library" className="sched-swap list-none p-0">
+              <ul key="list" aria-label="Library" className="sched-swap stagger list-none p-0">
                 {groups.map((group) =>
                   group.kind === 'one' ? (
                     <LibraryRow key={group.key} entry={group.item} />
@@ -304,7 +317,7 @@ export function LibraryPage() {
               <ul
                 key="grid"
                 aria-label="Library"
-                className="sched-swap grid list-none gap-x-4 gap-y-10 p-0 min-[560px]:gap-x-7"
+                className="stagger sched-swap grid list-none gap-x-4 gap-y-10 p-0 min-[560px]:gap-x-7"
                 style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 160px), 1fr))' }}
               >
                 {groups.map((group) =>

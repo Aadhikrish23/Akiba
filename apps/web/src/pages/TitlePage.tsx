@@ -239,7 +239,12 @@ export function TitlePage() {
               {name}
             </div>
           ) : (
-            <img src={title.coverUrl} alt={`Cover of ${name}`} className="size-full object-cover" />
+            <img
+              src={title.coverUrl}
+              alt={`Cover of ${name}`}
+              className="size-full object-cover"
+              style={{ viewTransitionName: 'poster' }}
+            />
           )}
         </div>
         <div className="grid content-end gap-3">
@@ -313,6 +318,7 @@ export function TitlePage() {
                 <div>
                   <Button
                     variant="link"
+                    className="tap"
                     aria-expanded={synopsisOpen}
                     aria-controls="synopsis-text"
                     onClick={() => {
@@ -363,7 +369,10 @@ export function TitlePage() {
               ))}
             </div>
             {title.franchiseId !== null && (
-              <Link to={`/franchise/${title.franchiseId}`} className="underline underline-offset-4">
+              <Link
+                to={`/franchise/${title.franchiseId}`}
+                className="tap underline underline-offset-4"
+              >
                 See the whole franchise
               </Link>
             )}

@@ -109,6 +109,8 @@ const schema = z
     ),
     NVIDIA_MODEL: z.preprocess(empty, modelId.optional()),
     NVIDIA_FALLBACK_MODELS: modelList,
+    /** A small, fast model for the one-sentence lead-in (optional; the chain is used otherwise). */
+    AI_LEAD_MODEL: z.preprocess(empty, modelId.optional()),
     AI_TIMEOUT_MS: integer({ min: 1_000, max: 120_000, fallback: 30_000 }),
     AI_PRIMARY_TIMEOUT_MS: integer({ min: 1_000, max: 120_000, fallback: 10_000 }),
     AI_DAILY_REQUESTS_PER_USER: integer({ min: 1, max: 10_000, fallback: 30 }),
@@ -155,6 +157,8 @@ export interface NvidiaConfig {
   readonly apiKey: string;
   /** Primary model first, then the fallbacks in order. */
   readonly models: readonly string[];
+  /** Small model for the lead-in sentence; unset means the normal chain. */
+  readonly leadModel?: string;
   /** `direct` or `keygate`: for the start-up log line, never the URL or key. */
   readonly route: 'direct' | 'keygate';
 }
@@ -194,6 +198,7 @@ export function loadAiConfig(source: Record<string, string | undefined> = proces
         : (env.NVIDIA_BASE_URL ?? NVIDIA_DEFAULT_BASE_URL).replace(/\/+$/, ''),
       apiKey: (viaKeygate ? env.KEYGATE_TOKEN : env.NVIDIA_API_KEY) ?? '',
       models,
+      ...(env.AI_LEAD_MODEL === undefined ? {} : { leadModel: env.AI_LEAD_MODEL }),
       route: viaKeygate ? 'keygate' : 'direct',
     };
   }

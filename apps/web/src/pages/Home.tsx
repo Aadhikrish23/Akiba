@@ -131,7 +131,7 @@ export function HomePage() {
             Aired for you
             <Link
               to="/inbox"
-              className="text-mute ml-auto font-sans text-sm font-medium tracking-normal normal-case underline underline-offset-4"
+              className="tap text-mute ml-auto justify-end font-sans text-sm font-medium tracking-normal normal-case underline underline-offset-4"
             >
               Inbox
             </Link>

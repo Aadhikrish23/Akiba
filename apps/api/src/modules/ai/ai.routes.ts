@@ -1,5 +1,6 @@
 import {
   chatRequestSchema,
+  reportRequestSchema,
   dismissRecommendationRequestSchema,
   putAiConsentRequestSchema,
   recommendationsQuerySchema,
@@ -130,6 +131,19 @@ export function createAiRouter(options: {
     async (_req, res) => {
       const { body } = getValidated(res, chatSchemas);
       res.json(await options.assistant.chat(getAuth(res).userId, body));
+    },
+  );
+
+  const reportSchemas = { body: reportRequestSchema };
+  router.post(
+    '/ai/report',
+    ...guarded,
+    options.chatLimiter,
+    validate(reportSchemas),
+    async (_req, res) => {
+      const { body } = getValidated(res, reportSchemas);
+      await options.assistant.report(getAuth(res).userId, body.messageId, body.note);
+      res.status(204).end();
     },
   );
 

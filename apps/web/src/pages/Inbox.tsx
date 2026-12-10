@@ -311,7 +311,7 @@ export function InboxPage() {
                       <h2 className="h-sub [overflow-wrap:anywhere]">
                         <Link
                           to={`/title/${item.title.id}`}
-                          className="underline-offset-4 hover:underline"
+                          className="tap-text underline-offset-4 hover:underline"
                           onClick={() => {
                             markRead(item, true);
                           }}
@@ -334,6 +334,7 @@ export function InboxPage() {
                         {isNew && (
                           <Button
                             variant="link"
+                            className="tap"
                             aria-label={`Mark as read: episode ${item.episode.number} of ${name}`}
                             onClick={() => {
                               markRead(item);
@@ -344,6 +345,7 @@ export function InboxPage() {
                         )}
                         <Button
                           variant="link"
+                          className="tap"
                           aria-label={`Delete: episode ${item.episode.number} of ${name}`}
                           onClick={() => {
                             remove(item);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assistantMessageSchema,
   ACTION_STATUSES,
   AI_POLICY_ITEMS,
   ASSISTANT_MESSAGE_MAX_LENGTH,
@@ -34,6 +35,20 @@ const card = {
 };
 
 describe('AI contracts', () => {
+  it('defaults an assistant message to clarify false', () => {
+    const base = {
+      id: '00000000-0000-4000-8000-000000000000',
+      role: 'assistant',
+      content: 'hi',
+      createdAt: '2026-12-09T10:00:00.000Z',
+      cards: [],
+      actions: [],
+      aiWritten: false,
+    };
+    expect(assistantMessageSchema.parse(base).clarify).toBe(false);
+    expect(assistantMessageSchema.parse({ ...base, clarify: true }).clarify).toBe(true);
+  });
+
   it('has a positive integer policy version and non-empty policy text', () => {
     expect(Number.isInteger(AI_POLICY_VERSION)).toBe(true);
     expect(AI_POLICY_VERSION).toBeGreaterThan(0);

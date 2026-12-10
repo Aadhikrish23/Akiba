@@ -1,25 +1,38 @@
-import { ApiError } from '@akiba/api-client';
-import type { AssistantAction, AssistantMessage, ConversationSummary } from '@akiba/shared';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent } from 'react';
+import { ApiError, NetworkError } from '@akiba/api-client';
+import type { AssistantAction, AssistantMessage } from '@akiba/shared';
+import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
-import { PosterCard, PosterGrid } from '../components/PosterCard';
-import { ProposalCard } from '../components/ProposalCard';
-import { Button, Notice } from '../components/ui';
+import { ChatHeader } from '../components/assistant/ChatHeader';
+import { EmptyState } from '../components/assistant/EmptyState';
+import { ErrorCard } from '../components/assistant/ErrorCard';
+import { EntryFrame, LogEntry } from '../components/assistant/LogEntry';
+import { PromptInput } from '../components/assistant/PromptInput';
+import { TypingIndicator } from '../components/assistant/TypingIndicator';
+import { Notice } from '../components/ui';
 import { useAiAccess } from '../lib/aiAccess';
 import { describeError } from '../lib/errors';
 import { useHeadingFocus, usePageTitle } from '../lib/page';
 
-const SUGGESTIONS = [
-  'What should I watch tonight?',
-  'Show my backlog',
-  'How many shows have I completed?',
-  'What airs next?',
-] as const;
-
-const MAX_LENGTH = 1000;
 const DRAFT_KEY = 'akiba.assistant.draft';
+const CONVERSATION_KEY = 'akiba.assistant.conversation';
+
+function readStored(key: string): string | null {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storeDraft(draft: string): void {
+  try {
+    if (draft === '') sessionStorage.removeItem(DRAFT_KEY);
+    else sessionStorage.setItem(DRAFT_KEY, draft);
+  } catch {
+    // Storage can be blocked; the draft then lives only on the page.
+  }
+}
 
 /** What a failed turn says. The quota and offline cases get their own plain sentences. */
 function failureText(error: unknown): string {
@@ -31,182 +44,384 @@ function failureText(error: unknown): string {
   return describeError(error).message;
 }
 
+/** Sending the same words again can only help when the request never got a real answer. */
+function canRetry(error: unknown): boolean {
+  if (error instanceof ApiError) return error.status >= 500;
+  return error instanceof NetworkError;
+}
+
+interface Failure {
+  title?: string;
+  text: string;
+  retry: boolean;
+}
+
+/** One line of the log. A local one is a message of yours the server has not answered yet. */
+interface Entry {
+  message: AssistantMessage;
+  local?: 'sending' | 'failed';
+}
+
+function timeOf(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
+
+/** A phone keyboard pops up on focus; only a mouse-and-keyboard device gets the box refocused. */
+function hasFinePointer(): boolean {
+  if (typeof window.matchMedia !== 'function') return true;
+  return !window.matchMedia('(pointer: coarse)').matches;
+}
+
+/** One log line. Memoised: typing in the box changes the draft, never the messages. */
+const Row = memo(function Row({
+  message,
+  local,
+  language,
+  onPick,
+  onAnswered,
+  onAction,
+  onReport,
+  settled,
+}: {
+  message: AssistantMessage;
+  local: Entry['local'];
+  /** A later message exists: a "which one?" on this one is no longer open. */
+  settled: boolean;
+  language: NonNullable<Parameters<typeof LogEntry>[0]['language']>;
+  onPick: (name: string) => void;
+  onAnswered: () => void;
+  onAction: (messageId: string, action: AssistantAction) => void;
+  onReport: (messageId: string, note?: string) => Promise<void>;
+}) {
+  return (
+    <LogEntry
+      message={message}
+      time={timeOf(message.createdAt)}
+      language={language}
+      {...(local === undefined ? {} : { note: local === 'sending' ? 'sending…' : 'not sent' })}
+      onPick={onPick}
+      settled={settled}
+      onReport={onReport}
+      onAnswered={onAnswered}
+      onAction={(updated) => {
+        onAction(message.id, updated);
+      }}
+    />
+  );
+});
+
 /**
- * The assistant (FR-AI-011..024): a plain chat with no streaming, one reply per message. It can
+ * The assistant (FR-AI-011..024): one command-log chat, no streaming, one reply per message. It can
  * look things up and prepare changes; a change only happens when its card's Confirm is pressed.
  */
 export function AssistantPage() {
   usePageTitle('Assistant');
   const heading = useHeadingFocus<HTMLHeadingElement>();
-  const { client } = useAuth();
+  const { client, profile } = useAuth();
   const { access } = useAiAccess();
   const location = useLocation();
-  const [messages, setMessages] = useState<AssistantMessage[]>([]);
-  const [conversationId, setConversationId] = useState<string | null>(null);
+  const language = profile?.titleLanguage ?? 'romaji';
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(() =>
+    readStored(CONVERSATION_KEY),
+  );
+  const [restoring, setRestoring] = useState(() => readStored(CONVERSATION_KEY) !== null);
   const [draft, setDraft] = useState(() => {
     const state = location.state as { prompt?: unknown } | null;
     if (typeof state?.prompt === 'string') return state.prompt;
-    try {
-      return sessionStorage.getItem(DRAFT_KEY) ?? '';
-    } catch {
-      return '';
-    }
+    return readStored(DRAFT_KEY) ?? '';
   });
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [past, setPast] = useState<ConversationSummary[]>([]);
-  const [quota, setQuota] = useState<{ used: number; limit: number } | null>(null);
-  const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const inputId = useId();
   const pendingRef = useRef(false);
+  const lastRetry = useRef<{ text: string; id: string } | null>(null);
+  const localCount = useRef(0);
+  const clearing = useRef(false);
+  const startId = useRef(conversationId);
+  const latest = useRef({ draft, conversationId });
+  latest.current = { draft, conversationId };
+  // A prefilled question (from the Ask button) is selected, so the first typing replaces it.
+  const prefilled = useRef(
+    typeof (location.state as { prompt?: unknown } | null)?.prompt === 'string' && draft.length > 0,
+  );
 
-  const loadPast = useCallback(() => {
-    client.ai
-      .conversations()
-      .then(setPast)
-      .catch(() => {
-        // The list of earlier chats is a convenience; the chat works without it.
-      });
-  }, [client]);
-
-  const loadQuota = useCallback(() => {
-    client.ai
-      .status()
-      .then((status) => {
-        setQuota({ used: status.quota.used, limit: status.quota.limit });
-      })
-      .catch(() => {
-        // The counter is a convenience; the chat works without it.
-      });
-  }, [client]);
-
-  useEffect(() => {
-    if (access === 'on') {
-      loadPast();
-      loadQuota();
-    }
-  }, [access, loadPast, loadQuota]);
-
-  // Keep the newest message in view.
+  // Keep the newest message in view: when one is added or the wait starts or ends, not when a
+  // card inside an old message only changes its state.
+  const hasFailure = failure !== null;
   useEffect(() => {
     const el = log.current;
-    if (el !== null && typeof el.scrollTo === 'function') {
+    if (el === null || typeof el.scrollTo !== 'function') return;
+    const toEnd = (): void => {
       el.scrollTo({ top: el.scrollHeight });
-    }
-  }, [messages, pending]);
+    };
+    toEnd();
+    // Cards and covers settle a moment after the text: follow the growth once more.
+    const frame = requestAnimationFrame(toEnd);
+    const later = window.setTimeout(toEnd, 250);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(later);
+    };
+  }, [entries.length, pending, hasFailure]);
 
   // An unsent message survives a reload; it is cleared once it is sent.
+  // Saved 300 ms after the last keystroke (and once more on leaving), not on every key.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      storeDraft(draft);
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [draft]);
+  useEffect(
+    () => () => {
+      storeDraft(latest.current.draft);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!hasFinePointer()) return;
+    const el = input.current;
+    if (el === null) return;
+    el.focus();
+    if (prefilled.current) el.select();
+  }, [access]);
+
+  // The current chat survives leaving the page and a reload: only its id is kept here, the
+  // messages come back from the server.
   useEffect(() => {
     try {
-      if (draft === '') sessionStorage.removeItem(DRAFT_KEY);
-      else sessionStorage.setItem(DRAFT_KEY, draft);
+      if (conversationId === null) sessionStorage.removeItem(CONVERSATION_KEY);
+      else sessionStorage.setItem(CONVERSATION_KEY, conversationId);
     } catch {
-      // Storage can be blocked; the draft then lives only on the page.
+      // Storage can be blocked; the chat then lives only on the page.
     }
-  }, [draft]);
+  }, [conversationId]);
 
-  const send = (text: string) => {
-    const message = text.trim();
-    if (message === '' || pendingRef.current) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      setFailure('You are offline. Your message is kept; send it again when you are back online.');
-      return;
-    }
-    pendingRef.current = true;
-    setPending(true);
-    setFailure(null);
-    setNotice(null);
-    client.ai
-      .chat({ message, ...(conversationId === null ? {} : { conversationId }) })
-      .then(({ data }) => {
-        if (data.notice !== null) {
-          setNotice(data.message.content);
-          return;
-        }
-        setConversationId(data.conversationId);
-        setDraft('');
-        setMessages((current) => [
-          ...current,
-          ...(data.userMessage === null ? [] : [data.userMessage]),
-          data.message,
-        ]);
-        loadPast();
-        loadQuota();
-      })
-      .catch((error: unknown) => {
-        // The words stay in the box so nothing typed is lost.
-        setFailure(failureText(error));
-      })
-      .finally(() => {
-        pendingRef.current = false;
-        setPending(false);
-        input.current?.focus();
-      });
-  };
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    send(draft);
-  };
-
-  const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Enter sends, Shift+Enter is a new line. Composition (Japanese input) must not send.
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      send(draft);
-    }
-  };
-
-  const replaceAction = (messageId: string, updated: AssistantAction) => {
-    setMessages((current) =>
-      current.map((m) =>
-        m.id === messageId
-          ? { ...m, actions: m.actions.map((a) => (a.id === updated.id ? updated : a)) }
-          : m,
-      ),
-    );
-  };
-
-  const open = (id: string) => {
-    setFailure(null);
-    setNotice(null);
+  useEffect(() => {
+    const id = startId.current;
+    if (access !== 'on' || id === null) return;
+    let live = true;
     client.ai
       .conversation(id)
-      .then((conversation) => {
-        setConversationId(conversation.id);
-        setMessages(conversation.messages);
-        input.current?.focus();
+      .then((data) => {
+        if (!live) return;
+        setEntries((current) =>
+          current.length === 0 ? data.messages.map((message) => ({ message })) : current,
+        );
       })
       .catch((error: unknown) => {
-        setFailure(describeError(error).message);
+        if (!live) return;
+        if (isNotFound(error)) setConversationId((current) => (current === id ? null : current));
+        else setFailure({ text: failureText(error), retry: false });
+      })
+      .finally(() => {
+        if (live) setRestoring(false);
       });
-  };
+    return () => {
+      live = false;
+    };
+  }, [access, client]);
 
-  const startNew = () => {
+  const markFailed = useCallback((localId: string, message: string) => {
+    setEntries((current) =>
+      current.map((e) => (e.message.id === localId ? { ...e, local: 'failed' } : e)),
+    );
+    // The words go back in the box, unless something else has been typed there meanwhile.
+    setDraft((current) => (current === '' ? message : current));
+  }, []);
+
+  // A reply in the chat can change an earlier proposal on the server (typing "no" cancels the one
+  // that waits): read the states again and merge only the action statuses into the log.
+  const refreshActions = useCallback(
+    (id: string) => {
+      client.ai
+        .conversation(id)
+        .then((data) => {
+          const status = new Map<string, AssistantAction>();
+          for (const m of data.messages) for (const a of m.actions) status.set(a.id, a);
+          setEntries((current) => {
+            let changed = false;
+            const next = current.map((e) => {
+              if (e.message.actions.length === 0) return e;
+              const actions = e.message.actions.map((a) => {
+                const fresh = status.get(a.id);
+                if (fresh === undefined || fresh.status === a.status) return a;
+                changed = true;
+                return { ...a, status: fresh.status, undoableUntil: fresh.undoableUntil };
+              });
+              return actions.some((a, i) => a !== e.message.actions[i])
+                ? { ...e, message: { ...e.message, actions } }
+                : e;
+            });
+            return changed ? next : current;
+          });
+        })
+        .catch(() => {
+          // The cards keep the state they have; a failed refresh says nothing.
+        });
+    },
+    [client],
+  );
+
+  const reportReply = useCallback(
+    async (messageId: string, note?: string) => {
+      await client.ai.report({ messageId, ...(note === undefined ? {} : { note }) });
+    },
+    [client],
+  );
+
+  const send = useCallback(
+    (text: string, retryId?: string) => {
+      const message = text.trim();
+      if (message === '' || pendingRef.current) return;
+      const localId = retryId ?? `local-${String(++localCount.current)}`;
+      lastRetry.current = { text: message, id: localId };
+      // The words leave the box when they are sent, only if they came from the box.
+      if (latest.current.draft.trim() === message) setDraft('');
+      setEntries((current) =>
+        retryId === undefined
+          ? [
+              ...current.filter((e) => !(e.local === 'failed' && e.message.content === message)),
+              {
+                local: 'sending',
+                message: {
+                  id: localId,
+                  role: 'user',
+                  content: message,
+                  createdAt: new Date().toISOString(),
+                  cards: [],
+                  actions: [],
+                  aiWritten: false,
+                  clarify: false,
+                  failed: false,
+                },
+              },
+            ]
+          : current.map((e) => (e.message.id === retryId ? { ...e, local: 'sending' } : e)),
+      );
+      setFailure(null);
+      setNotice(null);
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        markFailed(localId, message);
+        setFailure({
+          title: 'Something went wrong',
+          text: 'You are offline. Your message is kept; send it again when you are back online.',
+          retry: true,
+        });
+        return;
+      }
+      pendingRef.current = true;
+      setPending(true);
+      const { conversationId } = latest.current;
+      client.ai
+        .chat({ message, ...(conversationId === null ? {} : { conversationId }) })
+        .then(({ data }) => {
+          if (data.notice !== null) {
+            // Nothing was answered by the model: take the words back into the box.
+            setEntries((current) => current.filter((e) => e.message.id !== localId));
+            setDraft((current) => (current === '' ? message : current));
+            setNotice(data.message.content);
+            return;
+          }
+          setConversationId(data.conversationId);
+          setDraft((current) => (current.trim() === message ? '' : current));
+          const sent = data.userMessage;
+          setEntries((current) => [
+            ...current.map((e) => (e.message.id === localId ? { message: sent ?? e.message } : e)),
+            { message: data.message },
+          ]);
+          if (data.conversationId !== null) refreshActions(data.conversationId);
+        })
+        .catch((error: unknown) => {
+          markFailed(localId, message);
+          const text = failureText(error);
+          const retry = canRetry(error);
+          setFailure({
+            ...(retry ? { title: 'Something went wrong' } : {}),
+            text,
+            retry,
+          });
+        })
+        .finally(() => {
+          pendingRef.current = false;
+          setPending(false);
+          if (hasFinePointer()) input.current?.focus();
+        });
+    },
+    [client, markFailed, refreshActions],
+  );
+
+  const replaceAction = useCallback((messageId: string, updated: AssistantAction) => {
+    setEntries((current) =>
+      current.map((e) =>
+        e.message.id === messageId
+          ? {
+              ...e,
+              message: {
+                ...e.message,
+                actions: e.message.actions.map((a) => (a.id === updated.id ? updated : a)),
+              },
+            }
+          : e,
+      ),
+    );
+  }, []);
+
+  const focusInput = useCallback(() => {
+    input.current?.focus();
+  }, []);
+
+  // The chat is wiped, an unsent draft is not.
+  const reset = () => {
     setConversationId(null);
-    setMessages([]);
+    setEntries([]);
     setFailure(null);
     setNotice(null);
-    setDraft('');
     input.current?.focus();
   };
 
-  const remove = (id: string) => {
+  const clear = () => {
+    if (clearing.current) return;
+    if (conversationId === null) {
+      reset();
+      return;
+    }
+    clearing.current = true;
     client.ai
-      .deleteConversation(id)
-      .then(() => {
-        setConfirmingDelete(null);
-        if (id === conversationId) startNew();
-        loadPast();
-      })
+      .deleteConversation(conversationId)
+      .then(reset)
       .catch((error: unknown) => {
-        setConfirmingDelete(null);
-        setFailure(describeError(error).message);
+        // Already gone on the server is as good as deleted.
+        if (isNotFound(error)) reset();
+        else setFailure({ text: describeError(error).message, retry: false });
+      })
+      .finally(() => {
+        clearing.current = false;
       });
   };
+
+  const fillDraft = useCallback((text: string) => {
+    setDraft(text);
+    input.current?.focus();
+  }, []);
+
+  const sendDraft = useCallback(() => {
+    send(latest.current.draft);
+  }, [send]);
 
   if (access === 'loading') {
     return (
@@ -243,209 +458,76 @@ export function AssistantPage() {
     );
   }
 
-  return (
-    <div className="mx-auto grid w-full max-w-[860px] gap-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <h1
-          ref={heading}
-          tabIndex={-1}
-          className="h-page focus-visible:outline-accent focus-visible:outline-2 focus-visible:outline-offset-4"
-        >
-          Assistant
-        </h1>
-        {messages.length > 0 && (
-          <Button variant="link" onClick={startNew}>
-            New chat
-          </Button>
-        )}
-      </header>
-      <p className="text-mute max-w-[60ch] text-sm leading-relaxed">
-        Ask about your list or what to watch. If you ask for a change, I prepare it and you press
-        Confirm. Nothing changes by just typing “yes”.
-      </p>
+  const empty = entries.length === 0 && !restoring && !pending && failure === null;
 
-      <h2 className="sr-only">Conversation</h2>
+  return (
+    <div className="border-rule bg-paper mx-auto flex w-full max-w-[860px] flex-col overflow-hidden rounded-sm border">
+      <ChatHeader
+        busy={pending}
+        canClear={entries.length > 0}
+        onClear={clear}
+        headingRef={heading}
+      />
       <div
         ref={log}
         role="log"
         aria-live="polite"
         aria-relevant="additions"
         aria-label="Conversation"
-        className="border-rule bg-raised/40 grid max-h-[min(58vh,560px)] min-h-[220px] content-start gap-4 overflow-y-auto rounded-sm border p-4"
+        tabIndex={0}
+        // On a phone the page also holds the top bar and the fixed tab bar: size the log from the
+        // dynamic viewport so the input stays on screen, with a floor for the on-screen keyboard.
+        className="focus-visible:outline-accent grid h-[clamp(160px,calc(100dvh-360px),620px)] min-h-[160px] content-start gap-6 overflow-y-auto px-4 py-5 focus-visible:outline-2 focus-visible:-outline-offset-2 sm:px-5 min-[880px]:h-[min(62dvh,620px)] min-[880px]:min-h-[260px]"
       >
-        {messages.length === 0 && !pending && (
-          <section aria-label="Suggestions" className="grid gap-3">
-            <p className="text-mute text-sm">Try one of these</p>
-            <ul className="flex list-none flex-wrap gap-2 p-0">
-              {SUGGESTIONS.map((text) => (
-                <li key={text}>
-                  <Button
-                    onClick={() => {
-                      send(text);
-                    }}
-                  >
-                    {text}
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </section>
+        {empty ? (
+          <EmptyState onSend={send} onDraft={fillDraft} />
+        ) : (
+          <h2 className="sr-only">Conversation</h2>
         )}
-        {messages.map((message) => (
-          <MessageView
+        {entries.map(({ message, local }, index) => (
+          <Row
             key={message.id}
+            settled={index < entries.length - 1}
             message={message}
-            onAction={(updated) => {
-              replaceAction(message.id, updated);
-            }}
+            local={local}
+            language={language}
+            onPick={send}
+            onAnswered={focusInput}
+            onReport={reportReply}
+            onAction={replaceAction}
           />
         ))}
-        {pending && (
-          <p role="status" className="text-mute ai-rise flex items-center gap-2 text-sm">
-            <span aria-hidden="true" className="ai-dots">
-              <i />
-              <i />
-              <i />
-            </span>
-            Thinking…
-          </p>
+        {failure !== null && (
+          <EntryFrame mine={false} time="">
+            <ErrorCard
+              text={failure.text}
+              {...(failure.title === undefined ? {} : { title: failure.title })}
+              {...(failure.retry
+                ? {
+                    onRetry: () => {
+                      const last = lastRetry.current;
+                      if (last !== null) send(last.text, last.id);
+                    },
+                  }
+                : {})}
+            />
+          </EntryFrame>
         )}
+        {pending && <TypingIndicator />}
       </div>
-
-      {notice !== null && <Notice>{notice}</Notice>}
-      {failure !== null && <Notice tone="error">{failure}</Notice>}
-
-      <form onSubmit={submit} className="grid gap-2">
-        <label htmlFor={inputId} className="sr-only">
-          Message
-        </label>
-        <textarea
-          ref={input}
-          id={inputId}
-          value={draft}
-          rows={2}
-          maxLength={MAX_LENGTH}
-          onChange={(event) => {
-            setDraft(event.target.value);
-          }}
-          onKeyDown={onKey}
-          aria-describedby={`${inputId}-hint`}
-          placeholder="Ask about your list or what to watch…"
-          className="border-rule bg-raised text-ink focus-visible:border-accent placeholder:text-mute w-full resize-none rounded-sm border px-3 py-2.5 text-base transition-colors duration-150"
-        />
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p id={`${inputId}-hint`} className="text-mute text-xs">
-            <span className="[@media(pointer:coarse)]:hidden">
-              Enter sends, Shift+Enter starts a new line.{' '}
-            </span>
-            {quota !== null && (
-              <span>
-                Used today: {quota.used} of {quota.limit} AI requests.{' '}
-              </span>
-            )}
-            {draft.length >= MAX_LENGTH * 0.8 && (
-              <span aria-live="polite">
-                {draft.length}/{MAX_LENGTH}
-              </span>
-            )}
-          </p>
-          <Button variant="primary" type="submit" busy={pending} disabled={draft.trim() === ''}>
-            Send
-          </Button>
+      {notice !== null && (
+        <div className="px-4 pb-3 sm:px-5">
+          <Notice>{notice}</Notice>
         </div>
-      </form>
-
-      {past.length > 0 && (
-        <section aria-labelledby="earlier-heading" className="border-rule grid gap-3 border-t pt-4">
-          <h2 id="earlier-heading" className="h-section">
-            Earlier chats
-          </h2>
-          <p className="text-mute text-sm">Chats are kept for 30 days, then removed.</p>
-          <ul className="grid list-none gap-2 p-0">
-            {past.map((conversation) => (
-              <li key={conversation.id} className="flex flex-wrap items-center gap-3">
-                <Button
-                  variant="link"
-                  onClick={() => {
-                    open(conversation.id);
-                  }}
-                >
-                  {conversation.title}
-                </Button>
-                {confirmingDelete === conversation.id ? (
-                  <span className="flex items-center gap-3 text-sm">
-                    Delete this chat?
-                    <Button
-                      onClick={() => {
-                        remove(conversation.id);
-                      }}
-                    >
-                      Yes, delete
-                    </Button>
-                    <Button
-                      variant="link"
-                      onClick={() => {
-                        setConfirmingDelete(null);
-                      }}
-                    >
-                      Keep it
-                    </Button>
-                  </span>
-                ) : (
-                  <Button
-                    variant="link"
-                    aria-label={`Delete chat ${conversation.title}`}
-                    onClick={() => {
-                      setConfirmingDelete(conversation.id);
-                    }}
-                  >
-                    Delete
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
       )}
+      <PromptInput
+        value={draft}
+        onChange={setDraft}
+        onSend={sendDraft}
+        busy={pending}
+        inputRef={input}
+        inputId={inputId}
+      />
     </div>
-  );
-}
-
-function MessageView({
-  message,
-  onAction,
-}: {
-  message: AssistantMessage;
-  onAction: (action: AssistantAction) => void;
-}) {
-  const mine = message.role === 'user';
-  return (
-    <article
-      aria-label={mine ? 'You said' : 'Assistant said'}
-      className={`ai-rise grid gap-3 ${mine ? 'justify-items-end' : ''}`}
-    >
-      <p
-        className={`max-w-[65ch] rounded-sm border px-4 py-3 text-base leading-relaxed whitespace-pre-line ${
-          mine ? 'border-accent/60 bg-raised' : 'border-rule bg-paper border-l-accent border-l-2'
-        }`}
-      >
-        {message.content}
-      </p>
-      {!mine && message.aiWritten && (
-        <p className="text-mute text-xs">Written by the AI assistant.</p>
-      )}
-      {message.cards.length > 0 && (
-        <PosterGrid label="Titles mentioned">
-          {message.cards.map((card) => (
-            <li key={card.id}>
-              <PosterCard title={card} />
-            </li>
-          ))}
-        </PosterGrid>
-      )}
-      {message.actions.map((action) => (
-        <ProposalCard key={action.id} action={action} onChange={onAction} />
-      ))}
-    </article>
   );
 }

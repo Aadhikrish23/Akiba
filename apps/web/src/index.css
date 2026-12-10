@@ -91,7 +91,6 @@
     color: var(--accent);
   }
 
-
   /* ── Assistant motion: small and quick, easing token cubic-bezier(0.16, 1, 0.3, 1) ──────── */
   .ai-rise {
     animation: ai-rise 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -1741,5 +1740,129 @@
     inset: 0;
     width: var(--w, 0%);
     background: var(--accent);
+  }
+}
+
+@layer components {
+  /* Lists arrive one after another: the first dozen are staggered, the rest follow together. */
+  .stagger > * {
+    animation: ui-rise 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+    animation-delay: 360ms;
+  }
+  .stagger > :nth-child(1) {
+    animation-delay: 0ms;
+  }
+  .stagger > :nth-child(2) {
+    animation-delay: 30ms;
+  }
+  .stagger > :nth-child(3) {
+    animation-delay: 60ms;
+  }
+  .stagger > :nth-child(4) {
+    animation-delay: 90ms;
+  }
+  .stagger > :nth-child(5) {
+    animation-delay: 120ms;
+  }
+  .stagger > :nth-child(6) {
+    animation-delay: 150ms;
+  }
+  .stagger > :nth-child(7) {
+    animation-delay: 180ms;
+  }
+  .stagger > :nth-child(8) {
+    animation-delay: 210ms;
+  }
+  .stagger > :nth-child(9) {
+    animation-delay: 240ms;
+  }
+  .stagger > :nth-child(10) {
+    animation-delay: 270ms;
+  }
+  .stagger > :nth-child(11) {
+    animation-delay: 300ms;
+  }
+  .stagger > :nth-child(12) {
+    animation-delay: 330ms;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stagger > * {
+      animation-delay: 0ms !important;
+    }
+  }
+  .fly-dot {
+    position: fixed;
+    z-index: 80;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .finished {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border: 2px solid var(--accent);
+    border-radius: var(--radius-md);
+    animation: ui-rise 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .finished__seal {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 1.5rem;
+    font-weight: 700;
+    animation: finished-seal 520ms cubic-bezier(0.34, 1.56, 0.64, 1) 120ms both;
+  }
+  @keyframes finished-seal {
+    from {
+      transform: rotate(-40deg) scale(0);
+    }
+  }
+}
+
+/* Target sizes (Fitts): at least 24 px with a mouse and 44 px for a finger. */
+@layer components {
+  label:has(> input[type='checkbox']),
+  label:has(> input[type='radio']) {
+    min-height: 28px;
+    cursor: pointer;
+  }
+  .tap {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    min-width: 28px;
+  }
+  .tap-text {
+    display: inline-block;
+    padding-block: 0.25em;
+  }
+}
+@media (pointer: coarse) {
+  label:has(> input[type='checkbox']),
+  label:has(> input[type='radio']),
+  .tap,
+  .brief__tabs button,
+  .count-trigger,
+  textarea {
+    min-height: 44px !important;
+  }
+  .tap,
+  .count-trigger {
+    min-width: 44px !important;
+  }
+  label:has(> input[type='radio'].peer) > span {
+    padding-block: 0.75rem;
+  }
+  .tap-text {
+    padding-block: 0.7em;
   }
 }

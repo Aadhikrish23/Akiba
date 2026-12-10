@@ -31,7 +31,7 @@ export function WeekStrip() {
         This week
         <Link
           to="/schedule"
-          className="text-mute ml-auto inline-flex min-h-6 items-center font-sans text-sm font-medium tracking-normal normal-case underline underline-offset-4"
+          className="tap text-mute ml-auto justify-end font-sans text-sm font-medium tracking-normal normal-case underline underline-offset-4"
         >
           Full schedule
         </Link>

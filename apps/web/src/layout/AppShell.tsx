@@ -164,12 +164,12 @@ export function AppShell() {
               <span className="flex gap-4 min-[880px]:hidden">
                 <Link
                   to="/settings"
-                  className="inline-flex min-h-8 items-center underline underline-offset-4"
+                  className="inline-flex min-h-11 items-center underline underline-offset-4"
                 >
                   Settings
                 </Link>
               </span>
-              <Button variant="link" onClick={signOut} className="min-h-8 whitespace-nowrap">
+              <Button variant="link" onClick={signOut} className="min-h-11 whitespace-nowrap">
                 Log out
               </Button>
             </div>

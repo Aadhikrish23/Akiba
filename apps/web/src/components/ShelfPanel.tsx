@@ -4,6 +4,7 @@ import {
   type LibraryEntryDetail,
   type TitleDetail,
 } from '@akiba/shared';
+import { flyToLibrary } from '../lib/motion';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { describeError } from '../lib/errors';
@@ -159,7 +160,14 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
           <Button
             variant="primary"
             busy={busy}
-            onClick={() => void run(() => client.library.add(title.id, addStatus))}
+            onClick={(event) => {
+              const button = event.currentTarget;
+              void run(async () => {
+                const added = await client.library.add(title.id, addStatus);
+                flyToLibrary(button);
+                return added;
+              });
+            }}
           >
             Add to library
           </Button>

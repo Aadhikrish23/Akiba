@@ -39,9 +39,18 @@ const callSchema = z.discriminatedUnion('tool', [
   }),
   z.object({ tool: z.literal('title_details'), title }),
   z.object({ tool: z.literal('airing_next'), title: title.optional(), limit }),
-  z.object({ tool: z.literal('recommendations'), limit }),
+  z.object({ tool: z.literal('recommendations'), like: title.optional(), limit }),
   z.object({ tool: z.literal('stats'), focus: z.enum(STATS_FOCI).optional() }),
-  z.object({ tool: z.literal('tonight') }),
+  z.object({
+    tool: z.literal('tonight'),
+    mood: z.enum(['chill', 'hype', 'emotional', 'funny', 'scary']).optional(),
+    /** Only titles with at most this many episodes ("something short", "under 15 episodes"). */
+    max_episodes: z.number().int().min(1).max(2_000).optional(),
+    /** Skip shows that are still airing ("nothing weekly"). */
+    finished_only: z.boolean().optional(),
+    /** Genres to leave out ("nothing with gore", "no romance"). */
+    avoid: z.array(z.string().trim().min(1).max(30)).max(5).optional(),
+  }),
   z.object({ tool: z.literal('add_to_library'), title, status: entryStatusSchema }),
   z.object({ tool: z.literal('set_status'), title, status: entryStatusSchema }),
   z.object({

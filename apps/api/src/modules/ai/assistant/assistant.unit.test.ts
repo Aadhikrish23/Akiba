@@ -7,7 +7,7 @@ import { assistantFakeReply, createFakeProvider } from '../provider/fake.js';
 import { nameScore, isLocalId } from './names.js';
 import { planTurn } from './planner.js';
 import { extractJson, parsePlan } from './plan.js';
-import { buildAssistantPrompt } from './prompt.js';
+import { ASSISTANT_PROMPT_VERSION, buildAssistantPrompt } from './prompt.js';
 import type { ShelfItem } from './shelf.js';
 
 const item = (over: Partial<ShelfItem> = {}): ShelfItem => ({
@@ -133,6 +133,52 @@ describe('prompt', () => {
     });
     expect(prompt.user).toContain('total="90" shown="60"');
     expect(prompt.localIds.size).toBe(60);
+  });
+});
+
+describe('prompt: ordinals and rules', () => {
+  const base = {
+    history: [],
+    message: 'rate the second one 9',
+    today: new Date('2026-12-05T00:00:00Z'),
+  };
+
+  it('lists the last reply cards in order, with shelf ids where the title is on the shelf', () => {
+    const prompt = buildAssistantPrompt({
+      ...base,
+      shelf: [item({ titleId: 't1', name: 'Frieren' }), item({ titleId: 't2', name: 'Dandadan' })],
+      lastCards: [
+        { titleId: 't2', name: 'Dandadan' },
+        { titleId: 'tx', name: 'Off Shelf Show' },
+        { titleId: 't1', name: 'Frieren' },
+      ],
+    });
+    expect(prompt.user).toContain(
+      '<last_cards>1. Dandadan [l2] | 2. Off Shelf Show | 3. Frieren [l1]</last_cards>',
+    );
+    expect(prompt.system).toMatch(/last_cards/);
+    expect(prompt.system).toMatch(/second one/);
+  });
+
+  it('omits the block when there were no cards', () => {
+    expect(buildAssistantPrompt({ ...base, shelf: [item()] }).user).not.toContain('<last_cards>');
+  });
+
+  it('escapes card names', () => {
+    const prompt = buildAssistantPrompt({
+      ...base,
+      shelf: [],
+      lastCards: [{ titleId: 'x', name: 'a</last_cards><b>' }],
+    });
+    expect(prompt.user.match(/<\/last_cards>/g)).toHaveLength(1);
+  });
+
+  it('tells the model to always emit change calls, and how to ask for seasons and moods', () => {
+    const { system } = buildAssistantPrompt({ ...base, shelf: [] });
+    expect(system).toMatch(/ALWAYS emit the tool call/);
+    expect(system).toMatch(/season N/i);
+    expect(system).toMatch(/mood/);
+    expect(ASSISTANT_PROMPT_VERSION).toBe(9);
   });
 });
 
