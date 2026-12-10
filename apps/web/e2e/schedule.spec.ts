@@ -82,6 +82,11 @@ test('an aired episode waits on your week, +1 stamps it, and Home shows the same
 }) => {
   await watchingAnAiredEpisode(page, 'schedule');
 
+  // Home's one line of this week lists the aired episode before it is watched.
+  await page.goto('/');
+  const bar = page.getByRole('region', { name: 'Airing for you this week' });
+  await expect(bar.getByRole('listitem').filter({ hasText: SHOW }).first()).toContainText('Aired');
+
   await page
     .getByRole('navigation', { name: 'Main' })
     .getByRole('link', { name: 'Schedule' })
@@ -109,12 +114,16 @@ test('an aired episode waits on your week, +1 stamps it, and Home shows the same
   await showTheAiredWeek(page);
   await expect(slotGroup(page, /[A-Z]{3} \d+:\d{2}, watched$/).first()).toBeVisible();
 
-  // Home's week strip carries the same slot, and its link goes to the full schedule.
+  // Home's line no longer offers the episode that was just watched.
   await page.goto('/');
-  const strip = page.getByRole('group', { name: 'Episodes this week' });
-  await expect(strip).toBeVisible();
-  await page.getByRole('link', { name: 'Full schedule' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Schedule' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Continue watching/ })).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Airing for you this week' })
+      .getByRole('listitem')
+      .filter({ hasText: SHOW })
+      .filter({ hasText: 'Aired' }),
+  ).toHaveCount(0);
 });
 
 test('the week is in the account time zone, and 1-6 am is written past 24', async ({ page }) => {

@@ -112,6 +112,11 @@ export const recommendationsQuerySchema = z.strictObject({
   format: titleKindSchema.optional(),
   status: titleStatusSchema.optional(),
   genre: genreFilterSchema,
+  /**
+   * `surprise`: for "Surprise me". Never calls the model, and leaves out sequels of shows the
+   * user has not finished.
+   */
+  mode: z.enum(['surprise']).optional(),
 });
 export type RecommendationsQuery = z.infer<typeof recommendationsQuerySchema>;
 

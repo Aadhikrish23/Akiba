@@ -80,7 +80,7 @@ export function flyToLibrary(source: Element | null): void {
  */
 export function tearStub(stub: HTMLElement): void {
   // Inside the ticket, so the copy keeps every style the real stub has at this size.
-  const home = stub.closest<HTMLElement>('.ticket');
+  const home = stub.closest<HTMLElement>('.ticket, .hticket');
   if (home === null || reducedMotion() || typeof stub.animate !== 'function') return;
   const box = stub.getBoundingClientRect();
   const base = home.getBoundingClientRect();
@@ -97,21 +97,25 @@ export function tearStub(stub: HTMLElement): void {
     height: `${box.height}px`,
   });
   home.append(copy);
+  // It peels from the perforation and drops a short way straight down, fading out before it can
+  // reach anything beside or below the ticket.
   const fall = copy.animate(
     [
       { transform: 'none', opacity: 1 },
-      { transform: 'rotate(7deg)', opacity: 1, offset: 0.14 },
-      { transform: 'translate(30px,-12px) rotate(13deg)', opacity: 1, offset: 0.3 },
-      { transform: 'translate(90px,300px) rotate(46deg)', opacity: 0 },
+      { transform: 'rotate(5deg)', opacity: 1, offset: 0.2 },
+      { transform: 'translate(4px, 26px) rotate(9deg)', opacity: 0.85, offset: 0.5 },
+      { transform: 'translate(8px, 64px) rotate(13deg)', opacity: 0 },
     ],
-    { duration: 850, easing: 'cubic-bezier(0.45, 0, 0.75, 0.6)', fill: 'forwards' },
+    { duration: 620, easing: 'cubic-bezier(0.4, 0, 0.7, 0.4)', fill: 'forwards' },
   );
   fall.onfinish = () => copy.remove();
   fall.oncancel = () => copy.remove();
-  stub.animate([{ transform: 'translateX(-100%)', opacity: 0 }, { opacity: 1, offset: 0.2 }, {}], {
-    duration: 600,
-    delay: 320,
-    easing: 'cubic-bezier(0.2, 1.25, 0.3, 1)',
-    fill: 'backwards',
-  });
+  // The next stub settles into place where the old one was.
+  stub.animate(
+    [
+      { transform: 'translateY(-10px)', opacity: 0 },
+      { transform: 'none', opacity: 1 },
+    ],
+    { duration: 380, delay: 300, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)', fill: 'backwards' },
+  );
 }

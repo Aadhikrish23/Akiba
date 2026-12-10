@@ -1,18 +1,17 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { FloatingAsk } from '../components/FloatingAsk';
 import { Button, Notice } from '../components/ui';
 import { AiAccessProvider } from '../lib/aiAccess';
 import { describeError } from '../lib/errors';
+import { applyTheme, readTheme, type ThemeChoice } from '../lib/theme';
 import { InboxProvider, badgeText, useInbox } from '../lib/inbox';
 
 interface NavItem {
   readonly to: string;
   readonly label: string;
   readonly end?: boolean;
-  /** Not in the phone's tab bar (seven tabs do not fit); reached from the top bar instead. */
-  readonly phoneHidden?: boolean;
   readonly icon: ReactNode;
 }
 
@@ -45,17 +44,6 @@ const NAV: readonly NavItem[] = [
     ),
   },
   {
-    to: '/schedule',
-    label: 'Schedule',
-    icon: (
-      <Icon>
-        <rect x="4" y="5" width="16" height="15" rx="2" />
-        <path d="M4 10h16M9 3v4M15 3v4" />
-        <path d="M8.5 14.5h2M13.5 14.5h2" />
-      </Icon>
-    ),
-  },
-  {
     to: '/discover',
     label: 'Discover',
     icon: (
@@ -77,6 +65,17 @@ const NAV: readonly NavItem[] = [
     ),
   },
   {
+    to: '/schedule',
+    label: 'Schedule',
+    icon: (
+      <Icon>
+        <rect x="4" y="5" width="16" height="15" rx="2" />
+        <path d="M4 10h16M9 3v4M15 3v4" />
+        <path d="M8.5 14.5h2M13.5 14.5h2" />
+      </Icon>
+    ),
+  },
+  {
     to: '/inbox',
     label: 'Inbox',
     icon: (
@@ -86,28 +85,31 @@ const NAV: readonly NavItem[] = [
       </Icon>
     ),
   },
-  {
-    to: '/settings',
-    label: 'Settings',
-    phoneHidden: true,
-    icon: (
-      <Icon>
-        <circle cx="12" cy="12" r="3" />
-        <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" />
-      </Icon>
-    ),
-  },
 ];
 
 /**
- * The signed-in frame (doc 08 §4): a left rail from 880 px up, a slim top bar and a bottom tab bar
- * below it. It is one `nav`, restyled by width, so there is one set of links to read and test.
+ * The signed-in frame: from 880 px up a fixed bar across the top (the wordmark, the links, the
+ * account), which on Home lies over the cinema screen until the page scrolls; below 880 px a slim
+ * top bar and a bottom tab bar. It is one `nav`, restyled by width, so there is one set of links.
  * Everything that is not signed in is bounced to the log-in screen, remembering where it was headed.
  */
 export function AppShell() {
   const { state, client, deleting } = useAuth();
   const location = useLocation();
   const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+
+  // On Home the bar is see-through over the screen, and gets its own background once you scroll.
+  useEffect(() => {
+    const onScroll = () => {
+      setScrolled(window.scrollY > 48);
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, []);
 
   if (state.status === 'loading') {
     return (
@@ -122,6 +124,7 @@ export function AppShell() {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
 
+  const bleed = location.pathname === '/';
   const signOut = () => {
     setSignOutError(null);
     client.auth.logout().catch((error: unknown) => {
@@ -133,7 +136,7 @@ export function AppShell() {
   return (
     <InboxProvider>
       <AiAccessProvider>
-        <div className="min-h-dvh min-[880px]:grid min-[880px]:grid-cols-[104px_1fr]">
+        <div className="min-h-dvh">
           <a
             href="#main"
             className="bg-ink text-paper absolute -top-20 left-2 z-50 rounded-sm px-4 py-2 focus:top-2"
@@ -141,52 +144,51 @@ export function AppShell() {
             Skip to content
           </a>
           <header
-            className="border-rule flex items-center gap-x-4 border-b min-[880px]:sticky min-[880px]:top-0 min-[880px]:h-dvh min-[880px]:flex-col min-[880px]:items-center min-[880px]:justify-start min-[880px]:gap-1 min-[880px]:border-r min-[880px]:border-b-0 min-[880px]:py-5"
+            className="shell-top border-rule flex items-center gap-x-4 border-b"
+            data-over={bleed && !scrolled ? 'true' : undefined}
             style={{ padding: '10px var(--gutter)' }}
           >
             <Link
               to="/"
               aria-label="Akiba"
-              className="ui-nav-logo bg-accent text-on-accent grid size-11 shrink-0 -rotate-3 place-items-center rounded-md font-display text-3xl leading-none font-black min-[880px]:mb-5 min-[880px]:size-[52px]"
+              className="ui-nav-logo bg-accent text-on-accent grid size-11 shrink-0 -rotate-3 place-items-center rounded-md font-display text-3xl leading-none font-black min-[880px]:hidden"
             >
               <span lang="ja" aria-hidden="true">
                 秋
               </span>
             </Link>
+            <Link to="/" aria-label="Akiba" className="shell-top__word max-[879px]:hidden">
+              AKIBA
+            </Link>
             <MainNav />
-            <div className="ml-auto flex items-center gap-x-4 text-sm min-[880px]:mt-auto min-[880px]:ml-0 min-[880px]:grid min-[880px]:justify-items-center min-[880px]:gap-0.5 min-[880px]:text-center">
-              <span
-                className="text-mute max-w-[8rem] truncate text-xs max-[419px]:sr-only min-[880px]:max-w-[88px]"
-                data-testid="account-name"
-              >
-                {state.user.displayName ?? state.user.email}
-              </span>
-              <span className="flex gap-4 min-[880px]:hidden">
-                <Link
-                  to="/settings"
-                  className="inline-flex min-h-11 items-center underline underline-offset-4"
-                >
-                  Settings
-                </Link>
-              </span>
-              <Button variant="link" onClick={signOut} className="min-h-11 whitespace-nowrap">
-                Log out
-              </Button>
-            </div>
+            <AccountMenu
+              name={state.user.displayName ?? state.user.email}
+              email={state.user.email}
+              onSignOut={signOut}
+            />
           </header>
-          <div className="min-w-0 pb-40 min-[880px]:pb-28">
+          <div className={`min-w-0 pb-40 min-[880px]:pb-28 ${bleed ? '' : 'min-[880px]:pt-16'}`}>
             {!state.user.emailVerified && <VerifyBanner />}
             {signOutError !== null && (
               <div style={{ padding: '16px var(--gutter) 0' }}>
                 <Notice tone="error">{signOutError}</Notice>
               </div>
             )}
-            <main id="main" tabIndex={-1} style={{ padding: '28px var(--gutter)' }}>
+            <main
+              id="main"
+              tabIndex={-1}
+              style={{ padding: bleed ? '0 0 28px' : '28px var(--gutter)' }}
+            >
               {/* One centred column for every screen, so wide windows have equal margins; a page
-                that is narrower than the column sits in its middle. */}
+                that is narrower than the column sits in its middle. Home's cinema screen runs edge
+                to edge instead and centres its own sections. */}
               <div
                 key={location.pathname}
-                className="route-in mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full"
+                className={
+                  bleed
+                    ? 'route-in w-full'
+                    : 'route-in mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full'
+                }
               >
                 <Outlet />
               </div>
@@ -205,7 +207,7 @@ function MainNav() {
   return (
     <nav
       aria-label="Main"
-      className="border-rule bg-paper fixed inset-x-0 bottom-0 z-40 flex justify-around border-t px-1.5 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[880px]:static min-[880px]:z-auto min-[880px]:flex-col min-[880px]:items-center min-[880px]:justify-start min-[880px]:gap-1 min-[880px]:border-0 min-[880px]:bg-transparent min-[880px]:p-0"
+      className="border-rule bg-paper fixed inset-x-0 bottom-0 z-40 flex justify-around border-t px-1.5 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[880px]:static min-[880px]:z-auto min-[880px]:ml-auto min-[880px]:gap-1 min-[880px]:border-0 min-[880px]:bg-transparent min-[880px]:p-0"
     >
       {NAV.map((item) => (
         <NavLink
@@ -213,9 +215,9 @@ function MainNav() {
           to={item.to}
           end={item.end === true}
           className={({ isActive }) =>
-            `ui-nav relative flex flex-1 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-xs font-medium min-[880px]:w-[76px] min-[880px]:flex-none ${
-              item.phoneHidden === true ? 'max-[879px]:hidden' : ''
-            } ${isActive ? 'bg-raised text-accent' : 'text-mute hover:text-ink'}`
+            `ui-nav shell-link relative flex flex-1 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-xs font-medium min-[880px]:min-h-11 min-[880px]:flex-none min-[880px]:justify-center min-[880px]:px-3 min-[880px]:text-[0.9375rem] min-[880px]:[&>svg]:hidden ${
+              isActive ? 'is-active' : ''
+            }`
           }
         >
           {item.icon}
@@ -226,6 +228,108 @@ function MainNav() {
   );
 }
 
+/**
+ * The account button at the end of the bar: a round badge with the first letter of the name. It
+ * opens a small panel with the name, the theme choice, Settings and Log out. Escape, a click
+ * outside or picking Settings closes it, and focus goes back to the badge.
+ */
+function AccountMenu({
+  name,
+  email,
+  onSignOut,
+}: {
+  name: string;
+  email: string;
+  onSignOut: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeChoice>(readTheme);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const location = useLocation();
+  const initial = (name.trim()[0] ?? '?').toUpperCase();
+
+  // A new page closes it.
+  useEffect(() => {
+    setOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    panel.current?.querySelector<HTMLElement>('button, a')?.focus();
+    const onPointer = (event: PointerEvent) => {
+      if (!box.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        button.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={box} className="acct ml-auto min-[880px]:ml-3">
+      <button
+        ref={button}
+        type="button"
+        className="acct__badge"
+        aria-label={`Account: ${name}`}
+        aria-expanded={open}
+        aria-controls="account-panel"
+        onClick={() => {
+          setOpen((value) => !value);
+        }}
+      >
+        <span aria-hidden="true">{initial}</span>
+      </button>
+      {open && (
+        <div ref={panel} id="account-panel" className="acct__panel">
+          <div className="acct__who">
+            <p className="truncate font-bold" data-testid="account-name">
+              {name}
+            </p>
+            {email !== name && <p className="text-mute truncate text-xs">{email}</p>}
+          </div>
+          <div role="group" aria-labelledby="account-theme" className="acct__theme">
+            <p id="account-theme" className="acct__label">
+              Theme
+            </p>
+            <div className="acct__seg">
+              {(['system', 'light', 'dark'] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={theme === value}
+                  onClick={() => {
+                    setTheme(value);
+                    applyTheme(value);
+                  }}
+                >
+                  {value === 'system' ? 'Device' : value === 'light' ? 'Light' : 'Dark'}
+                </button>
+              ))}
+            </div>
+          </div>
+          <Link to="/settings" className="acct__item">
+            Settings
+          </Link>
+          <button type="button" className="acct__item" onClick={onSignOut}>
+            Log out
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** "Inbox" with the unread count; the count is words for a screen reader, not just a number. */
 function InboxLabel({ label }: { label: string }) {
   const { unread } = useInbox();
@@ -233,7 +337,7 @@ function InboxLabel({ label }: { label: string }) {
     <>
       {label}{' '}
       {unread !== null && unread > 0 && (
-        <span className="bg-accent text-on-accent absolute top-0.5 right-2 inline-grid h-5 min-[880px]:right-3 min-w-5 place-items-center rounded-full px-1.5 text-xs leading-none font-bold">
+        <span className="bg-accent text-on-accent absolute top-0.5 right-2 inline-grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-xs leading-none font-bold min-[880px]:-top-0.5 min-[880px]:-right-1">
           {badgeText(unread)} <span className="sr-only">unread</span>
         </span>
       )}

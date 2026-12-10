@@ -1,14 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import {
-  countText,
-  json,
-  problem,
-  renderApp,
-  signedInHandler,
-  violations,
-  type Call,
-} from './test/render';
+import { json, problem, renderApp, signedInHandler, violations, type Call } from './test/render';
 
 /**
  * T18: Library, Home ("Continue watching" +1), and the shelf panel on the title page.
@@ -78,18 +70,24 @@ const server = (routes: (call: Call) => Response | undefined) =>
 const COUNTS = { watching: 2, completed: 1, planned: 0, on_hold: 0, dropped: 0, favorites: 1 };
 
 describe('Home: continue watching (doc 08 key flow 1)', () => {
-  it('shows each show being watched with its count and a +1 button', async () => {
+  /** The Watched number on the big ticket. */
+  const watched = (name = 'Show 1') =>
+    screen.getByRole('spinbutton', { name: `Episodes watched of ${name}` });
+
+  it('shows the show being watched on the big ticket with its count and a +1, the rest as small tickets', async () => {
     renderApp({
       route: '/',
       handler: server((call) =>
         call.path.endsWith('/library') ? list([entry(1), entry(2, { progress: 11 })]) : undefined,
       ),
     });
-    expect(await screen.findByRole('heading', { name: 'Continue watching' })).toBeTruthy();
-    const cards = await screen.findAllByRole('article');
-    expect(cards).toHaveLength(2);
-    expect(countText(within(cards[0]!).getByTestId('episode-count'))).toBe('3 / 12');
-    expect(within(cards[0]!).getByRole('button', { name: '+1 episode of Show 1' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /Continue watching/ })).toBeTruthy();
+    const ticket = await screen.findByRole('article', { name: 'Now showing: Show 1' });
+    expect(watched().ariaValueNow).toBe('3');
+    expect(within(ticket).getByRole('button', { name: '+1 episode of Show 1' })).toBeTruthy();
+    expect(
+      within(screen.getByRole('list', { name: 'Now showing' })).getAllByRole('listitem'),
+    ).toHaveLength(2);
   });
 
   it('+1 changes the count at once, then the server confirms', async () => {
@@ -113,13 +111,13 @@ describe('Home: continue watching (doc 08 key flow 1)', () => {
     });
     await app.user.click(await screen.findByRole('button', { name: '+1 episode of Show 1' }));
     // Optimistic: the number moved before the server answered.
-    expect(countText(screen.getByTestId('episode-count'))).toBe('4 / 12');
+    expect(watched().ariaValueNow).toBe('4');
     release();
     await waitFor(() => {
       expect(app.to('/progress')).toHaveLength(1);
     });
     expect(app.to('/progress')[0]?.body).toEqual({ delta: 1 });
-    expect(countText(screen.getByTestId('episode-count'))).toBe('4 / 12');
+    expect(watched().ariaValueNow).toBe('4');
   });
 
   it('puts the count back and says why when the server refuses', async () => {
@@ -135,10 +133,10 @@ describe('Home: continue watching (doc 08 key flow 1)', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(
       /Something went wrong on our side/,
     );
-    expect(countText(screen.getByTestId('episode-count'))).toBe('3 / 12');
+    expect(watched().ariaValueNow).toBe('3');
   });
 
-  it('at the final episode asks "Mark completed?" inline, and completing hides +1', async () => {
+  it('the final episode marks the show completed without asking, and +1 goes away', async () => {
     const app = renderApp({
       route: '/',
       handler: server((call) => {
@@ -151,137 +149,77 @@ describe('Home: continue watching (doc 08 key flow 1)', () => {
       }),
     });
     await app.user.click(await screen.findByRole('button', { name: '+1 episode of Show 1' }));
-    expect(await screen.findByText('That was the last episode. Mark completed?')).toBeTruthy();
-    await app.user.click(screen.getByRole('button', { name: 'Yes, mark completed' }));
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: '+1 episode of Show 1' })).toBeNull();
     });
     expect(app.calls.find((call) => call.method === 'PATCH')?.body).toEqual({
       status: 'completed',
     });
+    expect(screen.queryByText(/Mark completed\?/)).toBeNull();
+    expect(screen.queryByText(/You finished/)).toBeNull();
   });
 
-  describe('the episode picker (catching up without pressing +1 a thousand times)', () => {
+  describe('changing the count where it stands (catching up without pressing +1 a thousand times)', () => {
     const serving = (shows: unknown[], onProgress?: (call: Call) => Response) =>
       server((call) => {
         if (call.path.endsWith('/library')) return list(shows);
         if (call.path.endsWith('/progress') && onProgress !== undefined) return onProgress(call);
         return undefined;
       });
-    const trigger = () => within(screen.getByTestId('episode-count')).getByRole('button');
-    const open = async (app: ReturnType<typeof renderApp>) => {
-      await screen.findByTestId('episode-count');
-      await app.user.click(trigger());
-      return await screen.findByRole('dialog', { name: /up to episode/i });
+    const typeIn = async (app: ReturnType<typeof renderApp>, text: string) => {
+      const dial = await screen.findByRole('spinbutton', { name: 'Episodes watched of Show 1' });
+      await app.user.click(dial);
+      const field = within(dial).getByRole<HTMLInputElement>('textbox');
+      await app.user.clear(field);
+      await app.user.type(field, text);
+      return field;
     };
 
-    it('the number is a button that says what it does, and opens the picker', async () => {
+    it('Escape puts the number back without asking the server', async () => {
       const app = renderApp({ route: '/', handler: serving([entry(1)]) });
-      await screen.findByTestId('episode-count');
-      expect(trigger().getAttribute('aria-haspopup')).toBe('dialog');
-      expect(trigger().getAttribute('aria-label')).toMatch(/^Episode 3 of 12: change/);
-      const dialog = await open(app);
-      expect(within(dialog).getAllByRole('button', { name: /^Episode \d+$/ })).toHaveLength(12);
-      expect(
-        within(dialog).getByRole('button', { name: 'Episode 3' }).getAttribute('aria-current'),
-      ).toBe('true');
-    });
-
-    it('picking an episode saves it in one request and closes', async () => {
-      const app = renderApp({
-        route: '/',
-        handler: serving([entry(1)], () =>
-          json(200, { data: detail(1, { progress: 9 }), suggestComplete: false }),
-        ),
-      });
-      const dialog = await open(app);
-      await app.user.click(within(dialog).getByRole('button', { name: 'Episode 9' }));
-      await waitFor(() => {
-        expect(app.to('/progress')).toHaveLength(1);
-      });
-      expect(app.to('/progress')[0]?.body).toEqual({ set: 9 });
-      expect(screen.queryByRole('dialog')).toBeNull();
-      expect(countText(screen.getByTestId('episode-count'))).toBe('9 / 12');
-    });
-
-    it('typing a number and pressing Enter saves it; Escape closes without asking the server', async () => {
-      const app = renderApp({
-        route: '/',
-        handler: serving([entry(1)], () =>
-          json(200, { data: detail(1, { progress: 7 }), suggestComplete: false }),
-        ),
-      });
-      await open(app);
-      await app.user.keyboard('{Escape}');
-      expect(screen.queryByRole('dialog')).toBeNull();
+      await typeIn(app, '9{Escape}');
+      expect(watched().ariaValueNow).toBe('3');
       expect(app.to('/progress')).toHaveLength(0);
-      expect(document.activeElement).toBe(trigger());
-
-      const dialog = await open(app);
-      const field = within(dialog).getByRole('textbox');
-      await app.user.clear(field);
-      await app.user.type(field, '7{Enter}');
-      await waitFor(() => {
-        expect(app.to('/progress')).toHaveLength(1);
-      });
-      expect(app.to('/progress')[0]?.body).toEqual({ set: 7 });
+      expect(document.activeElement).toBe(watched());
     });
 
     it('only digits go in the box', async () => {
       const app = renderApp({ route: '/', handler: serving([entry(1)]) });
-      const field = within(await open(app)).getByRole<HTMLInputElement>('textbox');
-      await app.user.clear(field);
-      await app.user.type(field, 'D1x0');
+      const field = await typeIn(app, 'D1x0');
       expect(field.value).toBe('10');
     });
 
     it('explains a number past the total and does not save it', async () => {
       const app = renderApp({ route: '/', handler: serving([entry(1)]) });
-      const dialog = await open(app);
-      const field = within(dialog).getByRole('textbox');
-      await app.user.clear(field);
-      await app.user.type(field, '13{Enter}');
-      expect((await within(dialog).findByRole('alert')).textContent).toBe(
-        'This show has 12 episodes.',
-      );
+      await typeIn(app, '13{Enter}');
+      expect((await screen.findByRole('alert')).textContent).toBe('This show has 12 episodes.');
       expect(app.to('/progress')).toHaveLength(0);
-      expect(screen.getByRole('dialog')).toBeTruthy();
+      expect(watched().ariaValueNow).toBe('3');
     });
 
-    it('a running season locks the episodes that have not aired, and refuses to type past them', async () => {
+    it('a running season refuses to go past what has aired', async () => {
       const running = entry(1, { progress: 7, effectiveTotal: 12, episodesAired: 8 });
       const app = renderApp({ route: '/', handler: serving([running]) });
-      await screen.findByTestId('episode-count');
-      expect(countText(screen.getByTestId('episode-count'))).toBe('7 / 8');
-      const dialog = await open(app);
-      expect(
-        within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Episode 8' }).disabled,
-      ).toBe(false);
-      for (const episode of [9, 10, 11, 12]) {
-        expect(
-          within(dialog).getByRole<HTMLButtonElement>('button', {
-            name: `Episode ${episode}, not aired yet`,
-          }).disabled,
-        ).toBe(true);
-      }
-      const field = within(dialog).getByRole('textbox');
-      await app.user.clear(field);
-      await app.user.type(field, '10{Enter}');
-      expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      await typeIn(app, '10{Enter}');
+      expect((await screen.findByRole('alert')).textContent).toBe(
         'Only 8 episodes have aired so far.',
       );
       expect(app.to('/progress')).toHaveLength(0);
+      // The arrow keys stop at what has aired, too.
+      watched().focus();
+      await app.user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}');
+      expect(watched().ariaValueNow).toBe('8');
     });
 
     it('a running season stops +1 at what has aired', async () => {
       const running = entry(1, { progress: 8, effectiveTotal: 12, episodesAired: 8 });
       renderApp({ route: '/', handler: serving([running]) });
-      await screen.findByTestId('episode-count');
+      await screen.findByRole('article', { name: 'Now showing: Show 1' });
       expect(screen.queryByRole('button', { name: '+1 episode of Show 1' })).toBeNull();
       expect(screen.getByText('Caught up')).toBeTruthy();
     });
 
-    it('a running show with no total counts up to what has aired, and no further', async () => {
+    it('a running show with no total can be set straight to the latest aired episode', async () => {
       const running = entry(1, { progress: 21, effectiveTotal: null, episodesAired: 1180 });
       const app = renderApp({
         route: '/',
@@ -292,18 +230,7 @@ describe('Home: continue watching (doc 08 key flow 1)', () => {
           }),
         ),
       });
-      await screen.findByTestId('episode-count');
-      expect(countText(screen.getByTestId('episode-count'))).toBe('21 / 1180');
-      const dialog = await open(app);
-      // Too long for a grid of episodes: a number box and a way to jump to the latest.
-      expect(within(dialog).queryByRole('list', { name: 'Episodes' })).toBeNull();
-      const field = within(dialog).getByRole('textbox');
-      await app.user.clear(field);
-      await app.user.type(field, '1181');
-      expect((await within(dialog).findByRole('alert')).textContent).toBe(
-        'Only 1180 episodes have aired so far.',
-      );
-      await app.user.click(within(dialog).getByRole('button', { name: 'Latest aired · 1180' }));
+      await typeIn(app, '1180{Enter}');
       await waitFor(() => {
         expect(app.to('/progress')).toHaveLength(1);
       });
@@ -319,91 +246,23 @@ describe('Home: continue watching (doc 08 key flow 1)', () => {
         route: '/',
         handler: serving([entry(1)], () => problem(500, 'INTERNAL_ERROR')),
       });
-      const dialog = await open(app);
-      await app.user.click(within(dialog).getByRole('button', { name: 'Episode 8' }));
+      await typeIn(app, '8{Enter}');
       expect((await screen.findByRole('alert')).textContent).toMatch(
         /Something went wrong on our side/,
       );
-      expect(countText(screen.getByTestId('episode-count'))).toBe('3 / 12');
+      await waitFor(() => {
+        expect(watched().ariaValueNow).toBe('3');
+      });
     });
 
-    it('is plain text once the title is completed', async () => {
+    it('is fixed once the title is completed', async () => {
       renderApp({
         route: '/',
         handler: serving([entry(1, { status: 'completed', progress: 12 })]),
       });
-      await screen.findByTestId('episode-count');
-      expect(within(screen.getByTestId('episode-count')).queryByRole('button')).toBeNull();
-    });
-
-    it('marks a completed title with a check on the cover instead of a badge, the word kept for screen readers', async () => {
-      const { container } = renderApp({
-        route: '/',
-        handler: serving([entry(1, { status: 'completed', progress: 12 })]),
-      });
-      await screen.findByTestId('episode-count');
-      expect(screen.getByText('Completed').closest('.ticket__cover .cover-tick')).not.toBeNull();
-      expect(container.querySelector('.ticket__badge')).toBeNull();
-      expect(container.querySelector('.ticket__serial')?.textContent).not.toMatch(/COMPLETED/);
-    });
-  });
-
-  describe('the big ticket: the episode you just watched, and the one you are about to', () => {
-    const episodes = (call: Call): Response | undefined => {
-      const match = /\/titles\/[^/]+\/episodes\/(\d+)$/.exec(call.path);
-      if (match === null) return undefined;
-      const number = Number(match[1]);
-      return json(200, {
-        data: {
-          episode: number,
-          name: `Name of ${number}`,
-          synopsis: `What happens in ${number}.`,
-        },
-      });
-    };
-    const serving = (note: string | null = null) =>
-      server((call) => {
-        if (call.path.endsWith('/library')) return list([entry(1), entry(2)]);
-        if (call.path.endsWith(`/library/${entry(1).id}`))
-          return json(200, { data: detail(1, { notes: note }) });
-        return episodes(call);
-      });
-
-    it('leads with a recap of the episode you watched, not your note', async () => {
-      renderApp({ route: '/', handler: serving('A note of mine') });
-      expect(await screen.findByText('What happens in 3.')).toBeTruthy();
-      expect(screen.getByText('Name of 3')).toBeTruthy();
-      expect(screen.queryByText('A note of mine')).toBeNull();
-    });
-
-    it('holds the next episode back until you ask for the teaser', async () => {
-      const app = renderApp({ route: '/', handler: serving() });
-      await app.user.click(await screen.findByRole('button', { name: /^Up next · Ep 4/ }));
-      expect(await screen.findByText('Name of 4')).toBeTruthy();
-      // The teaser is not even on the page until it is asked for.
-      expect(screen.queryByText('What happens in 4.')).toBeNull();
-      expect(document.body.textContent).not.toContain('What happens in 4.');
-      await app.user.click(screen.getByRole('button', { name: 'Show the teaser' }));
-      expect(await screen.findByText('What happens in 4.')).toBeTruthy();
-    });
-
-    it('keeps your note one tab away', async () => {
-      const app = renderApp({ route: '/', handler: serving('A note of mine') });
-      await app.user.click(await screen.findByRole('button', { name: 'My note' }));
-      expect(await screen.findByText('A note of mine')).toBeTruthy();
-    });
-
-    it('says so when no source has a synopsis, instead of leaving a gap', async () => {
-      renderApp({
-        route: '/',
-        handler: server((call) => {
-          if (call.path.endsWith('/library')) return list([entry(1)]);
-          if (/\/episodes\/\d+$/.test(call.path))
-            return json(200, { data: { episode: 3, name: null, synopsis: null } });
-          return undefined;
-        }),
-      });
-      expect(await screen.findByText('No synopsis for episode 3 yet.')).toBeTruthy();
+      await screen.findByRole('article', { name: 'Now showing: Show 1' });
+      expect(watched().getAttribute('aria-disabled')).toBe('true');
+      expect(screen.getByText('COMPLETE')).toBeTruthy();
     });
   });
 

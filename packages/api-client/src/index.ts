@@ -16,6 +16,7 @@ import {
   deleteAccountResponseSchema,
   historyResponseSchema,
   libraryCountsSchema,
+  tasteResponseSchema,
   libraryEntryResponseSchema,
   homeOrderResponseSchema,
   libraryListResponseSchema,
@@ -70,6 +71,7 @@ import {
   type HistoryQuery,
   type HistoryResponse,
   type LibraryCounts,
+  type Taste,
   type LibraryEntryResponse,
   type LibraryListQuery,
   type LibraryListResponse,
@@ -222,6 +224,8 @@ export interface LibraryApi {
   list(params?: Partial<LibraryListQuery>): Promise<LibraryListResponse>;
   favorites(params?: Partial<LibraryListQuery>): Promise<LibraryListResponse>;
   counts(): Promise<LibraryCounts>;
+  /** Home's "Your taste". */
+  taste(): Promise<Taste>;
   /**
    * The episodes of your Watching and Planned titles that air in `[from, to)` (ISO, UTC, at most 43
    * days), as announced, plus the releasing ones that have no upcoming episode on record.
@@ -764,6 +768,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     async counts() {
       return parse(libraryCountsSchema, '/library/counts', await get('/library/counts')).data;
+    },
+    async taste() {
+      return parse(tasteResponseSchema, '/library/taste', await get('/library/taste')).data;
     },
     async schedule(query) {
       const response = parse(

@@ -486,6 +486,22 @@ describe('AI module (consent, quota, For you)', () => {
       expect(res.body.data[0].reason).toBe('Sequel to Frieren, which you rated 9.');
     });
 
+    it('surprise mode skips sequels of unfinished shows and never calls the model', async () => {
+      const { user, a } = await fantasyFan();
+      await consentOn(user.auth);
+      const later = await addTitle('Alpha Quest 2', { genres: ['Fantasy'], popularity: 9000 });
+      await sql(
+        `INSERT INTO title_relation (from_title_id, to_title_id, relation_type) VALUES ($1, $2, 'sequel')`,
+        [a, later],
+      );
+      const before = fake.calls.length;
+      const res = await recs(user.auth, '?mode=surprise');
+      expect(res.status).toBe(200);
+      expect(names(res)).toContain('Alpha Quest');
+      expect(names(res)).not.toContain('Alpha Quest 2');
+      expect(fake.calls.length).toBe(before);
+    });
+
     it('uses the title language of the account in names and reasons', async () => {
       const { user, frieren } = await fantasyFan();
       await sql(`UPDATE title SET title_english = 'Frieren: Beyond Journey''s End' WHERE id = $1`, [

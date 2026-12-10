@@ -306,3 +306,29 @@ export const scheduleResponseSchema = z.object({
   onBreak: z.array(scheduleBreakSchema).default([]),
 });
 export type ScheduleResponse = z.infer<typeof scheduleResponseSchema>;
+
+/** At least this many shows watched or finished before Home describes a taste. */
+export const TASTE_MIN_SHOWS = 3;
+
+/**
+ * `GET /library/taste`: what the library says about the reader, for Home's "Your taste". Genres are
+ * weighted by status (finished counts most, dropped counts against) and by the reader's rating.
+ */
+export const tasteSchema = z.object({
+  /** False until `TASTE_MIN_SHOWS` shows are watched or finished: then the rest is not shown. */
+  enough: z.boolean(),
+  /** The strongest genres, strongest first, as a share (0-100) of the top one. At most 7. */
+  genres: z.array(z.object({ name: z.string(), score: z.number().int().min(0).max(100) })),
+  /** The studio behind most of what was watched; null when none is known. */
+  topStudio: z.string().nullable(),
+  /** Hours watched, from episodes watched and each show's episode length (24 min when unknown). */
+  hours: z.number().int().min(0),
+  episodes: z.number().int().min(0),
+  finished: z.number().int().min(0),
+  /** Mean of the reader's own ratings, one decimal; null when nothing is rated. */
+  meanRating: z.number().nullable(),
+  /** The best rated shows (rating 8 and up, highest first), at most 6. */
+  favorites: z.array(z.object({ title: titleCardSchema, rating: z.number().int() })),
+});
+export type Taste = z.infer<typeof tasteSchema>;
+export const tasteResponseSchema = z.object({ data: tasteSchema });

@@ -408,6 +408,7 @@ describe('route table access control (T20, doc 11 §3.2)', () => {
       '/v1/library',
       '/v1/library/favorites',
       '/v1/library/counts',
+      '/v1/library/taste',
       '/v1/history',
     ]) {
       const response = await request(t.app).get(path).set('Authorization', intruder.auth);

@@ -8,7 +8,7 @@ import type { ConsentService } from '../consent.js';
 import type { ModelProvider } from '../provider/types.js';
 import { ProviderError } from '../provider/types.js';
 import type { UsageService } from '../usage.js';
-import { loadCandidates } from './candidates.js';
+import { loadCandidates, unstartedSequels } from './candidates.js';
 import { scoreCandidates } from './engine.js';
 import { buildRecommendationPrompt, RECOMMENDATION_PROMPT_VERSION } from './prompt.js';
 import { buildTasteProfile } from './tasteProfile.js';
@@ -22,7 +22,10 @@ export interface RecommendationsService {
    */
   list(
     userId: string,
-    query: { readonly limit: number } & RecommendationFilters,
+    query: {
+      readonly limit: number;
+      readonly mode?: 'surprise' | undefined;
+    } & RecommendationFilters,
     options?: { readonly useModel?: boolean },
   ): Promise<RecommendationsResponse>;
   dismiss(userId: string, titleId: string): Promise<void>;
@@ -221,11 +224,20 @@ export function createRecommendationsService(options: {
         language,
         filters: { format: query.format, status: query.status, genre: query.genre },
       });
-      const scored = scoreCandidates(candidates, profile);
+      let scored = scoreCandidates(candidates, profile);
+      const surprise = query.mode === 'surprise';
+      if (surprise) {
+        const skip = await unstartedSequels(
+          db,
+          scored.map((s) => s.candidate.titleId),
+          library.filter((entry) => entry.status === 'completed').map((entry) => entry.titleId),
+        );
+        scored = scored.filter((s) => !skip.has(s.candidate.titleId));
+      }
       if (scored.length === 0) return empty('ok');
 
       const ai =
-        listOptions.useModel === false
+        surprise || listOptions.useModel === false
           ? { unavailable: null }
           : await aiPicks(userId, scored, profile, query.limit);
       const aiReason = new Map<string, string>();

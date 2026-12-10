@@ -408,7 +408,7 @@ export function SchedulePage() {
                 <tr>
                   <th
                     scope="col"
-                    className="bg-raised border-rule sticky top-0 z-10 w-24 border-r border-b"
+                    className="bg-raised border-rule sticky top-0 min-[880px]:top-16 z-10 w-24 border-r border-b"
                   >
                     <span className="sr-only">Time of night</span>
                   </th>
@@ -419,7 +419,7 @@ export function SchedulePage() {
                       <th
                         key={name}
                         scope="col"
-                        className={`border-rule sticky top-0 z-10 border-r border-b px-3 pt-3 pb-2 text-left font-normal last:border-r-0 ${
+                        className={`border-rule sticky top-0 min-[880px]:top-16 z-10 border-r border-b px-3 pt-3 pb-2 text-left font-normal last:border-r-0 ${
                           isToday ? 'bg-ink text-paper' : 'bg-raised'
                         }`}
                       >

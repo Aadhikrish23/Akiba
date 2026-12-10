@@ -61,10 +61,11 @@ test('journey 1: search, add to Watching, +1 three times, rate, see it kept', as
   await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
   await showResult(page, 'Shingeki no Kyojin');
   await page.getByRole('link', { name: 'Home' }).click();
-  await expect(page.getByRole('heading', { name: 'Continue watching' })).toBeVisible();
-  await expectCount(page, '3 / 25');
+  await expect(page.getByRole('heading', { name: /Continue watching/ })).toBeVisible();
+  const watched = page.getByRole('spinbutton', { name: 'Episodes watched of Shingeki no Kyojin' });
+  await expect(watched).toHaveAttribute('aria-valuenow', '3');
   await page.getByRole('button', { name: '+1 episode of Shingeki no Kyojin' }).click();
-  await expectCount(page, '4 / 25');
+  await expect(watched).toHaveAttribute('aria-valuenow', '4');
 });
 
 test('catching up: press the count, pick or type the episode you are on, and it is saved', async ({

@@ -358,17 +358,27 @@ describe('Schedule', () => {
     expect(await violations(app.container)).toEqual([]);
   });
 
-  it('Home shows the week strip with the same slots', async () => {
-    renderApp({
+  it('Home shows one line of what airs this week, with a +1 on the next aired episode', async () => {
+    const app = renderApp({
       route: '/',
       handler: signedInHandler({ timeZone: 'UTC' }, (call) => {
         if (call.path.endsWith('/library/schedule')) return json(200, { data: [slot()] });
         if (call.path.endsWith('/library')) return json(200, { data: [], nextCursor: null });
+        if (call.path.endsWith('/progress'))
+          return json(200, { data: { progress: 8 }, suggestComplete: false });
         return json(404, {});
       }),
     });
-    const strip = await screen.findByRole('group', { name: 'Episodes this week' });
-    expect(within(strip).getAllByRole('group', { name: /Show 1, episode 8/ }).length).toBe(1);
-    expect(screen.getByRole('link', { name: 'Full schedule' })).toBeTruthy();
+    const bar = await screen.findByRole('region', { name: 'Airing for you this week' });
+    const item = within(bar).getByRole('listitem');
+    expect(item.textContent).toMatch(/Show 1/);
+    expect(item.textContent).toMatch(/Ep 8 · Aired/);
+    expect(within(bar).getByRole('link', { name: 'Schedule' })).toBeTruthy();
+    expect(within(bar).getByRole('link', { name: 'Inbox →' })).toBeTruthy();
+    await app.user.click(within(item).getByRole('button', { name: '+1 episode of Show 1' }));
+    await waitFor(() => {
+      expect(app.to('/progress')).toHaveLength(1);
+    });
+    expect(app.to('/progress')[0]?.body).toEqual({ delta: 1 });
   });
 });

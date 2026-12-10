@@ -47,6 +47,7 @@ describe('log in (FR-AUTH-003)', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Welcome, Reader' })).toBeTruthy();
     expect(app.to('/auth/login')[0]?.body).toEqual({ email: USER.email, password: PASSWORD });
+    await app.user.click(screen.getByRole('button', { name: 'Account: Reader' }));
     expect(screen.getByTestId('account-name').textContent).toBe('Reader');
   });
 
@@ -272,8 +273,22 @@ describe('the signed-in frame (doc 08 §4)', () => {
     expect(within(nav).getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBe(
       'page',
     );
+    const account = screen.getByRole('button', { name: 'Account: Reader' });
+    expect(account.textContent).toBe('R');
+    expect(account.getAttribute('aria-expanded')).toBe('false');
+    await app.user.click(account);
+    expect(account.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('button', { name: 'Log out' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings');
     expect(await violations(app.container)).toEqual([]);
+    // Picking a theme applies it; Escape closes the panel and returns focus to the badge.
+    await app.user.click(screen.getByRole('button', { name: 'Dark' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    await app.user.click(screen.getByRole('button', { name: 'Device' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+    await app.user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull();
+    expect(document.activeElement).toBe(account);
   });
 
   it('shows a banner to an unverified user and can resend the link', async () => {
@@ -306,7 +321,8 @@ describe('the signed-in frame (doc 08 §4)', () => {
           : problem(404, 'NOT_FOUND'),
       ),
     });
-    await app.user.click(await screen.findByRole('button', { name: 'Log out' }));
+    await app.user.click(await screen.findByRole('button', { name: 'Account: Reader' }));
+    await app.user.click(screen.getByRole('button', { name: 'Log out' }));
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeTruthy();
     expect(app.to('/auth/logout')).toHaveLength(1);
     await waitFor(() => {
