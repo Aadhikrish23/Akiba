@@ -19,6 +19,8 @@ export default defineConfig({
     baseURL: 'http://localhost:4173',
     channel: 'chrome',
     trace: 'retain-on-failure',
+    // Axe must read finished colours, not a frame of a fade or a hover transition.
+    contextOptions: { reducedMotion: 'reduce' },
   },
   webServer: [
     {

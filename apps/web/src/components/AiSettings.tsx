@@ -96,7 +96,7 @@ export function AiSection() {
 
   return (
     <section aria-labelledby="ai-heading" className="border-rule grid gap-4 border-t pt-6">
-      <h2 id="ai-heading" className="font-serif text-xl font-semibold">
+      <h2 id="ai-heading" className="h-section">
         AI features
       </h2>
 

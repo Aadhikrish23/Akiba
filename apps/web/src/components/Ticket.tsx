@@ -1,4 +1,6 @@
 import type { LibraryEntry } from '@akiba/shared';
+import { useRoll } from '../lib/motion';
+import { Finished } from './Finished';
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useEntryProgress } from '../lib/progress';
@@ -32,6 +34,7 @@ export function Ticket({
   const edit = useCountPicker(track, name);
   const total = entry.effectiveTotal ?? entry.episodesAired;
   const fraction = total === null || total === 0 ? 0.5 : Math.min(1, track.progress / total);
+  const roll = useRoll<HTMLSpanElement>(track.progress);
   const [stamp, setStamp] = useState({ count: 0, at: '' });
 
   const onPlus = () => {
@@ -76,7 +79,9 @@ export function Ticket({
               </p>
             )}
             <h3 className="ticket__title">
-              <Link to={`/title/${entry.title.id}`}>{name}</Link>
+              <Link to={`/title/${entry.title.id}`} className="tap-text">
+                {name}
+              </Link>
             </h3>
             {native !== null && native !== name && (
               <p className="ticket__jp" lang="ja">
@@ -112,7 +117,9 @@ export function Ticket({
             data-pad={track.progress < 10 ? 'true' : undefined}
             data-long={Math.max(track.progress, track.limit ?? 0) >= 100 ? 'true' : undefined}
           >
-            <span className="ticket__count">{edit.input}</span>
+            <span className="ticket__count" ref={roll}>
+              {edit.input}
+            </span>
             <span className="ticket__of"> / {countCeiling(track)}</span>
           </p>
           {track.canAdvance ? (
@@ -141,6 +148,7 @@ export function Ticket({
       </div>
       {controls}
       {track.error !== null && <Notice tone="error">{track.error}</Notice>}
+      {track.finished && <Finished name={name} />}
       {track.suggest && (
         <div role="status" className="flex flex-wrap items-center gap-3 text-sm">
           <span>That was the last episode. Mark completed?</span>

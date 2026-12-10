@@ -38,29 +38,65 @@ const STATE_TEXT: Record<AssistantAction['status'], string> = {
  * and offers Undo for 24 hours. State is words, never colour alone (doc 08 §6).
  */
 export function ProposalCard({
-  action,
+  action: stored,
   onChange,
+  onAnswered,
 }: {
   action: AssistantAction;
   onChange: (action: AssistantAction) => void;
+  /** Called after Confirm or Cancel went through: the chat puts the keyboard back in its input. */
+  onAnswered?: () => void;
 }) {
+  // A proposal that ran out of time says so by itself, without waiting for a click.
+  const expiresAt = new Date(stored.expiresAt).getTime();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (stored.status !== 'proposed') return;
+    const wait = expiresAt - Date.now();
+    if (wait <= 0) {
+      setNow(Date.now());
+      return;
+    }
+    // setTimeout caps at about 24 days; a longer wait just re-checks then.
+    const timer = window.setTimeout(
+      () => {
+        setNow(Date.now());
+      },
+      Math.min(wait + 50, 2_000_000_000),
+    );
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [stored.status, expiresAt, now]);
+  const action: AssistantAction =
+    stored.status === 'proposed' && !Number.isNaN(expiresAt) && now >= expiresAt
+      ? { ...stored, status: 'expired' }
+      : stored;
+  const removes = action.steps.some((step) => step.tool === 'remove');
   const { client } = useAuth();
   const [busy, setBusy] = useState<'confirm' | 'cancel' | 'undo' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const answered = useRef(false);
+  const answered = useRef<'confirm' | 'cancel' | 'undo' | null>(null);
+  const answeredRef = useRef(onAnswered);
+  answeredRef.current = onAnswered;
 
-  // After a button press the button is gone: put the keyboard on the card's heading, not nowhere.
+  // After a button press the button is gone: Confirm and Cancel hand the keyboard to the chat
+  // input (so the next message can be typed at once); Undo puts it on the card's heading.
   useEffect(() => {
-    if (answered.current) {
-      heading.current?.focus();
-      answered.current = false;
-    }
+    const verb = answered.current;
+    if (verb === null) return;
+    answered.current = null;
+    if (verb !== 'undo' && answeredRef.current !== undefined) answeredRef.current();
+    else heading.current?.focus();
   }, [action.status]);
 
   const run = (verb: 'confirm' | 'cancel' | 'undo') => {
     setProblem(null);
+    // The button is about to be replaced: hand the keyboard to the chat input now, not after the
+    // request, so text typed straight after the press is not lost.
+    if (verb !== 'undo') answeredRef.current?.();
     setBusy(verb);
     const call =
       verb === 'confirm'
@@ -70,7 +106,7 @@ export function ProposalCard({
           : client.ai.undoAction(action.id);
     call
       .then((updated) => {
-        answered.current = true;
+        answered.current = verb;
         onChange(updated);
       })
       .catch((error: unknown) => {
@@ -88,15 +124,16 @@ export function ProposalCard({
 
   return (
     <section
+      key={action.status}
       aria-labelledby={headingId}
       data-status={action.status}
-      className="border-rule bg-raised grid gap-3 rounded-sm border p-4"
+      className="border-rule bg-raised ai-rise data-[status=confirmed]:border-accent/70 grid w-full max-w-[65ch] gap-3 rounded-sm border p-4 transition-colors duration-300"
     >
       <h3
         id={headingId}
         ref={heading}
         tabIndex={-1}
-        className="font-serif text-base font-semibold focus-visible:outline-none"
+        className="h-item focus-visible:outline-accent focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         {HEADING[action.status]}
       </h3>
@@ -120,13 +157,20 @@ export function ProposalCard({
       {action.status === 'proposed' && (
         <div className="flex flex-wrap items-center gap-3">
           <Button
-            variant="primary"
+            variant={removes ? 'outline' : 'primary'}
             busy={busy !== null}
+            {...(removes ? { className: 'border-danger! text-danger! font-bold' } : {})}
             onClick={() => {
               run('confirm');
             }}
           >
-            {busy === 'confirm' ? 'Applying…' : 'Confirm'}
+            {busy === 'confirm'
+              ? removes
+                ? 'Removing…'
+                : 'Applying…'
+              : removes
+                ? 'Remove'
+                : 'Confirm'}
           </Button>
           <Button
             busy={busy !== null}
@@ -157,7 +201,11 @@ export function ProposalCard({
       )}
 
       {problem !== null && (
-        <p role="alert" className="border-accent rounded-sm border px-3 py-2 text-sm">
+        <p
+          role="alert"
+          aria-live="off"
+          className="border-accent rounded-sm border px-3 py-2 text-sm"
+        >
           {problem}
         </p>
       )}

@@ -13,6 +13,8 @@ export interface NvidiaProviderOptions {
   /** NVIDIA key or keygate token. Only ever placed in the Authorization header. */
   readonly apiKey: string;
   readonly models: readonly string[];
+  /** Tried first for `assistant-lead` calls (a small, fast model); the chain follows if it fails. */
+  readonly leadModel?: string;
   readonly timeoutMs: number;
   /** Budget for the first model; later ones get `timeoutMs`. */
   readonly primaryTimeoutMs: number;
@@ -109,6 +111,7 @@ export function createNvidiaProvider(options: NvidiaProviderOptions): ModelProvi
           max_tokens: request.maxOutputTokens,
           stream: false,
           chat_template_kwargs: { thinking: false },
+          ...(request.json === true ? { response_format: { type: 'json_object' } } : {}),
           ...(request.tools === undefined || request.tools.length === 0
             ? {}
             : {
@@ -242,9 +245,17 @@ export function createNvidiaProvider(options: NvidiaProviderOptions): ModelProvi
       }
       return found;
     },
-    complete: (request) =>
-      chain.run((model, primary) =>
+    complete: async (request) => {
+      if (request.feature === 'assistant-lead' && options.leadModel !== undefined) {
+        try {
+          return await withRetry(options.leadModel, request, options.timeoutMs);
+        } catch {
+          // The small model failed: the normal chain answers instead.
+        }
+      }
+      return chain.run((model, primary) =>
         withRetry(model, request, primary ? options.primaryTimeoutMs : options.timeoutMs),
-      ),
+      );
+    },
   };
 }

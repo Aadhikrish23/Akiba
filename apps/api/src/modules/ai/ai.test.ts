@@ -427,6 +427,25 @@ describe('AI module (consent, quota, For you)', () => {
       expect(bad.status).toBe(422);
     });
 
+    it('answers a malformed id in the path as not found, like any unknown id', async () => {
+      const { auth } = await t.signIn('d404b');
+      for (const path of [
+        '/v1/ai/conversations/not-a-uuid',
+        '/v1/ai/recommendations/dismiss/not-a-uuid',
+      ]) {
+        const res = await request(t.app).get(path).set('Authorization', auth);
+        const del = await request(t.app).delete(path).set('Authorization', auth);
+        expect(
+          [res.status, del.status].every((code) => code === 404),
+          path,
+        ).toBe(true);
+      }
+      const confirm = await request(t.app)
+        .post('/v1/ai/actions/not-a-uuid/confirm')
+        .set('Authorization', auth);
+      expect(confirm.status).toBe(404);
+    });
+
     it('hides adult titles unless the user turned adult content on, and explicit genres always', async () => {
       const { user } = await fantasyFan();
       await addTitle('Adult Fantasy', { genres: ['Fantasy'], adult: true, popularity: 9000 });
