@@ -251,7 +251,7 @@
     margin: 0;
     font-size: 0.8125rem;
     font-weight: 500;
-    opacity: 0.85;
+    opacity: 1;
   }
   .ticket__badge {
     display: inline-flex;
