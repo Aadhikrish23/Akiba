@@ -2,6 +2,9 @@ import type { ScheduleBreak, ScheduleQuery, ScheduleSlot } from '@akiba/shared';
 import type { DbClient } from '../../db/index.js';
 import { cardSelect, toCard } from '../titles/catalog.js';
 
+/** An episode newer than this means the show is airing weekly, not on a break. */
+const BREAK_AFTER_MS = 7 * 86_400_000;
+
 export interface ScheduleService {
   /**
    * The episodes of the caller's Watching and Planned titles that air in `[from, to)`, exactly as
@@ -52,10 +55,21 @@ export function createScheduleService(options: {
         orderBy: { airsAt: 'asc' },
       });
 
+      // A future row at or below what has already aired is a stale announcement, not an episode.
+      const newestAired = await db.airingEpisode.findMany({
+        where: { titleId: { in: entries.map((entry) => entry.titleId) }, airsAt: { lte: now() } },
+        select: { titleId: true, episodeNumber: true },
+        orderBy: { episodeNumber: 'desc' },
+        distinct: ['titleId'],
+      });
+      const airedMax = new Map(newestAired.map((row) => [row.titleId, row.episodeNumber]));
+
       const slots: ScheduleSlot[] = [];
       for (const entry of entries) {
         for (const row of announced) {
           if (row.titleId !== entry.titleId) continue;
+          if (row.airsAt > now() && row.episodeNumber <= (airedMax.get(entry.titleId) ?? 0))
+            continue;
           slots.push({
             entryId: entry.id,
             title: toCard(entry.title),
@@ -93,10 +107,21 @@ export function createScheduleService(options: {
         distinct: ['titleId'],
       });
       const newestEpisode = new Map(newest.map((row) => [row.titleId, row.episodeNumber]));
+      // A show that aired in the last week is between two weekly episodes (the next date may just
+      // not be synced yet): not on a break. Only a longer silence counts as one.
+      const recent = await db.airingEpisode.findMany({
+        where: {
+          titleId: { in: titleIds },
+          airsAt: { gt: new Date(now().getTime() - BREAK_AFTER_MS), lte: now() },
+        },
+        select: { titleId: true },
+        distinct: ['titleId'],
+      });
+      const justAired = new Set(recent.map((row) => row.titleId));
 
       return releasing
         .filter((entry) => {
-          if (scheduled.has(entry.titleId)) return false;
+          if (scheduled.has(entry.titleId) || justAired.has(entry.titleId)) return false;
           const total = entry.episodesTotalOverride ?? entry.title.episodesTotal;
           const last = newestEpisode.get(entry.titleId);
           return !(total !== null && last !== undefined && last >= total);

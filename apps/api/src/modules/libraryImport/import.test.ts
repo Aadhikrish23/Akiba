@@ -672,13 +672,31 @@ describe('library import', () => {
         await sql().query(`UPDATE import_item SET last_attempt_at = now() - interval '1 hour'`);
         await t.libraryImport.resolvePending();
       }
+      // It ends with the titles that were not found, never waits forever.
       expect(await jobOf(started.body.data.id)).toMatchObject({
         status: 'done',
-        failed: 1,
+        notFound: 1,
         pending: 0,
       });
       const report = await get(`/me/import/${started.body.data.id}/report.csv`);
-      expect(report.text).toMatch(/,failed,/);
+      expect(report.text).toMatch(/,not_found,/);
+    });
+
+    it('can be cancelled: what was not looked up yet is listed as not found', async () => {
+      t.anilist.responder = () => jsonResponse(503, {});
+      const started = await start(mal(watched(400, 'Completed'), watched(410, 'Completed')));
+      const id = started.body.data.id as string;
+      const cancelled = await post(`/me/import/${id}/cancel`, '');
+      expect(cancelled.status).toBe(200);
+      expect(cancelled.body.data).toMatchObject({
+        status: 'done',
+        pending: 0,
+        notFound: 2,
+        added: 0,
+      });
+      // A second cancel changes nothing.
+      expect((await post(`/me/import/${id}/cancel`, '')).body.data).toMatchObject({ notFound: 2 });
+      expect((await post('/me/import/not-an-id/cancel', '')).status).toBe(404);
     });
 
     it('finds a title another import created in the meantime, without asking the sources', async () => {

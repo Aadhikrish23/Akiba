@@ -49,7 +49,7 @@ export function FranchiseTile({
   return (
     <Link
       to={`/franchise/${franchise.id}`}
-      className={`ftile has-[:focus-visible]:outline-accent ${variant === 'row' ? 'ftile--row' : ''}`}
+      className={`ftile has-[:focus-visible]:outline-(--ring) ${variant === 'row' ? 'ftile--row' : ''}`}
     >
       <span className="sr-only">Franchise</span>{' '}
       <span className="ftile__art" aria-hidden="true">

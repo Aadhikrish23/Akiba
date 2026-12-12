@@ -165,7 +165,7 @@ export function parseAkibaJson(source: string): ParsedImport {
   const warnings = notices.toWarnings();
   if (removed > 0) {
     warnings.push(
-      `${removed} title${removed === 1 ? ' was' : 's were'} removed from the library when this file was made and will be left out.`,
+      `${removed} title${removed === 1 ? ' was' : 's were'} removed from the shelf when this file was made and will be left out.`,
     );
   }
   return { format: 'akiba_json', rows, rejected, warnings };

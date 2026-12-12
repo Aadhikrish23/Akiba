@@ -91,6 +91,7 @@ const libraryImport =
         logger,
         authenticated: auth.authenticated,
         rateLimitStore,
+        resolveInProcess: !config.jobs.enabled,
       });
 
 // Background jobs (airing sync, inbox fan-out, metadata refresh, cleanup). One scheduler per

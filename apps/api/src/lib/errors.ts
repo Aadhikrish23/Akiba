@@ -237,8 +237,8 @@ export const alreadyInLibrary = (entryId: string): HttpError =>
     status: 409,
     code: 'ALREADY_IN_LIBRARY',
     slug: 'already-in-library',
-    title: 'Already in your library',
-    detail: 'This title is already in your library.',
+    title: 'Already on your shelf',
+    detail: 'This title is already on your shelf.',
     extensions: { entryId },
   });
 

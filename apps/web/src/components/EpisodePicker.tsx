@@ -7,6 +7,8 @@ type Tracked = ReturnType<typeof useEntryProgress>;
 /** A grid of every episode is only useful for a season, not for a show with a thousand. */
 const GRID_MAX = 60;
 
+const WHOLE_NUMBER = 'Enter a whole number, 0 or more.';
+
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled])';
 
 function Pencil() {
@@ -89,7 +91,7 @@ function PickerDialog({
 
   const submit = () => {
     if (!/^\d+$/.test(draft.trim())) {
-      setProblem('Enter a whole number, 0 or more.');
+      setProblem(WHOLE_NUMBER);
       return;
     }
     choose(Number(draft));
@@ -210,9 +212,17 @@ function PickerDialog({
             aria-invalid={problem !== null}
             aria-describedby={problem === null ? undefined : `${inputId}-problem`}
             onChange={(event) => {
-              const digits = event.target.value.replace(/\D/g, '').slice(0, 6);
-              setDraft(digits);
-              setProblem(digits === '' ? null : track.check(Number(digits)));
+              // Kept as typed: "3.5" or "-3" is refused with a reason, not quietly turned into 35 or 3.
+              const text = event.target.value.slice(0, 8);
+              setDraft(text);
+              const typed = text.trim();
+              setProblem(
+                typed === ''
+                  ? null
+                  : /^\d+$/.test(typed)
+                    ? track.check(Number(typed))
+                    : WHOLE_NUMBER,
+              );
             }}
           />
           <button type="submit" className="picker__go">

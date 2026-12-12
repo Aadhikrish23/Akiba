@@ -25,10 +25,10 @@ const HEADING: Record<AssistantAction['status'], string> = {
 
 const STATE_TEXT: Record<AssistantAction['status'], string> = {
   proposed: 'Nothing has changed yet. Check it, then confirm or cancel.',
-  confirmed: 'Applied to your list.',
+  confirmed: 'Applied to your shelf.',
   cancelled: 'Nothing was changed.',
   expired: 'It was not answered in time and nothing was changed. Ask again if you still want it.',
-  undone: 'Your list is back as it was before this change.',
+  undone: 'Your shelf is back as it was before this change.',
   failed: 'Nothing was changed.',
 };
 
@@ -127,22 +127,24 @@ export function ProposalCard({
       key={action.status}
       aria-labelledby={headingId}
       data-status={action.status}
-      className="border-rule bg-raised ai-rise data-[status=confirmed]:border-accent/70 grid w-full max-w-[65ch] gap-3 rounded-sm border p-4 transition-colors duration-300"
+      className="border-rule bg-raised ai-rise data-[status=confirmed]:border-accent/70 grid w-full max-w-[65ch] min-w-0 gap-3 rounded-sm border p-4 transition-colors duration-300"
     >
       <h3
         id={headingId}
         ref={heading}
         tabIndex={-1}
-        className="h-item focus-visible:outline-accent focus-visible:outline-2 focus-visible:outline-offset-2"
+        className="h-item focus-visible:outline-(--ring) focus-visible:outline-2 focus-visible:outline-offset-2"
       >
         {HEADING[action.status]}
       </h3>
       <p className="text-mute text-sm">{STATE_TEXT[action.status]}</p>
-      <ol className="grid list-decimal gap-2 pl-5 text-sm">
+      <ol className="grid list-decimal gap-2 pl-5 text-sm break-words">
         {action.steps.map((step, index) => (
           <li key={`${step.tool}-${step.title.id}-${index}`}>
             {step.description}
-            {step.outcome === 'done' && <span className="text-mute"> (done)</span>}
+            {action.status === 'confirmed' && step.outcome === 'done' && (
+              <span className="text-mute"> (done)</span>
+            )}
             {step.outcome === 'failed' && (
               <span className="text-mute">
                 {' '}

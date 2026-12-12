@@ -16,7 +16,7 @@ async function signUp(page: Page, email: string, name = 'Hana'): Promise<void> {
   await page.goto('/register');
   await page.getByLabel('Name').fill(name);
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 }
@@ -24,7 +24,7 @@ async function signUp(page: Page, email: string, name = 'Hana'): Promise<void> {
 async function logIn(page: Page, email: string, password = PASSWORD): Promise<void> {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(password);
+  await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Log in' }).click();
 }
 
@@ -43,6 +43,7 @@ test('journey 1: sign up, verify, log in, see the shell, log out', async ({ page
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
   await expect(page.getByText(/Verify your email address/)).toHaveCount(0);
 
+  await page.getByRole('button', { name: /^Account: / }).click();
   await page.getByRole('button', { name: 'Log out' }).click();
   await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
   // Logged out for real: the frame is closed to this browser now.

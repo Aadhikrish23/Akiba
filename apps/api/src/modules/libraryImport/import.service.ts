@@ -54,6 +54,8 @@ export interface ImportService {
   list(userId: string): Promise<ImportJob[]>;
   /** CSV of the rows that were not found or failed. */
   report(userId: string, importId: string): Promise<string>;
+  /** Stop a running import: titles not looked up yet are listed as not found. */
+  cancel(userId: string, importId: string): Promise<ImportJob>;
   /** One run of the `import-resolve` job. */
   resolvePending(): Promise<ResolveSummary>;
 }
@@ -74,6 +76,10 @@ export interface ImportServiceOptions {
   readonly resolver: TitleResolver;
   readonly logger: Logger;
   readonly now?: () => Date;
+  /** How long a title whose lookup failed waits before the next try. Default 2 minutes. */
+  readonly retryAfterMs?: number;
+  /** A title still unconfirmed this long after the file was read is given up on, however few tries it has had. */
+  readonly giveUpAfterMs?: number;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -419,6 +425,33 @@ export function createImportService(options: ImportServiceOptions): ImportServic
     return view(job, (await pendingCounts([job.id])).get(job.id) ?? 0);
   }
 
+  async function cancel(userId: string, importId: string): Promise<ImportJob> {
+    if (!UUID.test(importId)) throw notFound();
+    await db.$transaction(async (tx) => {
+      const job = await tx.importJob.findFirst({ where: { id: importId, userId } });
+      if (job === null) throw notFound();
+      if (job.status !== 'running') return;
+      const stopped = await tx.importItem.updateMany({
+        where: { jobId: job.id, state: 'pending' },
+        data: {
+          state: 'not_found',
+          reason: 'Stopped before it was looked up. Import it again to add it.',
+          row: {},
+          lastAttemptAt: now(),
+        },
+      });
+      await tx.importJob.update({
+        where: { id: job.id },
+        data: {
+          status: 'done',
+          finishedAt: now(),
+          notFound: { increment: stopped.count },
+        },
+      });
+    });
+    return get(userId, importId);
+  }
+
   async function list(userId: string): Promise<ImportJob[]> {
     const jobs = await db.importJob.findMany({
       where: { userId },
@@ -510,11 +543,16 @@ export function createImportService(options: ImportServiceOptions): ImportServic
 
   /** A lookup that could not be answered: try again later, and in the end give up. */
   async function deferItem(item: Pending): Promise<boolean> {
-    if (item.attempts + 1 >= MAX_ATTEMPTS) {
+    const tooOld =
+      options.giveUpAfterMs !== undefined &&
+      now().getTime() - item.createdAt.getTime() > options.giveUpAfterMs;
+    if (item.attempts + 1 >= MAX_ATTEMPTS || tooOld) {
+      // Nobody could vouch for it, so it ends up with the titles that were not found (and in the
+      // downloadable list), where the user can try it again, instead of waiting forever.
       await giveUp(
         item,
-        'failed',
-        'The catalog could not be reached for this title. Try the import again later.',
+        'not_found',
+        'The catalog could not confirm this title. Import it again later.',
       );
       return false;
     }
@@ -552,7 +590,7 @@ export function createImportService(options: ImportServiceOptions): ImportServic
 
   async function resolvePending(): Promise<ResolveSummary> {
     const at = now();
-    const retryBefore = new Date(at.getTime() - RETRY_AFTER_MS);
+    const retryBefore = new Date(at.getTime() - (options.retryAfterMs ?? RETRY_AFTER_MS));
     const items = await db.importItem.findMany({
       where: {
         state: 'pending',
@@ -712,5 +750,5 @@ export function createImportService(options: ImportServiceOptions): ImportServic
     return { ...summary, stopped };
   }
 
-  return { preview, start, get, list, report, resolvePending };
+  return { preview, start, get, list, cancel, report, resolvePending };
 }

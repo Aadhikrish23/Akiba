@@ -1,19 +1,11 @@
 import type { TitleCard } from '@akiba/shared';
-import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Link, useNavigate } from 'react-router';
 import { reducedMotion } from '../lib/motion';
 import { ENTRY_LABEL, displayTitle, metaLine } from '../lib/titles';
 import { stockFor } from '../lib/stock';
+import { CoverImage } from './CoverImage';
 import { CoverTick } from './CoverTick';
-
-/** Cover images fade in once decoded (CSS keys off `data-loaded`); a cached one shows at once. */
-function reveal(event: { currentTarget: HTMLImageElement }) {
-  event.currentTarget.dataset['loaded'] = '';
-}
-function settled(img: HTMLImageElement | null) {
-  if (img?.complete === true) img.dataset['loaded'] = '';
-}
 
 /**
  * Poster ticket (doc 08 §3): a 2:3 cover with a perforated stub under it, name and meta on the
@@ -25,7 +17,6 @@ function settled(img: HTMLImageElement | null) {
 export function PosterCard({ title }: { title: TitleCard }) {
   const name = displayTitle(title);
   const stock = stockFor(title);
-  const [broken, setBroken] = useState(false);
   const navigate = useNavigate();
   const to = `/title/${title.id}`;
   // The cover carries over to the title page (View Transitions), where the browser can do it.
@@ -43,31 +34,11 @@ export function PosterCard({ title }: { title: TitleCard }) {
   };
   return (
     <article
-      className="poster has-[:focus-visible]:outline-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4"
+      className="poster has-[:focus-visible]:outline-(--ring) has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4"
       style={{ '--stock': stock } as React.CSSProperties}
     >
       <div className="poster__cover">
-        {title.coverUrl === null || broken ? (
-          <div
-            className="font-display text-stub-ink grid h-full place-items-center p-3 text-center text-xl leading-none font-extrabold uppercase"
-            style={{ background: stock }}
-          >
-            {name}
-          </div>
-        ) : (
-          <img
-            src={title.coverUrl}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            data-fade=""
-            ref={settled}
-            onLoad={reveal}
-            onError={() => {
-              setBroken(true);
-            }}
-          />
-        )}
+        <CoverImage url={title.coverUrl} name={name} plain="poster__plain" />
         {title.libraryStatus === 'completed' ? (
           <CoverTick />
         ) : (
@@ -81,7 +52,7 @@ export function PosterCard({ title }: { title: TitleCard }) {
           <Link
             to={to}
             onClick={carry}
-            className="focus-visible:outline-none after:absolute after:inset-0"
+            className="focus-visible:shadow-none focus-visible:outline-none after:absolute after:inset-0"
           >
             {name}
           </Link>

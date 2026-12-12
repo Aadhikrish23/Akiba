@@ -201,10 +201,23 @@ describe('library schedule API', () => {
       await add(unknown);
       await add(planned, 'planned');
       await add(airing);
-      await airs(quiet, 5, Date.now() - 3 * DAY);
+      await airs(quiet, 5, Date.now() - 12 * DAY);
       await airs(planned, 3, Date.now() - 10 * DAY);
       await airs(airing, 9, Date.now() + 2 * DAY);
       expect(await onBreak()).toEqual(['Never scheduled', 'Planned break', 'Quiet']);
+    });
+
+    it('a show whose newest episode aired within the last week is between episodes, not on a break', async () => {
+      const justAired = await newTitle('Just aired');
+      const lastWeek = await newTitle('Last week');
+      const longGone = await newTitle('Long gone');
+      await add(justAired);
+      await add(lastWeek);
+      await add(longGone);
+      await airs(justAired, 24, Date.now() - 2 * 3_600_000);
+      await airs(lastWeek, 7, Date.now() - 6 * DAY);
+      await airs(longGone, 7, Date.now() - 9 * DAY);
+      expect(await onBreak()).toEqual(['Long gone']);
     });
 
     it('leaves out finished shows, shows whose last episode is on record, other shelves, and other users', async () => {
@@ -221,6 +234,16 @@ describe('library schedule API', () => {
       const other = await t.signIn('stranger');
       expect(await onBreak(other.auth)).toEqual([]);
     });
+  });
+
+  it('leaves out a future row at or below what has already aired (a stale announcement)', async () => {
+    const show = await newTitle('Stale');
+    await add(show);
+    await airs(show, 1183, Date.now() - 2 * DAY);
+    await airs(show, 1181, Date.now() + 2 * DAY);
+    await airs(show, 1184, Date.now() + 5 * DAY);
+    const body = (await schedule(WEEK_START - 7 * DAY, WEEK_START + 14 * DAY)).body;
+    expect((body.data as { episode: number }[]).map((slot) => slot.episode)).toEqual([1183, 1184]);
   });
 
   it('is private: another user sees none of it', async () => {

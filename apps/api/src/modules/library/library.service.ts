@@ -10,6 +10,7 @@ import type {
   HomeOrderRequest,
   ProgressRequest,
   ProgressResponse,
+  Taste,
   UpdateEntryRequest,
 } from '@akiba/shared';
 import { Prisma, type DbClient, type DbTransaction } from '../../db/index.js';
@@ -25,6 +26,7 @@ import {
   validationFailed,
 } from '../../lib/errors.js';
 import { EventWriter } from './events.js';
+import { tasteOf } from './taste.js';
 import { decodeOffset, encodeOffset } from './cursor.js';
 import {
   effectiveTotal,
@@ -41,6 +43,8 @@ export interface LibraryService {
   list(userId: string, query: LibraryListQuery): Promise<LibraryListResponse>;
   favorites(userId: string, query: LibraryListQuery): Promise<LibraryListResponse>;
   counts(userId: string): Promise<LibraryCounts>;
+  /** Home's "Your taste": genres, studio and totals from the whole library. */
+  taste(userId: string): Promise<Taste>;
   get(userId: string, entryId: string): Promise<LibraryEntryDetail>;
   add(userId: string, request: AddToLibraryRequest): Promise<LibraryEntryDetail>;
   update(userId: string, entryId: string, request: UpdateEntryRequest): Promise<LibraryEntryDetail>;
@@ -446,7 +450,12 @@ export function createLibraryService(options: LibraryServiceOptions): LibrarySer
     const currentRun = [...entry.runs].sort((a, b) => b.runNumber - a.runNumber)[0];
     if (to === 'completed') {
       const total = effectiveTotal(entry.episodesTotalOverride, entry.title.episodesTotal);
-      const target = total ?? entry.progress;
+      // A show still airing cannot have been watched past what has aired: Completed records the
+      // aired episodes (never less than the count already there), not the unaired total.
+      const aired = episodesAired(entry.title, at);
+      const reachable =
+        total !== null && aired !== null ? Math.min(total, Math.max(aired, entry.progress)) : total;
+      const target = reachable ?? entry.progress;
       if (target !== entry.progress) {
         data.progress = target;
         await events.write({
@@ -814,6 +823,7 @@ export function createLibraryService(options: LibraryServiceOptions): LibrarySer
 
   return {
     counts,
+    taste: (userId: string) => tasteOf(db, userId),
     progress,
     setEpisodesTotal,
     clearEpisodesTotal,

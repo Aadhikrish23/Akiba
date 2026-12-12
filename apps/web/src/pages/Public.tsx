@@ -72,7 +72,7 @@ function SharedRow({
 export function SharedPage() {
   const { token = '' } = useParams();
   const { client } = useAuth();
-  usePageTitle('Shared list');
+  usePageTitle('Shared shelf');
   useRobotsAndReferrer();
   const [result, setResult] = useState<SharedListResponse | 'missing' | 'error' | null>(null);
   const [more, setMore] = useState<SharedEntry[]>([]);
@@ -116,21 +116,21 @@ export function SharedPage() {
         )}
         {result === 'missing' && (
           <>
-            <h1 className="h-title">This list is not available</h1>
+            <h1 className="h-title">This shelf is not available</h1>
             <p className="text-mute mt-2">
               The link may have been turned off, or it is not correct.
             </p>
           </>
         )}
         {result === 'error' && (
-          <Notice tone="error">The list could not be loaded. Try again in a moment.</Notice>
+          <Notice tone="error">The shelf could not be loaded. Try again in a moment.</Notice>
         )}
         {result !== null && result !== 'missing' && result !== 'error' && (
           <>
             <h1 className="h-title">
               {result.owner.displayName === null
-                ? 'A shared list'
-                : `${result.owner.displayName}'s list`}
+                ? 'A shared shelf'
+                : `${result.owner.displayName}'s shelf`}
             </h1>
             <p className="text-mute mt-1 text-sm">
               Showing: {result.scope.statuses.map((status) => ENTRY_LABEL[status]).join(', ')}.

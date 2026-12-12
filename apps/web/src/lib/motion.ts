@@ -31,11 +31,11 @@ export function useRoll<T extends HTMLElement>(value: number | null) {
 }
 
 /**
- * Something was added to the library: a dot flies from the button to the Library tab, which then
+ * Something was added to the library: a dot flies from the button to the Shelf tab, which then
  * pulses, so the change is not a silent one in a corner the user is not looking at.
  */
 export function flyToLibrary(source: Element | null): void {
-  const target = document.querySelector<HTMLElement>('nav a[href="/library"]');
+  const target = document.querySelector<HTMLElement>('nav a[href="/shelf"]');
   if (target === null || typeof target.animate !== 'function' || reducedMotion()) return;
   const pulse = () => {
     target.animate(
@@ -71,4 +71,51 @@ export function flyToLibrary(source: Element | null): void {
   };
   flight.onfinish = land;
   flight.oncancel = land;
+}
+
+/**
+ * The stub comes off along the perforation: a copy falls away while the real one, already holding
+ * the next number, slides out from under the ticket. Decoration only, so it is skipped under
+ * reduced motion and where the browser has no Web Animations.
+ */
+export function tearStub(stub: HTMLElement): void {
+  // Inside the ticket, so the copy keeps every style the real stub has at this size.
+  const home = stub.closest<HTMLElement>('.ticket, .hticket');
+  if (home === null || reducedMotion() || typeof stub.animate !== 'function') return;
+  const box = stub.getBoundingClientRect();
+  const base = home.getBoundingClientRect();
+  const copy = stub.cloneNode(true) as HTMLElement;
+  copy.setAttribute('aria-hidden', 'true');
+  copy.setAttribute('inert', '');
+  copy.querySelectorAll('[data-testid]').forEach((node) => node.removeAttribute('data-testid'));
+  copy.classList.add('ticket__torn');
+  Object.assign(copy.style, {
+    gridArea: 'auto',
+    left: `${box.left - base.left}px`,
+    top: `${box.top - base.top}px`,
+    width: `${box.width}px`,
+    height: `${box.height}px`,
+  });
+  home.append(copy);
+  // It peels from the perforation and drops a short way straight down, fading out before it can
+  // reach anything beside or below the ticket.
+  const fall = copy.animate(
+    [
+      { transform: 'none', opacity: 1 },
+      { transform: 'rotate(5deg)', opacity: 1, offset: 0.2 },
+      { transform: 'translate(4px, 26px) rotate(9deg)', opacity: 0.85, offset: 0.5 },
+      { transform: 'translate(8px, 64px) rotate(13deg)', opacity: 0 },
+    ],
+    { duration: 620, easing: 'cubic-bezier(0.4, 0, 0.7, 0.4)', fill: 'forwards' },
+  );
+  fall.onfinish = () => copy.remove();
+  fall.oncancel = () => copy.remove();
+  // The next stub settles into place where the old one was.
+  stub.animate(
+    [
+      { transform: 'translateY(-10px)', opacity: 0 },
+      { transform: 'none', opacity: 1 },
+    ],
+    { duration: 380, delay: 300, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)', fill: 'backwards' },
+  );
 }

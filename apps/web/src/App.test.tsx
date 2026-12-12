@@ -47,6 +47,7 @@ describe('log in (FR-AUTH-003)', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Welcome, Reader' })).toBeTruthy();
     expect(app.to('/auth/login')[0]?.body).toEqual({ email: USER.email, password: PASSWORD });
+    await app.user.click(screen.getByRole('button', { name: 'Account: Reader' }));
     expect(screen.getByTestId('account-name').textContent).toBe('Reader');
   });
 
@@ -138,6 +139,8 @@ describe('create an account (FR-AUTH-001)', () => {
       email: 'new@example.test',
       password: PASSWORD,
       displayName: 'Reader',
+      // The browser's own zone, so air times are right from the first day.
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
   });
 
@@ -178,6 +181,18 @@ describe('verify email (FR-AUTH-006)', () => {
     expect(app.to('/auth/verify-email')).toHaveLength(1);
     expect(app.to('/auth/verify-email')[0]?.body).toEqual({ token: 'abc123' });
     expect(screen.getByRole('link', { name: 'Log in' })).toBeTruthy();
+  });
+
+  it('also reads the token from a ?token= link', async () => {
+    const app = renderApp({
+      route: '/verify-email?token=viaquery',
+      handler: (call) =>
+        call.path.endsWith('/auth/verify-email')
+          ? json(200, { status: 'verified' })
+          : problem(401, 'INVALID_REFRESH_TOKEN'),
+    });
+    expect(await screen.findByText('Your email address is verified.')).toBeTruthy();
+    expect(app.to('/auth/verify-email')[0]?.body).toEqual({ token: 'viaquery' });
   });
 
   it('explains a dead link in plain words', async () => {
@@ -272,8 +287,22 @@ describe('the signed-in frame (doc 08 §4)', () => {
     expect(within(nav).getByRole('link', { name: 'Home' }).getAttribute('aria-current')).toBe(
       'page',
     );
+    const account = screen.getByRole('button', { name: 'Account: Reader' });
+    expect(account.textContent).toBe('R');
+    expect(account.getAttribute('aria-expanded')).toBe('false');
+    await app.user.click(account);
+    expect(account.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('button', { name: 'Log out' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/settings');
     expect(await violations(app.container)).toEqual([]);
+    // Picking a theme applies it; Escape closes the panel and returns focus to the badge.
+    await app.user.click(screen.getByRole('button', { name: 'Dark' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    await app.user.click(screen.getByRole('button', { name: 'Device' }));
+    expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+    await app.user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull();
+    expect(document.activeElement).toBe(account);
   });
 
   it('shows a banner to an unverified user and can resend the link', async () => {
@@ -306,12 +335,53 @@ describe('the signed-in frame (doc 08 §4)', () => {
           : problem(404, 'NOT_FOUND'),
       ),
     });
-    await app.user.click(await screen.findByRole('button', { name: 'Log out' }));
+    await app.user.click(await screen.findByRole('button', { name: 'Account: Reader' }));
+    await app.user.click(screen.getByRole('button', { name: 'Log out' }));
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeTruthy();
     expect(app.to('/auth/logout')).toHaveLength(1);
     await waitFor(() => {
       expect(app.client.isSignedIn()).toBe(false);
     });
+  });
+
+  it('keeps the user signed in and says so when log out cannot reach the server', async () => {
+    const app = renderApp({
+      route: '/',
+      handler: signedInHandler({}, (call) =>
+        call.path.endsWith('/auth/logout') ? problem(503, 'NOT_READY') : problem(404, 'NOT_FOUND'),
+      ),
+    });
+    await app.user.click(await screen.findByRole('button', { name: 'Account: Reader' }));
+    await app.user.click(screen.getByRole('button', { name: 'Log out' }));
+    expect(await screen.findByText(/still logged in/, {}, { timeout: 8000 })).toBeTruthy();
+    expect(app.client.isSignedIn()).toBe(true);
+  }, 15000);
+
+  it('shows a Try again screen, not the log-in screen, when the session check fails', async () => {
+    let answer = 500;
+    const app = renderApp({
+      route: '/',
+      handler: (call) => {
+        if (call.path.endsWith('/auth/refresh')) {
+          return answer === 500 ? problem(500, 'INTERNAL') : json(200, tokens());
+        }
+        if (call.path.endsWith('/me')) return json(200, USER);
+        return problem(404, 'NOT_FOUND');
+      },
+    });
+    expect(await screen.findByRole('heading', { name: /Can.t reach Akiba/ })).toBeTruthy();
+    answer = 200;
+    await app.user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome, Reader' })).toBeTruthy();
+  });
+
+  it('dismisses the verify banner for the session', async () => {
+    sessionStorage.clear();
+    const app = renderApp({ route: '/', handler: signedInHandler({ emailVerified: false }) });
+    await screen.findByText(/Verify your email address/);
+    await app.user.click(screen.getByRole('button', { name: 'Dismiss this notice' }));
+    expect(screen.queryByText(/Verify your email address/)).toBeNull();
+    sessionStorage.clear();
   });
 
   it('shows a page-not-found screen for an unknown address', async () => {

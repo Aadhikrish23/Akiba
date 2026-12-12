@@ -1,9 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { shortReason } from './components/ForYouRail';
 import { json, problem, renderApp, signedInHandler, violations, type Call } from './test/render';
 
 /**
- * The "For you" rail on Discover and the "AI features" section of Settings, with the real API
+ * The "Picked for you" rail on the Shelf's Find more lens (the old Discover) with the real API
  * client over a fake network. Requirement IDs: FR-AI-001..005 (picks and reasons, dismiss),
  * FR-AI-006..009 (consent, policy text, revoke). doc 08 §5 (states) and §6 (accessibility).
  */
@@ -42,10 +43,12 @@ const recsBody = (items: unknown[], meta: Record<string, unknown> = {}) => ({
   },
 });
 
+const FIND = '/shelf?lens=find';
+
 const browse = () =>
   json(200, { data: [card(90)], nextCursor: null, meta: { stale: false, source: 'anilist' } });
 
-function discoverServer(
+function findServer(
   rail: (call: Call) => Response,
   extra: (call: Call) => Response | undefined = () => undefined,
 ) {
@@ -59,11 +62,11 @@ function discoverServer(
   });
 }
 
-describe('For you rail on Discover', () => {
+describe('Shelf, Find more: the Picked for you rail', () => {
   it('shows a skeleton, then cards with the title, the reason (as "Why") and a dismiss button, with no mention of AI', async () => {
     const app = renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer(() => json(200, recsBody([pick(1), pick(2)]))),
+      route: FIND,
+      handler: findServer(() => json(200, recsBody([pick(1), pick(2)]))),
     });
     expect(await screen.findByRole('status', { name: 'Loading picks for you' })).toBeTruthy();
     const list = await screen.findByRole('list', { name: 'Picks for you' });
@@ -83,24 +86,22 @@ describe('For you rail on Discover', () => {
     expect(app.to('/ai/recommendations')[0]!.search).toBe('?limit=12');
   });
 
-  it('marks only the cards whose reason a model wrote, and says so once above the rail', async () => {
+  it('never labels a reason as written by an AI', async () => {
     renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer(() =>
+      route: FIND,
+      handler: findServer(() =>
         json(200, recsBody([pick(1, 'ai'), pick(2, 'engine')], { aiWritten: true })),
       ),
     });
     const list = await screen.findByRole('list', { name: 'Picks for you' });
-    const [first, second] = within(list).getAllByRole('listitem');
-    expect(within(first!).getByText('AI-written reason')).toBeTruthy();
-    expect(within(second!).queryByText('AI-written reason')).toBeNull();
-    expect(screen.getByText('Some reasons are written by an AI.')).toBeTruthy();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/AI-written|written by an AI/i);
   });
 
   it('is keyboard usable: the dismiss button is reachable and works with Enter, and focus moves to the next card', async () => {
     const app = renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer(
+      route: FIND,
+      handler: findServer(
         () => json(200, recsBody([pick(1), pick(2), pick(3)])),
         (call) =>
           call.method === 'POST' && call.path.endsWith('/dismiss')
@@ -123,8 +124,8 @@ describe('For you rail on Discover', () => {
 
   it('puts the card back with Undo, calling the API to remove the dismissal', async () => {
     const app = renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer(
+      route: FIND,
+      handler: findServer(
         () => json(200, recsBody([pick(1), pick(2)])),
         (call) =>
           call.path.includes('/ai/recommendations/dismiss')
@@ -144,8 +145,8 @@ describe('For you rail on Discover', () => {
 
   it('puts the card back and says so when the dismissal could not be saved', async () => {
     const app = renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer(
+      route: FIND,
+      handler: findServer(
         () => json(200, recsBody([pick(1), pick(2)])),
         (call) =>
           call.method === 'POST' && call.path.endsWith('/dismiss')
@@ -160,8 +161,8 @@ describe('For you rail on Discover', () => {
 
   it('says what to do when the list is too thin, and when there is nothing new', async () => {
     renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer(() => json(200, recsBody([], { state: 'not_enough_data' }))),
+      route: FIND,
+      handler: findServer(() => json(200, recsBody([], { state: 'not_enough_data' }))),
     });
     expect(await screen.findByText(/Add or rate a few shows/)).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Picks for you' })).toBeNull();
@@ -169,49 +170,44 @@ describe('For you rail on Discover', () => {
 
   it('says there is nothing new when the list is complete', async () => {
     renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer(() => json(200, recsBody([]))),
+      route: FIND,
+      handler: findServer(() => json(200, recsBody([]))),
     });
     expect(await screen.findByText(/Nothing new to suggest/)).toBeTruthy();
   });
 
-  it('shows a quiet error with a retry that does not disturb the rest of Discover', async () => {
+  it('shows a quiet error with a retry that does not disturb the rest of Find more', async () => {
     let healthy = false;
     const app = renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer(() =>
+      route: FIND,
+      handler: findServer(() =>
         healthy ? json(200, recsBody([pick(1)])) : problem(503, 'SERVICE_UNAVAILABLE'),
       ),
     });
     expect(await screen.findByText(/picks could not be loaded/)).toBeTruthy();
-    // The rest of Discover is untouched: the filters and the tabs are still there.
+    // The rest of Find more is untouched: the filters, the tabs and the catalogue are still there.
     expect(screen.getByRole('combobox', { name: 'Format' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'For you', selected: true })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Find more', selected: true })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
     healthy = true;
     await app.user.click(screen.getByRole('button', { name: 'Reload picks' }));
     expect(await screen.findByRole('list', { name: 'Picks for you' })).toBeTruthy();
   });
 
-  it('has no accessibility violations on either tab', async () => {
+  it('has no accessibility violations with the picks and the catalogue showing', async () => {
     const app = renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer(() =>
-        json(200, recsBody([pick(1, 'ai'), pick(2)], { aiWritten: true })),
-      ),
+      route: FIND,
+      handler: findServer(() => json(200, recsBody([pick(1, 'ai'), pick(2)], { aiWritten: true }))),
     });
     await screen.findByRole('list', { name: 'Picks for you' });
-    expect(await violations(app.container)).toEqual([]);
-    // And the same page on the Browse tab.
-    await app.user.click(screen.getByRole('tab', { name: 'Browse' }));
     await screen.findByRole('list', { name: 'Titles' });
-    expect(screen.queryByRole('list', { name: 'Picks for you' })).toBeNull();
     expect(await violations(app.container)).toEqual([]);
   });
 
   it('does not ask for picks when a search is showing', async () => {
     const app = renderApp({
-      route: '/discover?q=frieren&view=for-you',
-      handler: discoverServer(
+      route: `${FIND}&q=frieren`,
+      handler: findServer(
         () => json(200, recsBody([pick(1)])),
         (call) =>
           call.path.includes('/titles/search')
@@ -224,19 +220,19 @@ describe('For you rail on Discover', () => {
       ),
     });
     await screen.findByRole('list', { name: 'Search results' });
-    expect(screen.queryByRole('heading', { name: 'For you' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Picked for you' })).toBeNull();
     expect(app.to('/ai/recommendations')).toHaveLength(0);
   });
 });
 
-describe('For you with the Discover filters (FR-AI-022)', () => {
+describe('Shelf, Find more: picks follow the filters (FR-AI-022)', () => {
   const asked = (app: ReturnType<typeof renderApp>) =>
     app.to('/ai/recommendations').map((call) => new URLSearchParams(call.search));
 
   it('asks for the picks with the same format, status and genres, the genre repeated', async () => {
     const app = renderApp({
-      route: '/discover?view=for-you&format=movie&status=finished&genre=Action&genre=Comedy',
-      handler: discoverServer(() => json(200, recsBody([pick(1)]))),
+      route: `${FIND}&format=movie&status=finished&genre=Action&genre=Comedy`,
+      handler: findServer(() => json(200, recsBody([pick(1)]))),
     });
     await screen.findByRole('list', { name: 'Picks for you' });
     const sent = asked(app);
@@ -248,8 +244,8 @@ describe('For you with the Discover filters (FR-AI-022)', () => {
 
   it('asks again when a filter changes, once the ticking settles, and shows the new picks', async () => {
     const app = renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer((call) =>
+      route: FIND,
+      handler: findServer((call) =>
         json(
           200,
           recsBody(
@@ -270,8 +266,8 @@ describe('For you with the Discover filters (FR-AI-022)', () => {
 
   it('says none of the picks match, and "Clear filters" asks again without them', async () => {
     const app = renderApp({
-      route: '/discover?view=for-you&format=movie&genre=Action',
-      handler: discoverServer((call) =>
+      route: `${FIND}&format=movie&genre=Action`,
+      handler: findServer((call) =>
         json(200, recsBody(call.search.includes('format') ? [] : [pick(1)])),
       ),
     });
@@ -285,8 +281,8 @@ describe('For you with the Discover filters (FR-AI-022)', () => {
 
   it('does not blame the filters when the list is too thin, and offers no button for it', async () => {
     renderApp({
-      route: '/discover?view=for-you&format=movie',
-      handler: discoverServer(() => json(200, recsBody([], { state: 'not_enough_data' }))),
+      route: `${FIND}&format=movie`,
+      handler: findServer(() => json(200, recsBody([], { state: 'not_enough_data' }))),
     });
     expect(await screen.findByText(/Add or rate a few shows/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
@@ -294,14 +290,14 @@ describe('For you with the Discover filters (FR-AI-022)', () => {
 
   it('with no filters and nothing to suggest it still says so as before, with no button', async () => {
     renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer(() => json(200, recsBody([]))),
+      route: FIND,
+      handler: findServer(() => json(200, recsBody([]))),
     });
     expect(await screen.findByText(/Nothing new to suggest/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 
-  it('orders by best match unless another sort is chosen, and a sort keeps ties in match order', async () => {
+  it('keeps the best-match order unless a sort is chosen, and a sort keeps ties in match order', async () => {
     const scored = (n: number, score: number, year: number) => ({
       ...pick(n),
       title: { ...card(n), averageScore: score, seasonYear: year },
@@ -313,12 +309,11 @@ describe('For you with the Discover filters (FR-AI-022)', () => {
         .map((link) => link.textContent);
 
     const best = renderApp({
-      route: '/discover?view=for-you',
-      handler: discoverServer(() => json(200, body)),
+      route: FIND,
+      handler: findServer(() => json(200, body)),
     });
     await screen.findByRole('list', { name: 'Picks for you' });
     expect(links()).toEqual(['Pick 1', 'Pick 2', 'Pick 3']);
-    expect(screen.getByRole('combobox', { name: 'Sort by' }).textContent).toBe('Best match');
     // Picking a sort does not ask the server again: it is the same picks in another order.
     await best.user.click(screen.getByRole('combobox', { name: 'Sort by' }));
     await best.user.click(await screen.findByRole('option', { name: 'Highest rated' }));
@@ -335,8 +330,8 @@ describe('For you with the Discover filters (FR-AI-022)', () => {
 
   it('still dismisses and undoes under a filter', async () => {
     const app = renderApp({
-      route: '/discover?view=for-you&genre=Action',
-      handler: discoverServer(
+      route: `${FIND}&genre=Action`,
+      handler: findServer(
         () => json(200, recsBody([pick(1), pick(2)])),
         (call) =>
           call.path.includes('/ai/recommendations/dismiss')
@@ -354,151 +349,42 @@ describe('For you with the Discover filters (FR-AI-022)', () => {
   });
 });
 
-// ── Settings ─────────────────────────────────────────────────────────────────
-
-const POLICY = {
-  version: 2,
-  items: ['What is sent: titles and ratings.', 'What is never sent: reviews and notes.'],
-};
-const consentBody = (recommendations: boolean, available = true, assistant = false) => ({
-  data: {
-    features: { recommendations, assistant },
-    acceptedPolicyVersion: recommendations || assistant ? 2 : null,
-    policy: POLICY,
-    available,
-  },
-});
-const statusBody = {
-  data: {
-    available: true,
-    recommendations: false,
-    assistant: false,
-    quota: { limit: 30, used: 4, resetsAt: '2026-12-08T00:00:00.000Z' },
-  },
-};
-
-function settingsServer(
-  options: {
-    initial?: boolean;
-    available?: boolean;
-    put?: (call: Call) => Response;
-  } = {},
-) {
-  let enabled = options.initial ?? false;
-  return signedInHandler({}, (call) => {
-    if (call.path.endsWith('/me/ai-consent')) {
-      if (call.method === 'PUT') {
-        if (options.put !== undefined) return options.put(call);
-        enabled = (call.body as { recommendations: boolean }).recommendations;
-      }
-      return json(200, consentBody(enabled, options.available ?? true));
-    }
-    if (call.path.endsWith('/ai/status')) return json(200, statusBody);
-    return problem(404, 'NOT_FOUND');
-  });
-}
-
-describe('Settings: AI features', () => {
-  it('is off by default, explains what is sent, and shows today’s usage', async () => {
-    const app = renderApp({ route: '/settings', handler: settingsServer() });
-    const section = await screen.findByRole('region', { name: 'AI features' });
-    const toggle = await within(section).findByRole('checkbox', {
-      name: /Let an AI model write the reasons/,
+describe('Shelf, Find more: short reasons', () => {
+  it('splits an engine reason into what it is like and the shared genres, and keeps other text', () => {
+    expect(shortReason('Because you finished Cowboy Bebop, same genres: Action, Drama.')).toEqual({
+      lead: 'Like Cowboy Bebop',
+      tags: ['Action', 'Drama'],
     });
-    expect((toggle as HTMLInputElement).checked).toBe(false);
-    expect(within(section).getByText('What is never sent: reviews and notes.')).toBeTruthy();
-    expect(within(section).getByText(/Used today: 4 of 30 AI requests/)).toBeTruthy();
-    expect(section.textContent).toMatch(/picks on Discover are made from your own list/);
-    expect(await violations(app.container)).toEqual([]);
-  });
-
-  it('turns it on for the policy version it showed, and says what happened', async () => {
-    const app = renderApp({ route: '/settings', handler: settingsServer() });
-    const toggle = await screen.findByRole('checkbox', {
-      name: /Let an AI model write the reasons/,
+    expect(shortReason('Because you rated Frieren 9, same genres: Fantasy.')).toEqual({
+      lead: 'Like Frieren',
+      tags: ['Fantasy'],
     });
-    await app.user.click(toggle);
-    await waitFor(() => {
-      expect(screen.getByText('Saved. AI-written reasons are on.')).toBeTruthy();
+    expect(shortReason('Sequel to Frieren, which you rated 9.')).toEqual({
+      lead: 'Sequel to Frieren',
+      tags: [],
     });
-    expect(app.calls.find((call) => call.method === 'PUT')?.body).toEqual({
-      recommendations: true,
-      assistant: false,
-      policyVersion: 2,
-    });
-    expect((toggle as HTMLInputElement).checked).toBe(true);
-  });
-
-  it('says that turning it off deletes the saved AI-written text', async () => {
-    const app = renderApp({ route: '/settings', handler: settingsServer({ initial: true }) });
-    const toggle = await screen.findByRole('checkbox', {
-      name: /Let an AI model write the reasons/,
-    });
-    expect((toggle as HTMLInputElement).checked).toBe(true);
-    await app.user.click(toggle);
-    expect(
-      await screen.findByText(/AI is off and the AI-written text saved for you was deleted/),
-    ).toBeTruthy();
-    expect((toggle as HTMLInputElement).checked).toBe(false);
-  });
-
-  it('puts the switch back and shows the problem when saving fails', async () => {
-    const app = renderApp({
-      route: '/settings',
-      handler: settingsServer({ put: () => problem(500, 'INTERNAL_ERROR') }),
-    });
-    const toggle = await screen.findByRole('checkbox', {
-      name: /Let an AI model write the reasons/,
-    });
-    await app.user.click(toggle);
-    const section = screen.getByRole('region', { name: 'AI features' });
-    expect((await within(section).findByRole('alert')).textContent).not.toBe('');
-    await waitFor(() => {
-      expect((toggle as HTMLInputElement).checked).toBe(false);
+    expect(shortReason('A model-written reason 1.')).toEqual({
+      lead: 'A model-written reason 1.',
+      tags: [],
     });
   });
 
-  it('reloads the text and asks again when the policy changed under an open page', async () => {
-    const app = renderApp({
-      route: '/settings',
-      handler: settingsServer({ put: () => problem(409, 'AI_POLICY_OUTDATED') }),
+  it('shows the "like" line once for a run of picks that share it, and the full reason to screen readers', async () => {
+    const same = (n: number, genres: string) => ({
+      title: card(n),
+      reason: `Because you finished Cowboy Bebop, same genres: ${genres}.`,
+      source: 'engine' as const,
     });
-    await app.user.click(
-      await screen.findByRole('checkbox', { name: /Let an AI model write the reasons/ }),
-    );
-    expect(await screen.findByText(/The text below changed while this page was open/)).toBeTruthy();
-    await waitFor(() => {
-      expect(
-        app.to('/me/ai-consent').filter((call) => call.method === 'GET').length,
-      ).toBeGreaterThanOrEqual(2);
+    renderApp({
+      route: FIND,
+      handler: findServer(() => json(200, recsBody([same(1, 'Action, Drama'), same(2, 'Comedy')]))),
     });
-  });
-
-  it('disables the switch and says why when the server has no model', async () => {
-    renderApp({ route: '/settings', handler: settingsServer({ available: false }) });
-    const toggle = await screen.findByRole('checkbox', {
-      name: /Let an AI model write the reasons/,
-    });
-    expect((toggle as HTMLInputElement).disabled).toBe(true);
-    expect(screen.getByText(/AI features are not set up on this server/)).toBeTruthy();
-    expect(screen.queryByText(/Used today/)).toBeNull();
-  });
-
-  it('offers a retry when the settings cannot be loaded', async () => {
-    let up = false;
-    const app = renderApp({
-      route: '/settings',
-      handler: signedInHandler({}, (call) => {
-        if (call.path.endsWith('/me/ai-consent'))
-          return up ? json(200, consentBody(false)) : problem(503, 'SERVICE_UNAVAILABLE');
-        if (call.path.endsWith('/ai/status')) return json(200, statusBody);
-        return problem(404, 'NOT_FOUND');
-      }),
-    });
-    const section = await screen.findByRole('region', { name: 'AI features' });
-    await within(section).findByRole('alert');
-    up = true;
-    await app.user.click(within(section).getByRole('button', { name: 'Try again' }));
-    expect(await within(section).findAllByRole('checkbox')).toHaveLength(2);
+    const list = await screen.findByRole('list', { name: 'Picks for you' });
+    expect(within(list).getAllByText('Like Cowboy Bebop')).toHaveLength(1);
+    expect(within(list).getByText('Drama')).toBeTruthy();
+    expect(within(list).getByText('Comedy')).toBeTruthy();
+    const [first, second] = within(list).getAllByRole('listitem');
+    expect(first!.textContent).toContain('Why: Because you finished Cowboy Bebop');
+    expect(second!.textContent).toContain('Why: Because you finished Cowboy Bebop');
   });
 });

@@ -28,6 +28,12 @@ async function loggedIn(page: Page, email: string): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Welcome, Hana' })).toBeVisible();
 }
 
+/** Settings → Your data, with one of its tiles opened. */
+async function openData(page: Page, tile: 'Export' | 'Share'): Promise<void> {
+  await page.goto('/settings#data');
+  await page.getByRole('button', { name: new RegExp(`^${tile}`) }).click();
+}
+
 /** A verified account with Attack on Titan completed, rated and reviewed. */
 async function accountWithShelf(page: Page, label: string): Promise<string> {
   const email = unique(label);
@@ -37,10 +43,10 @@ async function accountWithShelf(page: Page, label: string): Promise<string> {
   await logIn(page, email);
   await expect(page.getByRole('heading', { name: 'Welcome, Hana' })).toBeVisible();
 
-  await page.goto('/discover?q=attack%20on%20titan');
+  await page.goto('/shelf?lens=find&q=attack%20on%20titan');
   await openResult(page, 'Shingeki no Kyojin');
   await page.getByLabel('Status').selectOption('completed');
-  await page.getByRole('button', { name: 'Add to library' }).click();
+  await page.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(page.getByRole('heading', { name: 'On your shelf' })).toBeVisible();
   await rate(page, 9);
   await page.getByLabel('Your review (private)').fill('A private opinion nobody should see');
@@ -56,8 +62,8 @@ test('journey 4: share a limited view, open it anonymously, confirm hidden field
   browser,
 }) => {
   const email = await accountWithShelf(page, 'share');
-  await page.goto('/settings');
-  const share = page.getByRole('region', { name: 'Share your list' });
+  await openData(page, 'Share');
+  const share = page.getByRole('region', { name: 'Share your shelf' });
   await expect(share.getByRole('button', { name: 'Create link' })).toBeEnabled();
   // Scope: completed only, no ratings, no reviews.
   await share.getByRole('button', { name: 'Create link' }).click();
@@ -69,7 +75,7 @@ test('journey 4: share a limited view, open it anonymously, confirm hidden field
   const stranger = await browser.newContext();
   const guest = await stranger.newPage();
   await guest.goto(path);
-  await expect(guest.getByRole('heading', { name: "Hana's list" })).toBeVisible();
+  await expect(guest.getByRole('heading', { name: "Hana's shelf" })).toBeVisible();
   await expect(guest.getByText('Shingeki no Kyojin')).toBeVisible();
   const body = await guest.locator('body').innerText();
   expect(body).not.toContain('private opinion'); // reviews were not shared
@@ -86,13 +92,13 @@ test('journey 4: share a limited view, open it anonymously, confirm hidden field
   expect(results.violations.map((v) => `${v.id} ${v.help}`)).toEqual([]);
 
   // Now show ratings and reviews: a NEW link is made and the old one stops working at once.
-  await share.getByLabel('Show my ratings').check();
-  await share.getByLabel('Show my reviews').check();
+  await share.getByText('Ratings', { exact: true }).click();
+  await share.getByText('Reviews', { exact: true }).click();
   await share.getByRole('button', { name: 'Make a new link' }).click();
   await expect(share.getByLabel('Your link (shown once)')).not.toHaveValue(link);
   const fresh = new URL(await share.getByLabel('Your link (shown once)').inputValue()).pathname;
   await guest.reload();
-  await expect(guest.getByRole('heading', { name: 'This list is not available' })).toBeVisible();
+  await expect(guest.getByRole('heading', { name: 'This shelf is not available' })).toBeVisible();
   await guest.goto(fresh);
   await expect(guest.getByText('9 / 10')).toBeVisible();
   await expect(guest.getByText('A private opinion nobody should see')).toBeVisible();
@@ -101,7 +107,7 @@ test('journey 4: share a limited view, open it anonymously, confirm hidden field
   await share.getByRole('button', { name: 'Turn sharing off' }).click();
   await expect(page.getByText(/stopped working at once/)).toBeVisible();
   await guest.reload();
-  await expect(guest.getByRole('heading', { name: 'This list is not available' })).toBeVisible();
+  await expect(guest.getByRole('heading', { name: 'This shelf is not available' })).toBeVisible();
   await stranger.close();
 });
 
@@ -109,14 +115,14 @@ test('an unverified account is told to verify before sharing', async ({ page }) 
   const email = unique('unverified-share');
   await signUp(page, email);
   await loggedIn(page, email);
-  await page.goto('/settings');
+  await openData(page, 'Share');
   await expect(page.getByText('Verify your email address to create a share link.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create link' })).toBeDisabled();
 });
 
 test('journey 5: export JSON and CSV and check their shape', async ({ page }) => {
   const email = await accountWithShelf(page, 'export');
-  await page.goto('/settings');
+  await openData(page, 'Export');
 
   const json = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download JSON' }).click();
@@ -167,39 +173,40 @@ test('settings: language and theme', async ({ page }) => {
   const email = unique('prefs');
   await signUp(page, email);
   await loggedIn(page, email);
-  await page.goto('/settings');
-  await page.getByLabel('Show titles in').selectOption('english');
-  await expect(page.getByText('Saved.')).toBeVisible();
-  await page.goto('/discover?q=attack%20on%20titan');
+  await page.goto('/settings#look');
+  await page.getByRole('button', { name: /Attack on Titan/ }).click();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
+  await page.goto('/shelf?lens=find&q=attack%20on%20titan');
   await showResult(page, 'Attack on Titan');
 
-  await page.goto('/settings');
-  await page.getByRole('radio', { name: 'Dark' }).check();
+  await page.goto('/settings#look');
+  await page.getByRole('button', { name: 'Dark', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark'); // before first paint
-  await page.getByRole('radio', { name: 'Follow my device' }).check();
+  await page.getByRole('button', { name: 'Match device' }).click();
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.*/);
 
   // The adult setting is a real switch (off by default) and is saved on the account.
-  const adult = page.getByLabel(/Show adult-rated titles/);
+  await page.getByRole('tab', { name: 'You', exact: true }).click();
+  const adult = page.getByRole('switch', { name: 'Show adult titles' });
   await expect(adult).not.toBeChecked();
   await adult.check();
-  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(page.getByText('Saved.', { exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel(/Show adult-rated titles/)).toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Show adult titles' })).toBeChecked();
 });
 
 test('delete the account, then restore it within the grace period', async ({ page }) => {
   const email = await accountWithShelf(page, 'delete');
-  await page.goto('/settings');
-  await page.getByRole('button', { name: 'Delete my account…' }).click();
+  await page.goto('/settings#data');
+  await page.getByRole('button', { name: 'Delete my account' }).click();
   await page.getByLabel('Your password').fill('not the password');
-  await page.getByRole('button', { name: 'Delete my account', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete account' }).click();
   await expect(page.getByRole('alert')).toContainText('current password is incorrect');
 
   await page.getByLabel('Your password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Delete my account', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete account' }).click();
   await expect(
     page.getByRole('heading', { name: 'Your account is scheduled for deletion' }),
   ).toBeVisible();
@@ -212,13 +219,13 @@ test('delete the account, then restore it within the grace period', async ({ pag
   // Fill only once the form is on screen, and check the value took (a re-render can clear it).
   await expect(page.getByRole('heading', { name: 'Restore your account' })).toBeVisible();
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await expect(page.getByLabel('Email')).toHaveValue(email);
   await page.getByRole('button', { name: 'Restore account' }).click();
   await expect(page.getByRole('heading', { name: 'Account restored' })).toBeVisible();
   await loggedIn(page, email);
-  await page.goto('/library');
-  await showResult(page, 'Shingeki no Kyojin');
+  await page.goto('/shelf');
+  await expect(page.getByRole('link', { name: /^Shingeki no Kyojin, / })).toBeVisible();
 });
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -229,9 +236,6 @@ for (const scheme of ['light', 'dark'] as const) {
     const email = unique(`axe-settings-${scheme}`);
     await signUp(page, email);
     await loggedIn(page, email);
-    await page.goto('/settings');
-    await expect(page.getByRole('heading', { name: 'Delete your account' })).toBeVisible();
-    await page.getByRole('button', { name: 'Delete my account…' }).click();
     const check = async (label: string) => {
       const results = await new AxeBuilder({ page })
         .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -240,7 +244,17 @@ for (const scheme of ['light', 'dark'] as const) {
         results.violations.map((v) => `${label}: ${v.id} ${v.help} (${v.nodes.length})`),
       ).toEqual([]);
     };
-    await check('/settings');
+    for (const tab of ['you', 'look', 'data']) {
+      await page.goto(`/settings#${tab}`);
+      await expect(page.getByRole('tab', { selected: true })).toBeVisible();
+      await check(`/settings#${tab}`);
+    }
+    for (const tile of ['Import', 'Export', 'Share']) {
+      await page.getByRole('button', { name: new RegExp(`^${tile}`) }).click();
+      await check(tile);
+    }
+    await page.getByRole('button', { name: 'Delete my account' }).click();
+    await check('delete');
     await page.goto('/restore');
     await expect(page.getByRole('heading', { name: 'Restore your account' })).toBeVisible();
     await check('/restore');

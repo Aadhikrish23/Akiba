@@ -469,7 +469,7 @@ describe('Akiba JSON', () => {
       'akiba',
     );
     expect(parsed.rows).toHaveLength(1);
-    expect(parsed.warnings.join(' ')).toMatch(/1 title was removed from the library/);
+    expect(parsed.warnings.join(' ')).toMatch(/1 title was removed from the shelf/);
   });
 
   it('reports invalid entries one by one and keeps the valid ones', async () => {

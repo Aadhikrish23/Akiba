@@ -93,16 +93,26 @@ export function useEntryProgress(
 
   /** Set the count outright: for someone who is already caught up and should not press +1 a thousand times. */
   const setTo = useCallback(
-    async (value: number) => {
-      if (value === progress || status === 'completed') return;
+    async (value: number, note?: string): Promise<void> => {
+      if (value === progress) return;
+      // A finished show can be lowered (a mis-tap): that reopens it. Raising it makes no sense.
+      if (status === 'completed' && value > progress) return;
       const issue = check(value);
       if (issue !== null) {
+        // Too high: say why and go to the highest count there can be, so the message stays on screen.
+        // (Past the total it is only refused: going to the last episode would finish the show.)
+        const cap = aired;
+        const pastTotal = total !== null && value > total;
+        if (!pastTotal && cap !== null && cap > progress && value > cap) {
+          await setTo(cap, `${issue} Watched is now ${cap}.`);
+          return;
+        }
         setError(issue);
         return;
       }
       const mine = ++latest.current;
       const before = progress;
-      setError(null);
+      setError(note ?? null);
       setProgress(value);
       if (
         value > before &&
@@ -110,7 +120,11 @@ export function useEntryProgress(
       ) {
         setStatus('watching');
       }
+      const reopen = status === 'completed';
+      if (reopen) setStatus('watching');
       try {
+        // The server does not log episodes on a completed show: reopen it first.
+        if (reopen) await client.library.update(entry.id, { status: 'watching' });
         const result = await client.library.progress(entry.id, { set: value });
         if (mine === latest.current) {
           setProgress(result.data.progress);
@@ -121,7 +135,7 @@ export function useEntryProgress(
       } catch (caught) {
         if (mine === latest.current) {
           setProgress(before);
-          setStatus(entry.status);
+          setStatus(status);
         }
         setError(
           caught instanceof ApiError && caught.code === 'PROGRESS_EXCEEDS_TOTAL'
@@ -132,7 +146,7 @@ export function useEntryProgress(
         );
       }
     },
-    [progress, status, check, client, entry.id, entry.status, onChange],
+    [progress, status, check, total, aired, client, entry.id, onChange],
   );
 
   const complete = useCallback(async () => {

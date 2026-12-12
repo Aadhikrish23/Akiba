@@ -33,12 +33,23 @@ export interface AuthRoutesOptions {
   readonly service: AuthService;
   /** Per-IP limiter shared by every `/auth` route (doc 07 §1: 10/min). */
   readonly ipLimiter: RequestHandler;
+  /** Generous per-IP limiter for session upkeep (refresh, logout), see {@link isSessionUpkeep}. */
+  readonly sessionLimiter: RequestHandler;
   /** `requireAuth` followed by the per-user limiters. */
   readonly authenticated: readonly RequestHandler[];
   readonly allowedOrigins: readonly string[];
   readonly cookieSecure: boolean;
   readonly now: () => Date;
 }
+
+const SESSION_UPKEEP_PATHS = new Set(['/refresh', '/logout', '/logout-all']);
+
+/**
+ * Routes that keep a session alive or end it. They guess nothing, so they get a roomy budget:
+ * several tabs and reloads, or a retried log out, must never be refused. The credential routes
+ * keep the tight budget (and the per-account backoff on wrong passwords).
+ */
+export const isSessionUpkeep = (req: Request): boolean => SESSION_UPKEEP_PATHS.has(req.path);
 
 const clientInfo = (req: Request): ClientInfo => ({ userAgent: req.get('user-agent') });
 
@@ -50,7 +61,7 @@ export function createAuthRouter(options: AuthRoutesOptions): Router {
   const { service, cookieSecure, now } = options;
   const router = Router();
 
-  router.use(options.ipLimiter, noStore);
+  router.use(options.ipLimiter, options.sessionLimiter, noStore);
   const guard = csrfGuard({ allowedOrigins: options.allowedOrigins, cookieAuthenticated: false });
   const cookieGuard = csrfGuard({
     allowedOrigins: options.allowedOrigins,

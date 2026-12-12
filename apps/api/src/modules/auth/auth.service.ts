@@ -214,7 +214,12 @@ export function createAuthService(dependencies: AuthServiceDependencies): AuthSe
       const passwordHash = await hasher.hash(input.password);
       try {
         const user = await db.user.create({
-          data: { email: input.email, passwordHash, displayName: input.displayName },
+          data: {
+            email: input.email,
+            passwordHash,
+            displayName: input.displayName,
+            ...(input.timeZone === undefined ? {} : { timeZone: input.timeZone }),
+          },
           select: { id: true, email: true, displayName: true },
         });
         log.info({ event: 'register', userId: user.id }, 'account created');

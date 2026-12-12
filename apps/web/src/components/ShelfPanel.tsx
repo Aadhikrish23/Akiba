@@ -5,22 +5,14 @@ import {
   type TitleDetail,
 } from '@akiba/shared';
 import { flyToLibrary } from '../lib/motion';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { describeError } from '../lib/errors';
 import { ENTRY_LABEL, displayTitle } from '../lib/titles';
+import { accountZone, formatAirShort } from '../lib/schedule';
 import { PlusOne } from './EntryParts';
-import { ListboxSelect } from './ListboxSelect';
+import { RatingControl } from './RatingControl';
 import { Button, Field, Notice, Select } from './ui';
-
-/** "Not rated", then 1 / 10 to 10 / 10. */
-const RATING_OPTIONS = [
-  { value: '', label: 'Not rated' },
-  ...Array.from({ length: 10 }, (_, index) => ({
-    value: String(index + 1),
-    label: `${index + 1} / 10`,
-  })),
-];
 
 const PENCIL = (
   <svg
@@ -76,7 +68,14 @@ function finishedOn(iso: string, zone: string): string {
  * "On your shelf" on the title page: add it, then everything a user does with an entry (status,
  * +1, rating, favourite, review, episode count, rewatch, remove). One panel, one place.
  */
-export function ShelfPanel({ title }: { title: TitleDetail }) {
+export function ShelfPanel({
+  title,
+  onStatus,
+}: {
+  title: TitleDetail;
+  /** The entry's status whenever it is known or changes (null: not on the shelf). */
+  onStatus?: (status: EntryStatus | null) => void;
+}) {
   const { client, profile } = useAuth();
   const moreId = useId();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -91,8 +90,41 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
   const [totalDraft, setTotalDraft] = useState('');
   const [editingTotal, setEditingTotal] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [reviewSaved, setReviewSaved] = useState(false);
+  // The favourite and the rating are saved one request at a time, in click order, so fast clicks or
+  // arrow presses end on the last one. `favorite` and `rated` are what is shown meanwhile; a refused
+  // save drops back to what the server holds.
+  const [favorite, setFavorite] = useState<boolean | null>(null);
+  const [rated, setRated] = useState<{ value: number | null } | null>(null);
+  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const favoritePending = useRef(0);
+  const ratingPending = useRef(0);
+  const [totalProblem, setTotalProblem] = useState<string | null>(null);
+  const editRow = useRef<HTMLDivElement>(null);
+  const wasEditing = useRef(false);
+  const removeRow = useRef<HTMLDivElement>(null);
+  const wasConfirming = useRef(false);
   const entryId = entry?.id ?? title.libraryEntryId;
   const name = displayTitle(title);
+  const status = entry?.status ?? null;
+
+  useEffect(() => {
+    onStatus?.(status);
+  }, [status, onStatus]);
+
+  // Focus goes back to "Edit episode count" when the editor closes, and into the box when it opens.
+  useEffect(() => {
+    if (wasEditing.current && !editingTotal)
+      editRow.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    wasEditing.current = editingTotal;
+  }, [editingTotal]);
+
+  // The remove question starts on "Keep it" (the safe answer); closing it goes back to "Remove".
+  useEffect(() => {
+    if (wasConfirming.current !== confirmRemove)
+      removeRow.current?.querySelector<HTMLButtonElement>('[data-safe]')?.focus();
+    wasConfirming.current = confirmRemove;
+  }, [confirmRemove]);
 
   const load = useCallback(
     (id: string) => {
@@ -116,15 +148,18 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
     if (title.libraryEntryId !== null) load(title.libraryEntryId);
   }, [title.libraryEntryId, load]);
 
-  const run = async (action: () => Promise<LibraryEntryDetail | null>) => {
+  const run = async (action: () => Promise<LibraryEntryDetail | null>): Promise<boolean> => {
     setBusy(true);
     setError(null);
+    setReviewSaved(false);
     try {
       const next = await action();
       setEntry(next);
       if (next !== null) setReview(next.review ?? '');
+      return true;
     } catch (caught) {
       setError(describeError(caught).message);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -132,9 +167,13 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
 
   if (loading)
     return (
-      <p role="status" aria-busy="true" className="text-mute">
+      <div
+        role="status"
+        aria-busy="true"
+        className="border-rule bg-raised text-mute min-h-[250px] rounded-lg border p-5"
+      >
         Loading your shelf…
-      </p>
+      </div>
     );
 
   if (entryId === null || entry === null) {
@@ -144,7 +183,7 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
         className="border-rule bg-raised grid gap-3 rounded-lg border p-5"
       >
         <h2 id="shelf-heading" className="h-sub">
-          Add to your library
+          Add to your shelf
         </h2>
         {error !== null && <Notice tone="error">{error}</Notice>}
         <div className="flex flex-wrap items-end gap-3">
@@ -169,7 +208,7 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
               });
             }}
           >
-            Add to library
+            Add to shelf
           </Button>
         </div>
       </section>
@@ -178,6 +217,27 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
 
   const change = (changes: Parameters<typeof client.library.update>[1]) =>
     run(() => client.library.update(entry.id, changes));
+
+  const saveInOrder = (
+    changes: Parameters<typeof client.library.update>[1],
+    pending: { current: number },
+    settled: () => void,
+  ) => {
+    setError(null);
+    pending.current += 1;
+    saveQueue.current = saveQueue.current
+      .then(() => client.library.update(entry.id, changes))
+      .then((next) => {
+        setEntry(next);
+      })
+      .catch((caught: unknown) => {
+        setError(describeError(caught).message);
+      })
+      .finally(() => {
+        pending.current -= 1;
+        if (pending.current <= 0) settled();
+      });
+  };
 
   return (
     <section
@@ -196,7 +256,7 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
           onClick={() => {
             setMoreOpen((open) => !open);
           }}
-          className="group border-rule text-ink hover:bg-raised-2 focus-visible:outline-accent inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 min-[960px]:hidden"
+          className="group border-rule text-ink hover:bg-raised-2 focus-visible:outline-(--ring) inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 min-[960px]:hidden"
         >
           More<span className="sr-only"> shelf options: review, alerts, episode count</span>
           {CHEVRON}
@@ -212,32 +272,57 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
           options={ENTRY_STATUSES.map((value) => ({ value, label: ENTRY_LABEL[value] }))}
           onChange={(event) => void change({ status: event.target.value as EntryStatus })}
         />
-        <ListboxSelect
-          label="Your rating"
-          value={entry.rating === null ? '' : String(entry.rating)}
-          options={RATING_OPTIONS}
-          onChange={(value) => void change({ rating: value === '' ? null : Number(value) })}
-        />
-        <label className="border-rule hover:border-ink has-[:checked]:border-ink has-[:focus-visible]:outline-accent relative inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-md border px-2.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 min-[560px]:px-3">
+        <label className="border-rule hover:border-ink has-[:checked]:border-ink has-[:focus-visible]:outline-(--ring) relative inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-md border px-2.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 min-[560px]:px-3">
           <input
             type="checkbox"
-            checked={entry.isFavorite}
-            onChange={(event) => void change({ isFavorite: event.target.checked })}
+            checked={favorite ?? entry.isFavorite}
+            onChange={(event) => {
+              const want = event.target.checked;
+              setFavorite(want);
+              saveInOrder({ isFavorite: want }, favoritePending, () => {
+                setFavorite(null);
+              });
+            }}
             className="absolute inset-0 size-full cursor-pointer opacity-0"
           />
-          {heart(entry.isFavorite)}
+          {heart(favorite ?? entry.isFavorite)}
           <span className="max-[559px]:sr-only">Favorite</span>
         </label>
       </div>
 
+      <RatingControl
+        value={rated === null ? entry.rating : rated.value}
+        onChange={(value) => {
+          setRated({ value });
+          saveInOrder({ rating: value }, ratingPending, () => {
+            setRated(null);
+          });
+        }}
+      />
+
       {entry.status !== 'completed' ? (
-        <PlusOne entry={entry} name={name} />
+        <PlusOne
+          entry={entry}
+          name={name}
+          nextNote={
+            title.nextAiring === null
+              ? undefined
+              : `ep ${title.nextAiring.episode} airs ${formatAirShort(
+                  title.nextAiring.airsAt,
+                  accountZone(profile?.timeZone).zone,
+                )}`
+          }
+        />
       ) : (
         <div className="flex flex-wrap items-center gap-3">
           <span>
             {entry.completedAt !== null &&
               `Finished ${finishedOn(entry.completedAt, profile?.timeZone ?? 'UTC')} · `}
             {entry.progress} of {entry.effectiveTotal ?? '?'} episodes
+            {entry.effectiveTotal !== null &&
+              entry.episodesAired !== null &&
+              entry.episodesAired < entry.effectiveTotal &&
+              `. Only ${entry.episodesAired} have aired so far.`}
           </span>
           <Button busy={busy} onClick={() => void run(() => client.library.startRun(entry.id))}>
             Rewatch
@@ -279,11 +364,12 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
             </p>
           )}
           {!editingTotal ? (
-            <div>
+            <div ref={editRow}>
               <Button
                 variant="subtle"
                 onClick={() => {
                   setTotalDraft(String(entry.effectiveTotal ?? ''));
+                  setTotalProblem(null);
                   setEditingTotal(true);
                 }}
               >
@@ -294,22 +380,46 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
           ) : (
             <form
               className="flex flex-wrap items-end gap-3"
+              noValidate
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.stopPropagation();
+                  setTotalProblem(null);
+                  setEditingTotal(false);
+                }
+              }}
               onSubmit={(event) => {
                 event.preventDefault();
-                void run(() => client.library.setEpisodesTotal(entry.id, Number(totalDraft))).then(
-                  () => {
-                    setEditingTotal(false);
+                const draft = totalDraft.trim();
+                if (!/^\d+$/.test(draft) || Number(draft) < 1) {
+                  setTotalProblem('Enter a whole number of episodes, 1 or more.');
+                  return;
+                }
+                if (Number(draft) < entry.progress) {
+                  setTotalProblem(
+                    `You have watched ${entry.progress} episodes, so the count cannot be lower than that.`,
+                  );
+                  return;
+                }
+                setTotalProblem(null);
+                void run(() => client.library.setEpisodesTotal(entry.id, Number(draft))).then(
+                  (saved) => {
+                    if (saved) setEditingTotal(false);
                   },
                 );
               }}
             >
               <Field
                 label="Number of episodes"
-                type="number"
-                min={1}
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                autoFocus
                 value={totalDraft}
+                error={totalProblem ?? undefined}
                 onChange={(event) => {
                   setTotalDraft(event.target.value);
+                  setTotalProblem(null);
                 }}
               />
               <Button type="submit" busy={busy}>
@@ -318,6 +428,7 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
               <Button
                 type="button"
                 onClick={() => {
+                  setTotalProblem(null);
                   setEditingTotal(false);
                 }}
               >
@@ -331,7 +442,9 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
           className="grid max-w-prose gap-2"
           onSubmit={(event) => {
             event.preventDefault();
-            void change({ review: review.trim() === '' ? null : review });
+            void change({ review: review.trim() === '' ? null : review }).then((saved) => {
+              setReviewSaved(saved);
+            });
           }}
         >
           <label htmlFor="review" className="text-sm font-medium">
@@ -343,6 +456,7 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
             value={review}
             onChange={(event) => {
               setReview(event.target.value);
+              setReviewSaved(false);
             }}
             className="border-rule bg-raised text-ink w-full rounded-sm border p-3 text-base"
           />
@@ -350,6 +464,9 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
             <Button type="submit" busy={busy}>
               Save review
             </Button>
+            <span role="status" className="text-mute ml-3 text-sm">
+              {reviewSaved ? 'Review saved.' : ''}
+            </span>
           </div>
         </form>
 
@@ -370,18 +487,28 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
           </div>
         )}
 
-        <div>
+        <div ref={removeRow}>
           {!confirmRemove ? (
             <Button
+              data-safe
               variant="link"
               onClick={() => {
                 setConfirmRemove(true);
               }}
             >
-              Remove from library
+              Remove from shelf
             </Button>
           ) : (
-            <p role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+            <p
+              role="alert"
+              className="flex flex-wrap items-center gap-3 text-sm"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.stopPropagation();
+                  setConfirmRemove(false);
+                }
+              }}
+            >
               Remove this title? Your viewings are kept.
               <Button
                 variant="link"
@@ -396,6 +523,7 @@ export function ShelfPanel({ title }: { title: TitleDetail }) {
                 Yes, remove it
               </Button>
               <Button
+                data-safe
                 variant="link"
                 onClick={() => {
                   setConfirmRemove(false);

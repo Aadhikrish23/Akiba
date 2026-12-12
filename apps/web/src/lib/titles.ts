@@ -55,6 +55,13 @@ export type ListState =
     };
 
 /**
+ * How long after an answer from Akiba's own copy to ask again (each wait follows the last). The
+ * server answers a search before the catalog has been asked, and finds out a few seconds later
+ * whether it could be reached.
+ */
+const CHECK_COPY_AFTER_MS = [4_000, 8_000, 12_000];
+
+/**
  * Load the first page of a list when `key` changes (a new search, a new filter), and further
  * pages on demand. A response for a request that has since been replaced is dropped, so a slow
  * old search can never overwrite a newer one.
@@ -74,6 +81,27 @@ export function useTitleList(
     const mine = ++generation.current;
     cursor.current = null;
     setState({ phase: 'loading' });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Only the label changes: the titles on screen stay where the reader is looking (FR-DISC-010).
+    const checkCopy = (meta: CatalogMeta, waits: readonly number[]) => {
+      const [wait, ...later] = waits;
+      if (wait === undefined || meta.source !== 'cache' || meta.stale) return;
+      timer = setTimeout(() => {
+        fetchRef
+          .current(undefined)
+          .then((response) => {
+            if (mine !== generation.current) return;
+            if (response.meta.stale) {
+              setState((current) =>
+                current.phase === 'ready' ? { ...current, meta: response.meta } : current,
+              );
+            } else checkCopy(response.meta, later);
+          })
+          .catch(() => {
+            // The list on screen stands; there is nothing new to say about it.
+          });
+      }, wait);
+    };
     fetchRef
       .current(undefined)
       .then((response) => {
@@ -87,6 +115,7 @@ export function useTitleList(
           loadingMore: false,
           moreError: null,
         });
+        checkCopy(response.meta, CHECK_COPY_AFTER_MS);
       })
       .catch((error: unknown) => {
         if (mine !== generation.current) return;
@@ -96,6 +125,11 @@ export function useTitleList(
           unavailable: error instanceof ApiError && error.code === 'SOURCES_UNAVAILABLE',
         });
       });
+    return () => {
+      // Leaving the list, or a new search: a check still waiting or in flight is dropped.
+      generation.current += 1;
+      clearTimeout(timer);
+    };
     // `attempt` re-runs the effect for "Try again".
   }, [key, attempt]);
 

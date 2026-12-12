@@ -2,12 +2,12 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import {
   expectCount,
+  findPath,
   openPicker,
   openResult,
   rate,
   ratingBox,
   setAniList,
-  showResult,
   signedIn,
 } from './helpers';
 
@@ -21,17 +21,20 @@ test.beforeEach(async () => {
 });
 
 async function openAttackOnTitan(page: Page): Promise<void> {
-  await page.goto('/discover?q=attack%20on%20titan');
+  await page.goto('/shelf?lens=find&q=attack%20on%20titan');
   await openResult(page, 'Shingeki no Kyojin');
   await expect(page.getByRole('heading', { level: 1, name: 'Shingeki no Kyojin' })).toBeVisible();
 }
 
 async function addAs(page: Page, status: string): Promise<void> {
-  await expect(page.getByRole('heading', { name: 'Add to your library' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add to your shelf' })).toBeVisible();
   await page.getByLabel('Status').selectOption(status);
-  await page.getByRole('button', { name: 'Add to library' }).click();
+  await page.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(page.getByRole('heading', { name: 'On your shelf' })).toBeVisible();
 }
+
+const mainNav = (page: Page, name: string) =>
+  page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name });
 
 const plusOne = (page: Page) =>
   page.getByRole('button', { name: '+1 episode of Shingeki no Kyojin' });
@@ -54,17 +57,21 @@ test('journey 1: search, add to Watching, +1 three times, rate, see it kept', as
 
   await expect(ratingBox(page)).toHaveText('9 / 10');
 
-  // It is on the shelf and on Home.
-  await page.getByRole('link', { name: 'Library' }).click();
-  // Wait for the Library itself first: until then the title page is still showing, with related
-  // titles whose names also contain this one (an exact match avoids the strict-mode clash).
-  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
-  await showResult(page, 'Shingeki no Kyojin');
-  await page.getByRole('link', { name: 'Home' }).click();
-  await expect(page.getByRole('heading', { name: 'Continue watching' })).toBeVisible();
-  await expectCount(page, '3 / 25');
+  // It is on the shelf (under Now watching, with its progress and rating) and on Home.
+  await mainNav(page, 'Shelf').click();
+  // Wait for the Shelf itself first: until then the title page is still showing.
+  await expect(page.getByRole('heading', { level: 1, name: 'Shelf' })).toBeVisible();
+  await expect(
+    page
+      .getByRole('list', { name: 'Now watching' })
+      .getByRole('link', { name: 'Shingeki no Kyojin, Watching, 3 of 25 watched, rated 9' }),
+  ).toBeVisible();
+  await mainNav(page, 'Home').click();
+  await expect(page.getByRole('heading', { name: /Continue watching/ })).toBeVisible();
+  const watched = page.getByRole('spinbutton', { name: 'Episodes watched of Shingeki no Kyojin' });
+  await expect(watched).toHaveAttribute('aria-valuenow', '3');
   await page.getByRole('button', { name: '+1 episode of Shingeki no Kyojin' }).click();
-  await expectCount(page, '4 / 25');
+  await expect(watched).toHaveAttribute('aria-valuenow', '4');
 });
 
 test('catching up: press the count, pick or type the episode you are on, and it is saved', async ({
@@ -149,7 +156,7 @@ test('on a phone the shelf keeps status, rating and +1 in view and folds the res
 
   // Always in view: status, rating, favourite, +1.
   await expect(page.getByLabel('Status')).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Your rating' })).toBeVisible();
+  await expect(page.getByRole('slider', { name: 'Your rating' })).toBeVisible();
   await expect(page.getByLabel('Favorite')).toBeVisible();
   await expect(plusOne(page)).toBeVisible();
   // Folded away: review, alerts, episode count, remove.
@@ -157,7 +164,7 @@ test('on a phone the shelf keeps status, rating and +1 in view and folds the res
   await expect(more).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByLabel('Your review (private)')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Edit episode count' })).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Remove from library' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Remove from shelf' })).toBeHidden();
 
   // From the keyboard too.
   await more.focus();
@@ -166,22 +173,92 @@ test('on a phone the shelf keeps status, rating and +1 in view and folds the res
   await expect(page.getByLabel('Your review (private)')).toBeVisible();
   await expect(page.getByLabel('Episode alerts for this title')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Edit episode count' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Remove from library' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove from shelf' })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(more).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByLabel('Your review (private)')).toBeHidden();
 });
 
-test('the compact list layout is remembered across a reload', async ({ page }) => {
-  await signedIn(page, 'lib4');
+test('journey: the shelf has one shelf per status, +1 from a tape, and filters that can be cleared', async ({
+  page,
+}) => {
+  await signedIn(page, 'lib-shelf');
+  // An empty shelf says so, and the one action opens Find more.
+  await mainNav(page, 'Shelf').click();
+  await expect(page.getByText('Your shelf is empty.')).toBeVisible();
+  await page.getByRole('link', { name: 'Find something to watch' }).click();
+  await expect(page).toHaveURL(/lens=find/);
+
   await openAttackOnTitan(page);
   await addAs(page, 'watching');
-  await page.goto('/library');
-  await page.getByRole('radio', { name: 'List' }).check();
-  await expect(plusOne(page)).toBeVisible();
+  await page.getByLabel('Favorite').click();
+  await expect(page.getByLabel('Favorite')).toBeChecked();
+  await page.goto(findPath());
+  await openResult(page, 'Dandadan');
+  await addAs(page, 'planned');
+
+  await mainNav(page, 'Shelf').click();
+  await expect(
+    page.getByRole('tab', { name: 'My shelf', exact: true, selected: true }),
+  ).toBeVisible();
+  // One shelf per status; the quiet ones are not drawn.
+  const now = page.getByRole('list', { name: 'Now watching' });
+  await expect(page.getByRole('heading', { name: 'Now watching' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Up next' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Favourites' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'On hold' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Left behind' })).toHaveCount(0);
+  await expect(
+    page.getByRole('list', { name: 'Up next' }).getByRole('link', { name: /^Dandadan, Planned/ }),
+  ).toBeVisible();
+
+  // +1 from the tape (it shows when the tape is hovered or focused) is saved.
+  const tape = now.getByRole('listitem').first();
+  await tape.hover();
+  await tape.getByRole('button', { name: '+1 episode of Shingeki no Kyojin' }).click();
+  await expect(
+    now.getByRole('link', { name: 'Shingeki no Kyojin, Watching, 1 of 25 watched' }),
+  ).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('radio', { name: 'List' })).toBeChecked();
-  await expect(plusOne(page)).toBeVisible();
+  await expect(
+    page
+      .getByRole('list', { name: 'Now watching' })
+      .getByRole('link', { name: 'Shingeki no Kyojin, Watching, 1 of 25 watched' }),
+  ).toBeVisible();
+
+  // Filters are in the address and go to every shelf; nothing matching says so.
+  await page.getByRole('combobox', { name: 'Format' }).click();
+  await page.getByRole('option', { name: 'Movie', exact: true }).click();
+  await expect(page).toHaveURL(/format=movie/);
+  await expect(page.getByText('Nothing here with these filters.').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page).not.toHaveURL(/format=/);
+  await expect(page.getByRole('list', { name: 'Now watching' })).toBeVisible();
+
+  // A tape opens its title page.
+  await page
+    .getByRole('list', { name: 'Now watching' })
+    .getByRole('link', { name: /^Shingeki no Kyojin, Watching/ })
+    .click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Shingeki no Kyojin' })).toBeVisible();
+});
+
+test('the old addresses lead to their new pages and keep their filters', async ({ page }) => {
+  await signedIn(page, 'lib-moved');
+  await page.goto('/library');
+  await expect(page).toHaveURL(/\/shelf$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Shelf' })).toBeVisible();
+
+  await page.goto('/discover?format=tv&view=browse');
+  await expect(page).toHaveURL(/\/shelf\?(?=.*lens=find)(?=.*format=tv)/);
+  await expect(page).not.toHaveURL(/view=/);
+  await expect(page.getByRole('tab', { name: 'Find more', selected: true })).toBeVisible();
+
+  for (const old of ['/schedule', '/inbox']) {
+    await page.goto(old);
+    await expect(page).toHaveURL(/\/on-air$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'On air' })).toBeVisible();
+  }
 });
 
 test('keyboard only: add and log an episode without a mouse', async ({ page }) => {
@@ -196,7 +273,7 @@ test('keyboard only: add and log an episode without a mouse', async ({ page }) =
 });
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`accessibility (WCAG 2.2 AA, ${scheme}): Home, Library (grid and list) and the shelf`, async ({
+  test(`accessibility (WCAG 2.2 AA, ${scheme}): Home, the Shelf wall and the title page's shelf panel`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
@@ -227,11 +304,33 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByRole('heading', { name: 'Continue watching' })).toBeVisible();
     await expect(page.getByTestId('episode-count')).toBeVisible();
     await check('/ (home)');
-    await page.goto('/library');
-    await expect(page.getByRole('list', { name: 'Library' })).toBeVisible();
-    await check('/library (grid)');
-    await page.getByRole('radio', { name: 'List' }).check();
-    await expect(plusOne(page)).toBeVisible();
-    await check('/library (list)');
+    await page.goto('/shelf');
+    await expect(page.getByRole('list', { name: 'Now watching' })).toBeVisible();
+    await check('/shelf');
+    await page.getByRole('combobox', { name: 'Genre' }).click();
+    await expect(page.getByRole('listbox', { name: 'Genre' })).toBeVisible();
+    await check('/shelf (genre list open)');
+    await page.keyboard.press('Escape');
   });
 }
+
+test('the Shelf never scrolls sideways, only its rows do (desktop and phone, both lenses)', async ({
+  page,
+}) => {
+  await signedIn(page, 'shelfwidth');
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    for (const path of ['/shelf', '/shelf?lens=find']) {
+      await page.goto(path);
+      await expect(page.getByRole('heading', { level: 1, name: 'Shelf' })).toBeVisible();
+      const widths = await page.evaluate(() => [
+        document.documentElement.scrollWidth,
+        document.documentElement.clientWidth,
+      ]);
+      expect(widths[0], `${path} at ${size.width}`).toBe(widths[1]);
+    }
+  }
+});

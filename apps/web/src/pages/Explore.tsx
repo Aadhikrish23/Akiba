@@ -40,8 +40,8 @@ function Unavailable<T>({
         <h1 className="h-title">{what.charAt(0).toUpperCase() + what.slice(1)} not found</h1>
         <p className="text-mute">This {what} does not exist, or it is not available.</p>
         <p>
-          <Link to="/discover" className="underline underline-offset-4">
-            Back to Discover
+          <Link to="/shelf?lens=find" className="underline underline-offset-4">
+            Back to Find more
           </Link>
         </p>
       </div>

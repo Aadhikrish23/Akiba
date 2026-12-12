@@ -16,6 +16,7 @@ import {
   deleteAccountResponseSchema,
   historyResponseSchema,
   libraryCountsSchema,
+  tasteResponseSchema,
   libraryEntryResponseSchema,
   homeOrderResponseSchema,
   libraryListResponseSchema,
@@ -70,6 +71,7 @@ import {
   type HistoryQuery,
   type HistoryResponse,
   type LibraryCounts,
+  type Taste,
   type LibraryEntryResponse,
   type LibraryListQuery,
   type LibraryListResponse,
@@ -91,6 +93,7 @@ import {
   type TitleDetailResponse,
   type TitleListResponse,
   type CharacterResponse,
+  type DismissEpisodeRequest,
   type InboxListResponse,
   type InboxQuery,
   type NotificationResponse,
@@ -153,6 +156,8 @@ export interface ApiClientOptions {
    * passes a Web Locks wrapper; a single-process client needs none.
    */
   readonly refreshLock?: <T>(operation: () => Promise<T>) => Promise<T>;
+  /** Base wait between tries of a failed log out, in ms (grows each try). Default 800. */
+  readonly logoutRetryDelayMs?: number;
 }
 
 export interface AuthApi {
@@ -206,6 +211,10 @@ export interface InboxApi {
   /** Asking again keeps the first time it was read. */
   markRead(notificationId: string): Promise<NotificationResponse['data']>;
   markAllRead(): Promise<ReadAllResponse['data']['updated']>;
+  /** Puts a read notification back to unread (Restore). */
+  markUnread(notificationId: string): Promise<NotificationResponse['data']>;
+  /** Clears an aired episode that has no notification yet, on the account (a read one is recorded). */
+  dismissEpisode(request: DismissEpisodeRequest): Promise<NotificationResponse['data']>;
   remove(notificationId: string): Promise<void>;
 }
 
@@ -222,6 +231,8 @@ export interface LibraryApi {
   list(params?: Partial<LibraryListQuery>): Promise<LibraryListResponse>;
   favorites(params?: Partial<LibraryListQuery>): Promise<LibraryListResponse>;
   counts(): Promise<LibraryCounts>;
+  /** Home's "Your taste". */
+  taste(): Promise<Taste>;
   /**
    * The episodes of your Watching and Planned titles that air in `[from, to)` (ISO, UTC, at most 43
    * days), as announced, plus the releasing ones that have no upcoming episode on record.
@@ -257,6 +268,8 @@ export interface AccountApi {
   /** Import the file; matched titles are on the shelf when this resolves, the rest are looked up in the background. */
   startImport(source: ImportSource, policy: ImportPolicy, file: Blob): Promise<ImportJob>;
   getImport(importId: string): Promise<ImportJob>;
+  /** Stop a running import; titles not yet looked up are listed as not found. */
+  cancelImport(importId: string): Promise<ImportJob>;
   /** The newest few imports, newest first (to pick up one that was started before the page was closed). */
   listImports(): Promise<ImportJob[]>;
   /** The titles an import could not find, as a CSV. */
@@ -574,17 +587,38 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return login.user;
     },
 
+    /**
+     * Ends the session on the server first, and only then here. If the server cannot be reached
+     * (no answer, 429, 5xx) it tries a few times and then THROWS, leaving the user signed in: the
+     * refresh cookie is still valid, so pretending to be signed out would be a lie. Any other
+     * answer (the session is already gone, 401 and the like) counts as logged out.
+     */
     async logout() {
       let body: { refreshToken: string } | undefined;
       if (transport === 'body') {
         const stored = await storage.get();
         if (stored !== undefined) body = { refreshToken: stored };
       }
-      try {
-        await post('/auth/logout', body);
-      } finally {
-        await endSession();
+      const attempts = 3;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await post('/auth/logout', body);
+          break;
+        } catch (error) {
+          const transient =
+            error instanceof NetworkError ||
+            (error instanceof ApiError && (error.status === 429 || error.status >= 500));
+          if (!transient) break;
+          if (attempt >= attempts) throw error;
+          const asked = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0;
+          const wait = Math.min(
+            Math.max(asked, (options.logoutRetryDelayMs ?? 800) * attempt),
+            5000,
+          );
+          await new Promise((resolve) => setTimeout(resolve, wait));
+        }
       }
+      await endSession();
     },
 
     async logoutAll() {
@@ -736,6 +770,17 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return parse(readAllResponseSchema, '/inbox/read-all', await send('POST', '/inbox/read-all'))
         .data.updated;
     },
+    async markUnread(notificationId) {
+      const path = `/inbox/${id(notificationId)}/unread`;
+      return parse(notificationResponseSchema, path, await send('POST', path)).data;
+    },
+    async dismissEpisode(request) {
+      return parse(
+        notificationResponseSchema,
+        '/inbox/episodes',
+        await send('POST', '/inbox/episodes', request),
+      ).data;
+    },
     async remove(notificationId) {
       await send('DELETE', `/inbox/${id(notificationId)}`);
     },
@@ -764,6 +809,9 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
     async counts() {
       return parse(libraryCountsSchema, '/library/counts', await get('/library/counts')).data;
+    },
+    async taste() {
+      return parse(tasteResponseSchema, '/library/taste', await get('/library/taste')).data;
     },
     async schedule(query) {
       const response = parse(
@@ -855,6 +903,10 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     async getImport(importId) {
       const path = `/me/import/${id(importId)}`;
       return parse(importJobResponseSchema, path, await get(path)).data;
+    },
+    async cancelImport(importId) {
+      const path = `/me/import/${id(importId)}/cancel`;
+      return parse(importJobResponseSchema, path, await post(path, undefined, true)).data;
     },
     async listImports() {
       return parse(importListResponseSchema, '/me/import', await get('/me/import')).data;

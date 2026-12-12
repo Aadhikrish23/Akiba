@@ -88,7 +88,11 @@ const ENTRY_BODIES: Readonly<Record<string, object | null>> = {
 };
 
 /** Routes that act on one of the caller's notifications by ID. */
-const NOTIFICATION_ROUTES = ['DELETE /v1/inbox/:id', 'POST /v1/inbox/:id/read'];
+const NOTIFICATION_ROUTES = [
+  'DELETE /v1/inbox/:id',
+  'POST /v1/inbox/:id/read',
+  'POST /v1/inbox/:id/unread',
+];
 
 /**
  * Path parameters a private route may take. `entryId` and `id` (a notification) name the caller's
@@ -408,6 +412,7 @@ describe('route table access control (T20, doc 11 §3.2)', () => {
       '/v1/library',
       '/v1/library/favorites',
       '/v1/library/counts',
+      '/v1/library/taste',
       '/v1/history',
     ]) {
       const response = await request(t.app).get(path).set('Authorization', intruder.auth);
