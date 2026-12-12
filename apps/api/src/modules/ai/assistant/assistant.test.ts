@@ -1680,4 +1680,365 @@ describe('assistant', () => {
       expect((await chat(user.auth, `${exact}x`)).status).toBe(422);
     });
   });
+  // ── round 1 QA: clarification, memory, counts, ratings ─────────────────────────
+
+  describe('which one?', () => {
+    const contentOf = (res: { body: { data: { message: { content: string } } } }): string =>
+      res.body.data.message.content;
+
+    async function twoGates(label: string) {
+      const user = await signedIn(label);
+      const tv = await addTitle('Gate One', { episodes: 12 });
+      const special = await addTitle('Gate One Extra', { episodes: 1 });
+      await sql(`UPDATE title SET kind = 'special', season_year = 2012 WHERE id = $1`, [special]);
+      await shelve(user.userId, tv);
+      await shelve(user.userId, special);
+      return { user, tv, special };
+    }
+
+    it('asks once, proposes nothing, and still answers the other question', async () => {
+      const { user } = await twoGates('once');
+      fake.enqueue(
+        plan([
+          { tool: 'set_status', title: 'gate', status: 'completed' },
+          { tool: 'set_status', title: 'gate one', status: 'completed' },
+          { tool: 'stats', focus: 'counts' },
+        ]),
+      );
+      const res = await chat(user.auth, 'mark gate completed and how many shows have I completed');
+      const text = contentOf(res);
+      expect(text.match(/more than one title/g)).toHaveLength(1);
+      expect(res.body.data.message.actions).toEqual([]);
+      expect(text).toMatch(/2 titles/);
+      expect(res.body.data.message.clarify).toBe(true);
+    });
+
+    it('reads a typed answer by position and format, then remembers the choice', async () => {
+      const { user, tv } = await twoGates('typed');
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'gate', rating: 9 }]));
+      const first = await chat(user.auth, 'rate gate 9');
+      expect(first.body.data.message.clarify).toBe(true);
+      const id = first.body.data.conversationId as string;
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'Gate One', rating: 9 }]));
+      const second = await chat(user.auth, 'the first one, the tv show', id);
+      expect(second.body.data.message.actions).toHaveLength(1);
+      expect(second.body.data.message.actions[0].steps[0].title.id).toBe(tv);
+      // Asking about the same name again does not ask again.
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'gate', rating: 7 }]));
+      const third = await chat(user.auth, 'actually rate gate 7', id);
+      expect(third.body.data.message.clarify).toBe(false);
+      expect(third.body.data.message.actions[0].steps[0].title.id).toBe(tv);
+    });
+
+    it('picks the special when the typed answer says so', async () => {
+      const { user, special } = await twoGates('special');
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'gate', rating: 9 }]));
+      const first = await chat(user.auth, 'rate gate 9');
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'Gate One Extra', rating: 9 }]));
+      const second = await chat(
+        user.auth,
+        'not the tv one, the special',
+        first.body.data.conversationId,
+      );
+      expect(second.body.data.message.actions[0].steps[0].title.id).toBe(special);
+    });
+  });
+
+  describe('round 1 QA: facts and limits', () => {
+    it('says a rating outside 1 to 10 was brought into range', async () => {
+      const user = await signedIn('rating15');
+      const id = await addTitle('Rate Me', { episodes: 12 });
+      await shelve(user.userId, id);
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'Rate Me', rating: 10 }]));
+      const res = await chat(user.auth, 'rate rate me 15 out of 10');
+      expect(res.body.data.message.actions[0].steps[0].description).toMatch(/you said 15/);
+    });
+
+    it('counts a running show like the title page: aired episodes when no total is known', async () => {
+      const user = await signedIn('onepiece');
+      const id = await addTitle('Long Runner', { status: 'releasing', episodes: null });
+      await shelve(user.userId, id);
+      for (const [episode, days] of [
+        [1181, 3],
+        [1182, 2],
+        [1183, 1],
+      ] as const) {
+        await sql(
+          `INSERT INTO airing_episode (title_id, episode_number, airs_at, source) VALUES ($1, $2, $3::timestamptz - ($4 || ' days')::interval, 'anilist')`,
+          [id, episode, clock.toISOString(), days],
+        );
+      }
+      await sql(
+        `INSERT INTO airing_episode (title_id, episode_number, airs_at, source) VALUES ($1, 1184, $2::timestamptz + interval '5 days', 'anilist')`,
+        [id, clock.toISOString()],
+      );
+      fake.enqueue(plan([{ tool: 'title_details', title: 'Long Runner' }]));
+      const res = await chat(user.auth, 'how many eps in long runner');
+      const text: string = res.body.data.message.content;
+      expect(text).not.toMatch(/total episode count is not known/);
+      expect(text).toMatch(/1183 episodes have aired/);
+      expect(text).toMatch(/0 of 1183 episodes/);
+      expect(text).toMatch(/Next episode: 1184/);
+    });
+
+    it('filters new picks by the genres, length and "not on my list" that were asked', async () => {
+      const user = await signedIn('recs');
+      const seed = await addTitle('Seed Show', { genres: ['Fantasy', 'Drama'], episodes: 28 });
+      await shelve(user.userId, seed, { status: 'completed', progress: 28, rating: 9 });
+      const fit = await addTitle('Quiet Days', {
+        genres: ['Slice of Life', 'Drama'],
+        episodes: 12,
+      });
+      await addTitle('Endless Battle', { genres: ['Action', 'Drama'], episodes: 500 });
+      await addTitle('Long Slice', { genres: ['Slice of Life', 'Drama'], episodes: 90 });
+      fake.enqueue(plan([{ tool: 'recommendations', like: 'Seed Show' }]));
+      const res = await chat(
+        user.auth,
+        'recommend something similar to Seed Show, slice of life, emotional, shorter, nothing already on my list',
+      );
+      const names = (res.body.data.message.cards as { id: string }[]).map((c) => c.id);
+      expect(names).toEqual([fit]);
+      expect(res.body.data.message.content).toMatch(/Slice of Life, Drama · 12 episodes/);
+    });
+
+    it('says when nothing is on this week and when the next episode is', async () => {
+      const user = await signedIn('quietweek');
+      const id = await addTitle('Far Show', { status: 'releasing', episodes: null });
+      await shelve(user.userId, id);
+      await sql(
+        `INSERT INTO airing_episode (title_id, episode_number, airs_at, source) VALUES ($1, 3, $2::timestamptz + interval '20 days', 'anilist')`,
+        [id, clock.toISOString()],
+      );
+      fake.enqueue(plan([{ tool: 'airing_next' }, { tool: 'airing_next', limit: 8 }]));
+      const res = await chat(user.auth, 'what airs this week');
+      const text: string = res.body.data.message.content;
+      expect(text.match(/No episodes of your shows/g)).toHaveLength(1);
+      expect(text).toMatch(/Far Show.* episode 3/);
+    });
+  });
+  describe('round 2 QA', () => {
+    it('names the show with the most episodes left and the highest rated', async () => {
+      const user = await signedIn('superlatives');
+      const a = await addTitle('Long Left', { episodes: 24 });
+      const b = await addTitle('Top Pick', { episodes: 12 });
+      await shelve(user.userId, a, { progress: 4 });
+      await shelve(user.userId, b, { status: 'completed', progress: 12, rating: 9 });
+      fake.enqueue(plan([{ tool: 'stats' }]));
+      const res = await chat(
+        user.auth,
+        "which show has the most eps left and what's my highest rated",
+      );
+      const text: string = res.body.data.message.content;
+      expect(text).toMatch(/Most episodes left: “Long Left”, 20 to go/);
+      expect(text).toMatch(/Highest rated: “Top Pick”, 9\/10/);
+    });
+
+    it('answers "add X" with a card for the add, even when the model searched', async () => {
+      const user = await signedIn('addfuzzy');
+      await addTitle('Sousou no Frieren: Mahou no Tabi', { episodes: 12 });
+      fake.enqueue(plan([{ tool: 'search', query: 'frieren mahou' }]));
+      const res = await chat(user.auth, 'add the frieren mahou spinoff thing to my list');
+      expect(res.body.data.message.actions).toHaveLength(1);
+      expect(res.body.data.message.actions[0].steps[0].tool).toBe('add_to_library');
+    });
+
+    it('gives one next episode and one aired count, from the whole schedule', async () => {
+      const user = await signedIn('nextep');
+      const id = await addTitle('Gap Runner', { status: 'releasing', episodes: null });
+      await shelve(user.userId, id);
+      await sql(
+        `INSERT INTO airing_episode (title_id, episode_number, airs_at, source) SELECT $1, n, $2::timestamptz + (CASE WHEN n = 1181 THEN 3 ELSE 20 + (n - 1184) * 7 END || ' days')::interval, 'anilist' FROM unnest(ARRAY[1181, 1184, 1185, 1186, 1187, 1188, 1189]) AS n`,
+        [id, clock.toISOString()],
+      );
+      fake.enqueue(plan([{ tool: 'title_details', title: 'Gap Runner' }]));
+      const res = await chat(user.auth, 'when is the next gap runner episode');
+      expect(res.body.data.message.content).toMatch(/1180 episodes have aired/);
+      expect(res.body.data.message.content).toMatch(/Next episode: 1181/);
+      expect(res.body.data.message.content).not.toMatch(/1184/);
+    });
+  });
+  describe('round 3 QA', () => {
+    it('a correction replaces the earlier card and keeps its other lines', async () => {
+      const user = await signedIn('supersede');
+      const id = await addTitle('Fix Me', { episodes: 12 });
+      await shelve(user.userId, id, { progress: 3 });
+      fake.enqueue(
+        plan([
+          { tool: 'set_status', title: 'Fix Me', status: 'completed' },
+          { tool: 'set_rating', title: 'Fix Me', rating: 10 },
+        ]),
+      );
+      const first = await chat(user.auth, 'fix me is done, mark completed and give it a 10');
+      const conv = first.body.data.conversationId as string;
+      const oldId = first.body.data.message.actions[0].id as string;
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'Fix Me', rating: 9 }]));
+      const second = await chat(user.auth, 'no wait make it a 9 not 10', conv);
+      const card = second.body.data.message.actions[0];
+      expect(card.steps.map((s: { tool: string }) => s.tool).sort()).toEqual([
+        'set_rating',
+        'set_status',
+      ]);
+      expect(card.steps.find((s: { tool: string }) => s.tool === 'set_rating').rating).toBe(9);
+      const old = await request(t.app)
+        .get(`/v1/ai/conversations/${conv}`)
+        .set('Authorization', user.auth);
+      const states = old.body.data.messages.flatMap(
+        (m: { actions: { id: string; status: string }[] }) => m.actions,
+      );
+      expect(states.find((a: { id: string }) => a.id === oldId).status).toBe('cancelled');
+      expect(states.filter((a: { status: string }) => a.status === 'proposed')).toHaveLength(1);
+    });
+
+    it('asks which part when entries share a name', async () => {
+      const user = await signedIn('parts');
+      for (const [romaji, year] of [
+        ['Magic Mini', 2023],
+        ['Magic Mini Part 2', 2025],
+        ['Magic Mini Part 3', 2026],
+      ] as const) {
+        const tid = await addTitle(romaji, { english: 'Magic Mini Anime', episodes: 6 });
+        await sql(`UPDATE title SET season_year = $2 WHERE id = $1`, [tid, year]);
+      }
+      fake.enqueue(plan([{ tool: 'add_to_library', title: 'Magic Mini', status: 'planned' }]));
+      const res = await chat(user.auth, 'add magic mini to my list');
+      expect(res.body.data.message.clarify).toBe(true);
+      expect(res.body.data.message.cards).toHaveLength(3);
+      expect(res.body.data.message.actions).toEqual([]);
+    });
+
+    it('honours a theme and leaves out the seed and shelf titles', async () => {
+      const user = await signedIn('theme');
+      const seed = await addTitle('Loop Origin', { genres: ['Sci-Fi', 'Thriller'], episodes: 24 });
+      await shelve(user.userId, seed, { status: 'completed', progress: 24 });
+      const own = await addTitle('On My Shelf', { genres: ['Sci-Fi'], episodes: 12 });
+      await shelve(user.userId, own);
+      const hit = await addTitle('Back Again', { genres: ['Sci-Fi'], episodes: 12 });
+      await sql(
+        `UPDATE title SET synopsis = 'A student uses a time machine to go back in time.' WHERE id = $1`,
+        [hit],
+      );
+      await addTitle('Space Fight', { genres: ['Sci-Fi'], episodes: 12 });
+      fake.enqueue(plan([{ tool: 'recommendations', like: 'Loop Origin' }]));
+      const res = await chat(
+        user.auth,
+        'what should I watch after loop origin, I loved time travel',
+      );
+      const ids = (res.body.data.message.cards as { id: string }[]).map((c) => c.id);
+      expect(ids).toEqual([hit]);
+    });
+  });
+
+  describe('round 4 QA', () => {
+    const contentOf = (res: { body: { data: { message: { content: string } } } }): string =>
+      res.body.data.message.content;
+    const cardIds = (res: { body: { data: { message: { cards: { id: string }[] } } } }) =>
+      res.body.data.message.cards.map((c) => c.id);
+
+    const update = (id: string, set: string) => sql(`UPDATE title SET ${set} WHERE id = $1`, [id]);
+
+    it('says the next episode once when two lookups both know it', async () => {
+      const user = await signedIn('once1181');
+      const id = await addTitle('Long Piece', { status: 'releasing', episodes: null });
+      await shelve(user.userId, id);
+      await sql(
+        `INSERT INTO airing_episode (title_id, episode_number, airs_at, source) VALUES ($1, 1181, $2::timestamptz + interval '20 days', 'anilist')`,
+        [id, clock.toISOString()],
+      );
+      fake.enqueue(
+        plan([
+          { tool: 'airing_next', title: 'Long Piece' },
+          { tool: 'title_details', title: 'Long Piece' },
+        ]),
+      );
+      const text = contentOf(await chat(user.auth, 'when is the next long piece episode'));
+      expect(text.match(/1181/g)).toHaveLength(1);
+      expect(text).not.toMatch(/next one after that|No episodes of your shows/i);
+    });
+
+    it('translates the whole answer, the Confirm sentence included', async () => {
+      const user = await signedIn('spanish');
+      const id = await addTitle('Fix Me', { episodes: 12 });
+      await shelve(user.userId, id);
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'Fix Me', rating: 9 }], 'Claro.'));
+      fake.enqueue('[1] He preparado 1 cambio. Pulsa Confirm.');
+      const res = await chat(user.auth, '¿puedes puntuar fix me con 9?');
+      expect(contentOf(res)).toBe('He preparado 1 cambio. Pulsa Confirm.');
+    });
+
+    it('names the part, format, year and length on the card after a pick', async () => {
+      const user = await signedIn('minipick');
+      const ids: string[] = [];
+      for (const [romaji, year] of [
+        ['Magic ●● Mini', 2023],
+        ['Magic ●● Mini Part 2', 2025],
+      ] as const) {
+        const tid = await addTitle(romaji, { english: 'Magic Mini Anime', episodes: 6 });
+        await update(tid, `season_year = ${year}, kind = 'ona', format = 'ONA'`);
+        ids.push(tid);
+      }
+      fake.enqueue(plan([{ tool: 'add_to_library', title: 'Magic Mini', status: 'planned' }]));
+      const first = await chat(user.auth, 'add magic mini to my list');
+      expect(first.body.data.message.clarify).toBe(true);
+      fake.enqueue(
+        plan([{ tool: 'add_to_library', title: 'Magic Mini Anime', status: 'planned' }]),
+      );
+      const second = await chat(
+        user.auth,
+        'Magic Mini Anime (Part 2, 2025)',
+        first.body.data.conversationId,
+      );
+      const step = second.body.data.message.actions[0].steps[0];
+      expect(step.title.id).toBe(ids[1]);
+      expect(step.description).toBe(
+        'Add “Magic Mini Anime” (Part 2 · ONA · 2025 · 6 episodes) to your shelf as Planned',
+      );
+    });
+
+    it('keeps cozy one-hour picks cozy: no sequels, heavy dramas or long films', async () => {
+      const user = await signedIn('cozy');
+      const first = await addTitle('Base Show', { genres: ['Action'], episodes: 12 });
+      const sequel = await addTitle('Base Show Again', { genres: ['Comedy'], episodes: 1 });
+      await sql(
+        `INSERT INTO title_relation (from_title_id, to_title_id, relation_type) VALUES ($1, $2, 'prequel')`,
+        [sequel, first],
+      );
+      await addTitle('Story: THE FINAL', { genres: ['Comedy'], episodes: 1 });
+      await addTitle('Sad Film', { genres: ['Drama', 'Slice of Life'], episodes: 1 });
+      const long = await addTitle('Long Film', { genres: ['Slice of Life'], episodes: 1 });
+      await update(long, `kind = 'movie', duration_min = 130`);
+      const cosy = await addTitle('Tea Club', { genres: ['Slice of Life'], episodes: 12 });
+      await update(cosy, 'duration_min = 24');
+      fake.enqueue(plan([{ tool: 'recommendations' }]));
+      const res = await chat(user.auth, "I'm tired, I have 1 hour, something cozy");
+      expect(cardIds(res)).toEqual([cosy]);
+      expect(contentOf(res)).not.toMatch(/1 episodes/);
+    });
+
+    it('does not call an action sequel slice of life, and keeps the episode cap', async () => {
+      const user = await signedIn('slice13');
+      await addTitle('Psychic Boy II', {
+        genres: ['Action', 'Slice of Life'],
+        episodes: 13,
+      });
+      await addTitle('Endless Days', { genres: ['Slice of Life'], episodes: 50 });
+      const fit = await addTitle('Small Days', { genres: ['Slice of Life'], episodes: 13 });
+      const anchor = await addTitle('Anchor', { genres: ['Slice of Life'], episodes: 12 });
+      await shelve(user.userId, anchor, { status: 'completed', progress: 12 });
+      fake.enqueue(plan([{ tool: 'recommendations', like: 'Anchor' }]));
+      const res = await chat(
+        user.auth,
+        'something like Anchor, slice of life, 13 episodes or less',
+      );
+      expect(cardIds(res)).toEqual([fit]);
+    });
+
+    it('drops an opening sentence about a title the list does not hold', async () => {
+      const user = await signedIn('headline');
+      await addTitle('Small Days', { genres: ['Fantasy'], episodes: 12 });
+      fake.enqueue(plan([{ tool: 'recommendations' }], 'Try Violet Evergarden, it is lovely.'));
+      const res = await chat(user.auth, 'recommend some fantasy');
+      expect(contentOf(res)).not.toMatch(/Violet/);
+      expect(contentOf(res)).toMatch(/Small Days/);
+    });
+  });
 });

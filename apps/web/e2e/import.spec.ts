@@ -43,12 +43,13 @@ async function openImport(page: Page): Promise<void> {
   await signUp(page, email);
   await logIn(page, email);
   await expect(page.getByRole('heading', { name: 'Welcome, Hana' })).toBeVisible();
-  await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Import a list' })).toBeVisible();
+  await page.goto('/settings#data');
+  await page.getByRole('button', { name: /^Import\s*AniList/ }).click();
+  await expect(page.getByText('You see every change before it is saved.')).toBeVisible();
 }
 
 async function chooseFile(page: Page, name: string, text: string): Promise<void> {
-  await page.getByRole('radio', { name: /MyAnimeList/ }).check();
+  await page.getByText('MyAnimeList', { exact: true }).click();
   await page
     .getByLabel(/File to import/)
     .setInputFiles({ name, mimeType: 'text/xml', buffer: Buffer.from(text) });
@@ -83,7 +84,7 @@ test('previews a MyAnimeList file, imports it, and picks the progress up again a
   const bar = page.getByRole('progressbar', { name: 'Import progress' });
   await expect(bar).toBeVisible();
   await expect(page.getByText(/You can leave this page/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Download list' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Download unmatched titles' })).toBeVisible();
 
   // Leaving does not stop it: the import is picked up again.
   await page.reload();

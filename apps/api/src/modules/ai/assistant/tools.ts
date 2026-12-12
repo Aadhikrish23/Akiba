@@ -6,7 +6,7 @@ import {
   type TitleCard,
 } from '@akiba/shared';
 import type { DbClient } from '../../../db/index.js';
-import { entrySelect, toEntry } from '../../library/view.js';
+import { AIRING_ROWS_FOR_COUNT, entrySelect, episodesAired, toEntry } from '../../library/view.js';
 import { loadCards, localSearchIds } from '../../titles/catalog.js';
 import type { TitlesService } from '../../titles/index.js';
 import { buildTasteProfile } from '../recommendations/tasteProfile.js';
@@ -29,6 +29,15 @@ export interface StoredStep {
   readonly description: string;
 }
 
+/** A title the user picked on a "which one?" earlier in this chat. */
+export interface ChosenTitle {
+  readonly titleId: string;
+  readonly name: string;
+  readonly names: readonly string[];
+  /** When other entries share the name: what tells this one apart ("Part 2 · ONA · 2025 · 6 episodes"). */
+  readonly detail?: string;
+}
+
 export interface ToolContext {
   readonly db: DbClient;
   readonly viewer: Viewer;
@@ -39,11 +48,33 @@ export interface ToolContext {
   readonly recommendations: Pick<RecommendationsService, 'list'>;
   readonly now: Date;
   /** The option the user just clicked after a "which one?": that title, whatever the name matches. */
-  readonly picked?: {
-    readonly titleId: string;
-    readonly name: string;
-    readonly names: readonly string[];
-  };
+  readonly picked?: ChosenTitle;
+  /** Titles picked earlier in this chat: asking about the same name again does not ask again. */
+  readonly chosen?: readonly ChosenTitle[];
+  /** The rating number the user typed when it is outside 1 to 10 (said in the card). */
+  readonly ratingSaid?: number;
+  /** What the message asked for: genres, length, "not on my list". Recommendations are filtered by it. */
+  readonly wants?: RecWants;
+  /** The mood of the message: a cosy one keeps heavy shows out of new picks. */
+  readonly mood?: string | undefined;
+}
+
+/** Limits a recommendation request carries, read from the user's words by code. */
+export interface RecWants {
+  readonly genres?: readonly string[];
+  readonly maxEpisodes?: number;
+  /** "shorter than <like>": the length of the seed title is the cap. */
+  readonly shorterThanSeed?: boolean;
+  /** A title that matches any one of the genres is enough (a mood, not a list of musts). */
+  readonly anyGenre?: boolean;
+  /** Genres to leave out. */
+  readonly avoid?: readonly string[];
+  /** The time the user has: a film must fit in it, a series can be any length. */
+  readonly maxMinutes?: number;
+  /** Words of a theme that is not a genre ("time travel"): found in the synopsis. */
+  readonly themes?: readonly string[];
+  /** Genres that rank first when several fit (cosy moods: slice of life). */
+  readonly prefer?: readonly string[];
 }
 
 export interface TurnOutput {
@@ -56,7 +87,7 @@ export interface TurnOutput {
   readonly tools: string[];
 }
 
-const MAX_CARDS = 12;
+const MAX_CARDS = 24;
 const MAX_STEPS = 10;
 const MINUTES_PER_EPISODE = 24;
 
@@ -80,7 +111,11 @@ const quote = (name: string): string => `“${name}”`;
  * showed; anything else is a name, matched against the shelf first and then the catalogue. The
  * model never supplies a database id, so nothing it invents can point at a real row by accident.
  */
-export async function resolveTitle(ctx: ToolContext, ref: string): Promise<Resolved> {
+export async function resolveTitle(
+  ctx: ToolContext,
+  ref: string,
+  retried = false,
+): Promise<Resolved> {
   if (isLocalId(ref)) {
     const item = ctx.localIds.get(ref.trim());
     return item === undefined
@@ -89,6 +124,11 @@ export async function resolveTitle(ctx: ToolContext, ref: string): Promise<Resol
   }
   if (ctx.picked !== undefined && nameScore(ref, ctx.picked.names) >= 0.7) {
     const { titleId, name } = ctx.picked;
+    return { kind: 'found', titleId, name, item: ctx.shelf.find((i) => i.titleId === titleId) };
+  }
+  const remembered = ctx.chosen?.find((choice) => nameScore(ref, choice.names) >= 0.7);
+  if (remembered !== undefined) {
+    const { titleId, name } = remembered;
     return { kind: 'found', titleId, name, item: ctx.shelf.find((i) => i.titleId === titleId) };
   }
   const scored = ctx.shelf
@@ -144,9 +184,21 @@ export async function resolveTitle(ctx: ToolContext, ref: string): Promise<Resol
   const best = ranked[0];
   // Two near-equal matches (a franchise's seasons, say) are a question, not a coin toss.
   const second = ranked[1]?.score ?? 0;
+  // Entries that share a name (a show's parts, all "Mini Anime") cannot be told apart by the words:
+  // ask. The same goes when the hint words had to be stripped to find anything.
+  const runnerUp = ranked[1];
+  const lookAlike =
+    best !== undefined &&
+    runnerUp !== undefined &&
+    runnerUp.score >= 0.85 &&
+    (retried ||
+      titleNameIn(best.card, ctx.viewer.language) ===
+        titleNameIn(runnerUp.card, ctx.viewer.language) ||
+      (best.card.titleEnglish !== null && best.card.titleEnglish === runnerUp.card.titleEnglish));
   if (
     best !== undefined &&
     best.score >= 0.7 &&
+    !lookAlike &&
     second < best.score &&
     !(second >= 0.7 && best.score - second < 0.1 && best.score < 0.99)
   ) {
@@ -160,6 +212,17 @@ export async function resolveTitle(ctx: ToolContext, ref: string): Promise<Resol
   }
   const near = ranked.filter((entry) => entry.score >= 0.7).map((entry) => entry.card);
   if (near.length > 0) return { kind: 'ambiguous', cards: near.slice(0, 4), query: ref };
+  // "frieren mahou spinoff thing": hint words are not part of a name; look again without them.
+  const bare = ref
+    .replace(
+      /\b(?:the|that|this|spin-?offs?|spin off|thing|one|movie|film|ova|ona|special|anime|show|series)\b/gi,
+      ' ',
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (bare !== '' && bare.toLowerCase() !== ref.trim().toLowerCase() && !retried) {
+    return resolveTitle(ctx, bare, true);
+  }
   return { kind: 'none', query: ref };
 }
 
@@ -237,12 +300,13 @@ async function releaseLine(ctx: ToolContext, card: TitleCard): Promise<string | 
       airingEpisodes: {
         where: { airsAt: { gt: ctx.now } },
         orderBy: { airsAt: 'asc' },
-        take: 1,
+        take: 12,
         select: { episodeNumber: true, airsAt: true },
       },
     },
   });
   if (row === null) return undefined;
+  const aired = await airedCount(ctx, card.id, row.status);
   const name = quote(titleNameIn(card, ctx.viewer.language));
   const slot =
     row.season === null || row.seasonYear === null
@@ -251,7 +315,7 @@ async function releaseLine(ctx: ToolContext, card: TitleCard): Promise<string | 
   if (row.status === 'not_yet_released')
     return `${name} is not out yet${slot === undefined ? ' and has no date' : `; it is scheduled for ${slot}`}.`;
   const state = RELEASE_STATE[row.status] ?? 'is out';
-  const next = row.airingEpisodes[0];
+  const next = row.airingEpisodes.find((r) => aired === null || r.episodeNumber > aired);
   return `${name} ${state}${slot === undefined ? '' : ` (${slot})`}${next === undefined ? '' : `; next episode ${next.episodeNumber} on ${when(next.airsAt, ctx.viewer.timeZone)}`}.`;
 }
 
@@ -300,10 +364,26 @@ async function readLibrary(
   return { cards: shown.map((entry) => entry.title), lines };
 }
 
+/** Episodes of a running show that have aired, counted the way the shelf counts them. */
+async function airedCount(
+  ctx: ToolContext,
+  titleId: string,
+  status: string,
+): Promise<number | null> {
+  if (status !== 'releasing') return null;
+  const rows = await ctx.db.airingEpisode.findMany({
+    where: { titleId },
+    orderBy: { episodeNumber: 'desc' },
+    take: AIRING_ROWS_FOR_COUNT,
+    select: { episodeNumber: true, airsAt: true },
+  });
+  return episodesAired({ status, airingEpisodes: rows }, ctx.now);
+}
+
 async function readDetails(
   ctx: ToolContext,
   call: Extract<ToolCallPlan, { tool: 'title_details' }>,
-): Promise<Pick<TurnOutput, 'cards' | 'lines'> & { clarify?: boolean }> {
+): Promise<Pick<TurnOutput, 'cards' | 'lines'> & { clarify?: boolean; toldNext?: string }> {
   const resolved = await resolveTitle(ctx, call.title);
   if (resolved.kind !== 'found') {
     return {
@@ -325,7 +405,7 @@ async function readDetails(
       airingEpisodes: {
         where: { airsAt: { gt: ctx.now } },
         orderBy: { airsAt: 'asc' },
-        take: 1,
+        take: 12,
         select: { episodeNumber: true, airsAt: true },
       },
     },
@@ -349,13 +429,12 @@ async function readDetails(
           .sort()
           .join(', '),
   ].filter((fact): fact is string => fact !== undefined);
-  const next = row.airingEpisodes[0];
-  const airedSoFar = (
-    await ctx.db.airingEpisode.aggregate({
-      where: { titleId: resolved.titleId, airsAt: { lte: ctx.now } },
-      _max: { episodeNumber: true },
-    })
-  )._max.episodeNumber;
+  // The same count the title page and the shelf use: the user's own total, else the source's,
+  // else how many episodes of a running show have aired.
+  const aired = await airedCount(ctx, resolved.titleId, row.status);
+  const total = resolved.item?.total ?? row.episodesTotal ?? aired;
+  // A row that is "upcoming" but not past the aired count is stale data, not the next episode.
+  const next = row.airingEpisodes.find((r) => aired === null || r.episodeNumber > aired);
   const lines = [`${quote(resolved.name)}: ${facts.join(' · ') || 'no details cached yet'}.`];
   const airing: Record<string, string> = {
     finished: 'Finished airing.',
@@ -365,9 +444,9 @@ async function readDetails(
     cancelled: 'Cancelled.',
   };
   lines.push(airing[row.status] ?? 'Air status unknown.');
-  if (row.episodesTotal === null && airedSoFar !== null && airedSoFar !== undefined) {
-    lines.push(`${airedSoFar} episodes have aired so far and the total is not fixed yet.`);
-  } else if (row.episodesTotal === null) {
+  if (row.episodesTotal === null && (resolved.item?.total ?? null) === null && aired !== null) {
+    lines.push(`${aired} episodes have aired so far and the total is not fixed yet.`);
+  } else if (total === null) {
     lines.push('The total episode count is not known.');
   }
   if (row.status === 'finished' && call.title !== undefined) {
@@ -404,15 +483,17 @@ async function readDetails(
     lines.push('It is not on your shelf yet, so you have watched 0 episodes.');
   if (resolved.item !== undefined) {
     lines.push(
-      `You have watched ${resolved.item.progress}${row.episodesTotal === null ? '' : ` of ${row.episodesTotal}`} episodes (${ENTRY_LABEL[resolved.item.status]}${resolved.item.status === 'completed' && row.status === 'releasing' ? ', though it is still airing' : ''})${resolved.item.rating === null ? '' : `, rated ${resolved.item.rating}/10`}.`,
+      `You have watched ${resolved.item.progress}${total === null ? '' : ` of ${total}`} episodes (${ENTRY_LABEL[resolved.item.status]}${resolved.item.status === 'completed' && row.status === 'releasing' ? ', though it is still airing' : ''})${resolved.item.rating === null ? '' : `, rated ${resolved.item.rating}/10`}.`,
     );
   }
-  return { cards, lines };
+  return { cards, lines, ...(next === undefined ? {} : { toldNext: resolved.titleId }) };
 }
 
 async function readAiring(
   ctx: ToolContext,
   call: Extract<ToolCallPlan, { tool: 'airing_next' }>,
+  /** Titles whose next episode this answer already gives: not said a second time. */
+  told: ReadonlySet<string>,
 ): Promise<Pick<TurnOutput, 'cards' | 'lines'> & { clarify?: boolean }> {
   let titleIds: string[];
   if (call.title !== undefined) {
@@ -424,21 +505,35 @@ async function readAiring(
         clarify: resolved.kind === 'ambiguous',
       };
     }
+    if (told.has(resolved.titleId)) return { cards: [], lines: [] };
     titleIds = [resolved.titleId];
   } else {
     titleIds = ctx.shelf
       .filter((item) => item.status === 'watching' || item.status === 'planned')
       .map((item) => item.titleId);
   }
-  const rows = await ctx.db.airingEpisode.findMany({
+  const fetched = await ctx.db.airingEpisode.findMany({
     where: {
       titleId: { in: titleIds },
       airsAt: { gt: ctx.now, lt: new Date(ctx.now.getTime() + 7 * 24 * 3_600_000) },
     },
     orderBy: [{ airsAt: 'asc' }, { episodeNumber: 'asc' }],
-    take: call.limit ?? 8,
+    take: (call.limit ?? 8) * 2,
     select: { titleId: true, episodeNumber: true, airsAt: true },
   });
+  // An "upcoming" row at or below the aired count is stale data: it is not shown as next.
+  const airedBy = new Map<string, number | null>();
+  for (const id of new Set(fetched.map((r) => r.titleId))) {
+    const status =
+      ctx.shelf.find((i) => i.titleId === id)?.airing === false ? 'finished' : 'releasing';
+    airedBy.set(id, await airedCount(ctx, id, status));
+  }
+  const rows = fetched
+    .filter((r) => {
+      const aired = airedBy.get(r.titleId) ?? null;
+      return (aired === null || r.episodeNumber > aired) && !told.has(r.titleId);
+    })
+    .slice(0, call.limit ?? 8);
   const names = new Map(ctx.shelf.map((item) => [item.titleId, item.name]));
   const missing = rows.map((r) => r.titleId).filter((id) => !names.has(id));
   const extra = await loadCards(ctx.db, missing, ctx.viewer.userId, ctx.viewer.showAdult);
@@ -449,8 +544,284 @@ async function readAiring(
     (r) =>
       `${quote(names.get(r.titleId) ?? 'Untitled')} episode ${r.episodeNumber}: ${when(r.airsAt, ctx.viewer.timeZone)}`,
   );
-  if (lines.length === 0) lines.push('No episodes of your shows are scheduled in the next 7 days.');
+  if (lines.length === 0) {
+    lines.push('No episodes of your shows are scheduled in the next 7 days.');
+    // Say when the next one is, so "nothing this week" is not a dead end.
+    const later = await ctx.db.airingEpisode.findFirst({
+      where: {
+        titleId: { in: titleIds },
+        airsAt: { gte: new Date(ctx.now.getTime() + 7 * 24 * 3_600_000) },
+      },
+      orderBy: { airsAt: 'asc' },
+      select: { titleId: true, episodeNumber: true, airsAt: true },
+    });
+    if (later !== null && !told.has(later.titleId)) {
+      const nextName =
+        ctx.shelf.find((i) => i.titleId === later.titleId)?.name ??
+        (await loadCards(ctx.db, [later.titleId], ctx.viewer.userId, ctx.viewer.showAdult)).map(
+          (card) => titleNameIn(card, ctx.viewer.language),
+        )[0] ??
+        'Untitled';
+      lines.push(
+        `The next one after that: ${quote(nextName)} episode ${later.episodeNumber}, ${when(later.airsAt, ctx.viewer.timeZone)}.`,
+      );
+    }
+  }
   return { cards, lines };
+}
+
+const hasWants = (wants: RecWants | undefined): wants is RecWants =>
+  wants !== undefined &&
+  ((wants.genres?.length ?? 0) > 0 ||
+    (wants.themes?.length ?? 0) > 0 ||
+    wants.maxEpisodes !== undefined ||
+    wants.maxMinutes !== undefined ||
+    wants.shorterThanSeed === true);
+
+/** A cosy evening is slice of life and comedy, never a fight, a match or a heavy drama. */
+const COSY_GENRES = ['Slice of Life', 'Iyashikei', 'Comedy'];
+const COSY_AVOID = ['drama', 'sports'];
+
+/** Names that say "this follows something else". */
+const LATER_NAME =
+  /\bthe final\b|\bfinal season\b|\b(?:season|part) [2-9]\b|\b[2-9](?:nd|rd|th) season\b|\s(?:II|III|IV)\b/i;
+
+/**
+ * Of these picks, the ones that continue a story the user has not finished: the second season of a
+ * show they never started is not a suggestion. A finished prequel on the shelf lets it through.
+ */
+async function laterEntries(
+  ctx: ToolContext,
+  rows: readonly { id: string; titleRomaji: string | null; titleEnglish: string | null }[],
+): Promise<Set<string>> {
+  const ids = rows.map((row) => row.id);
+  const [back, forward] = await Promise.all([
+    ctx.db.titleRelation.findMany({
+      where: { fromTitleId: { in: ids }, relationType: 'prequel', toTitle: { kind: 'tv' } },
+      select: { fromTitleId: true, toTitleId: true },
+    }),
+    ctx.db.titleRelation.findMany({
+      where: { toTitleId: { in: ids }, relationType: 'sequel', fromTitle: { kind: 'tv' } },
+      select: { fromTitleId: true, toTitleId: true },
+    }),
+  ]);
+  const links = [
+    ...back.map((r) => ({ later: r.fromTitleId, before: r.toTitleId })),
+    ...forward.map((r) => ({ later: r.toTitleId, before: r.fromTitleId })),
+  ];
+  const finished = new Set(
+    ctx.shelf.filter((item) => item.status === 'completed').map((item) => item.titleId),
+  );
+  const out = new Set<string>();
+  for (const row of rows) {
+    const before = links.filter((link) => link.later === row.id);
+    if (before.some((link) => finished.has(link.before))) continue;
+    const named = [row.titleRomaji, row.titleEnglish].some((n) => n !== null && LATER_NAME.test(n));
+    if (before.length > 0 || named) out.add(row.id);
+  }
+  return out;
+}
+
+/** A film longer than the time the user has, or a clip when they asked for an evening's watch. */
+const overTime = (
+  row: { kind: string; episodesTotal: number | null; durationMin: number | null },
+  maxMinutes: number | undefined,
+): boolean =>
+  maxMinutes !== undefined &&
+  (row.kind === 'music' ||
+    (row.kind === 'movie' && (row.durationMin ?? Infinity) > maxMinutes + 15));
+
+/**
+ * Picks that are not on the shelf and fit what was asked: the genres named, a length limit, and
+ * (when a title was named) what it shares with that title. Each pick says why in concrete terms.
+ */
+async function readConstrained(
+  ctx: ToolContext,
+  likeRef: string | undefined,
+  limit: number,
+  wants: RecWants,
+): Promise<Pick<TurnOutput, 'cards' | 'lines'> | undefined> {
+  let seed: { id: string; name: string; genres: string[]; total: number | null } | undefined;
+  if (likeRef !== undefined) {
+    const resolved = await resolveTitle(ctx, likeRef);
+    if (resolved.kind === 'found') {
+      const row = await ctx.db.title.findUnique({
+        where: { id: resolved.titleId },
+        select: { episodesTotal: true, genres: { select: { genre: { select: { name: true } } } } },
+      });
+      seed = {
+        id: resolved.titleId,
+        name: resolved.name,
+        genres: (row?.genres ?? []).map((g) => g.genre.name),
+        total: resolved.item?.total ?? row?.episodesTotal ?? null,
+      };
+    }
+  }
+  const asked = [...(wants.genres ?? [])];
+  const cosy = ctx.mood === 'chill';
+  const askedNames = asked.map((g) => g.toLowerCase());
+  const avoid = [
+    ...(wants.avoid ?? []),
+    ...(cosy ? [...(MOOD_AVOID['chill'] ?? []), ...COSY_AVOID] : []),
+    // "Slice of life" means quiet days: an action show that carries the label is not one.
+    ...(askedNames.includes('slice of life') ? ['action'] : []),
+  ].filter((genre) => !askedNames.includes(genre));
+  // Hours limit one sitting (films), not how many episodes a series may have.
+  const maxEpisodes =
+    (wants.maxMinutes === undefined ? wants.maxEpisodes : undefined) ??
+    (wants.shorterThanSeed === true && seed?.total != null
+      ? Math.max(1, seed.total - 1)
+      : undefined);
+  const themes = [...(wants.themes ?? [])];
+  const wanted = [...new Set([...asked, ...(seed?.genres ?? [])])];
+  const lookFor = wanted.length === 0 && cosy ? [...COSY_GENRES] : wanted;
+  if (
+    lookFor.length === 0 &&
+    themes.length === 0 &&
+    maxEpisodes === undefined &&
+    wants.maxMinutes === undefined
+  )
+    return undefined;
+  const onShelf = new Set(ctx.shelf.map((item) => item.titleId));
+  const rows = await ctx.db.title.findMany({
+    where: {
+      id: { notIn: [...onShelf, ...(seed === undefined ? [] : [seed.id])] },
+      ...(ctx.viewer.showAdult ? {} : { isAdult: false }),
+      ...(maxEpisodes === undefined ? {} : { episodesTotal: { lte: maxEpisodes, gte: 1 } }),
+      ...(avoid.length === 0
+        ? {}
+        : {
+            NOT: {
+              genres: {
+                some: {
+                  genre: {
+                    OR: avoid.map((name) => ({
+                      name: { contains: name, mode: 'insensitive' as const },
+                    })),
+                  },
+                },
+              },
+            },
+          }),
+      ...(lookFor.length === 0 && themes.length === 0
+        ? {}
+        : {
+            OR: [
+              ...(lookFor.length === 0
+                ? []
+                : [
+                    {
+                      genres: {
+                        some: { genre: { name: { in: lookFor, mode: 'insensitive' as const } } },
+                      },
+                    },
+                  ]),
+              ...themes.map((word) => ({
+                synopsis: { contains: word, mode: 'insensitive' as const },
+              })),
+            ],
+          }),
+    },
+    orderBy: { averageScore: { sort: 'desc', nulls: 'last' } },
+    take: 160,
+    select: {
+      id: true,
+      synopsis: true,
+      episodesTotal: true,
+      averageScore: true,
+      kind: true,
+      durationMin: true,
+      titleRomaji: true,
+      titleEnglish: true,
+      genres: { select: { genre: { select: { name: true } } } },
+    },
+  });
+  const lower = (list: readonly string[]): string[] => list.map((g) => g.toLowerCase());
+  const askedLower = lower(asked);
+  const seedLower = lower(seed?.genres ?? []);
+  const later = await laterEntries(ctx, rows);
+  const usable = rows.filter((row) => !later.has(row.id) && !overTime(row, wants.maxMinutes));
+  const scored = usable.map((row) => {
+    const names = row.genres.map((g) => g.genre.name);
+    const mine = lower(names);
+    return {
+      id: row.id,
+      names,
+      total: row.episodesTotal,
+      score: row.averageScore,
+      askedHit: askedLower.filter((g) => mine.includes(g)).length,
+      themeHit: themes.some((word) =>
+        (row.synopsis ?? '').toLowerCase().includes(word.toLowerCase()),
+      ),
+      preferHit: lower(wants.prefer ?? []).some((g) => mine.includes(g)),
+      seedHit: seedLower.filter((g) => mine.includes(g)),
+    };
+  });
+  // Every named genre first; if too few match all of them, those that match some.
+  const need = wants.anyGenre === true ? 1 : askedLower.length;
+  const themed = themes.length === 0 ? scored : scored.filter((r) => r.themeHit);
+  const base = themed.length > 0 ? themed : scored;
+  const full = base.filter((r) => r.askedHit >= need);
+  const pool = (
+    full.length >= Math.min(limit, 3)
+      ? full
+      : base.filter((r) => r.askedHit > 0 || askedLower.length === 0)
+  )
+    .filter(
+      (r) =>
+        askedLower.length > 0 ||
+        themes.length > 0 ||
+        r.seedHit.length >= Math.min(2, seedLower.length),
+    )
+    .sort(
+      (a, b) =>
+        Number(b.themeHit) - Number(a.themeHit) ||
+        Number(b.preferHit) - Number(a.preferHit) ||
+        b.askedHit - a.askedHit ||
+        b.seedHit.length - a.seedHit.length ||
+        (b.score ?? 0) - (a.score ?? 0),
+    )
+    .slice(0, limit);
+  const partial = askedLower.length > 0 && full.length < Math.min(limit, 3);
+  const asking = [
+    asked.length > 0 ? asked.join(', ') : undefined,
+    cosy && asked.length === 0 ? 'cosy' : undefined,
+    maxEpisodes === undefined ? undefined : `${maxEpisodes} episodes or fewer`,
+    wants.maxMinutes === undefined ? undefined : 'no long films',
+    themes.length === 0 ? undefined : `about ${(wants.themes ?? []).slice(0, 1).join('')}`,
+    seed === undefined ? undefined : `like ${quote(seed.name)}`,
+  ].filter((part): part is string => part !== undefined);
+  if (pool.length === 0) {
+    return {
+      cards: [],
+      lines: [`Nothing off your shelf fits ${asking.join(', ')}. Try loosening one of those.`],
+    };
+  }
+  const cards = await loadCards(
+    ctx.db,
+    pool.map((r) => r.id),
+    ctx.viewer.userId,
+    ctx.viewer.showAdult,
+  );
+  const byId = new Map(pool.map((r) => [r.id, r]));
+  return {
+    cards,
+    lines: [
+      `Not on your shelf, ${asking.join(', ')}${partial ? ' (few matched every genre, so these match at least one)' : ''}:`,
+      ...cards.map((card) => {
+        const r = byId.get(card.id);
+        const bits = [
+          r === undefined ? undefined : r.names.slice(0, 3).join(', '),
+          r?.total == null ? undefined : `${r.total} episode${r.total === 1 ? '' : 's'}`,
+          r?.score == null ? undefined : `score ${r.score}/100`,
+          r !== undefined && seed !== undefined && r.seedHit.length > 0
+            ? `shares ${r.seedHit.join(', ')} with ${quote(seed.name)}`
+            : undefined,
+        ].filter((b): b is string => b !== undefined && b !== '');
+        return `${quote(titleNameIn(card, ctx.viewer.language))}: ${bits.join(' · ')}.`;
+      }),
+    ],
+  };
 }
 
 /** Titles that share a given title's genres, best rated first, that are not on the shelf. */
@@ -497,7 +868,7 @@ async function readSimilar(
   return {
     cards,
     lines: [
-      `Similar to ${quote(resolved.name)}:`,
+      `Similar to ${quote(resolved.name)}, and not on your shelf:`,
       ...cards.map(
         (card) =>
           `${quote(titleNameIn(card, ctx.viewer.language))}: shares ${(shared.get(card.id) ?? []).join(', ')}.`,
@@ -510,15 +881,15 @@ async function readRecommendations(
   ctx: ToolContext,
   call: Extract<ToolCallPlan, { tool: 'recommendations' }>,
 ): Promise<Pick<TurnOutput, 'cards' | 'lines'>> {
+  if (hasWants(ctx.wants) || ctx.mood === 'chill') {
+    const constrained = await readConstrained(ctx, call.like, call.limit ?? 5, ctx.wants ?? {});
+    if (constrained !== undefined) return constrained;
+  }
   if (call.like !== undefined) {
     const similar = await readSimilar(ctx, call.like, call.limit ?? 5);
     if (similar !== undefined) return similar;
   }
-  const result = await ctx.recommendations.list(
-    ctx.viewer.userId,
-    { limit: call.limit ?? 5 },
-    { useModel: false },
-  );
+  const result = await ctx.recommendations.list(ctx.viewer.userId, { limit: call.limit ?? 5 });
   if (result.meta.state === 'not_enough_data') {
     return {
       cards: [],
@@ -561,6 +932,16 @@ function readStats(ctx: ToolContext, focus?: StatsFocus): Pick<TurnOutput, 'card
     studios: [],
   }));
   const profile = buildTasteProfile(facts);
+  const withTotal = shelf
+    .filter(
+      (i) =>
+        (i.status === 'watching' || i.status === 'planned' || i.status === 'on_hold') &&
+        i.total !== null,
+    )
+    .map((i) => ({ item: i, left: Math.max((i.total ?? 0) - i.progress, 0) }))
+    .sort((a, b) => b.left - a.left);
+  const mostLeft = withTotal[0];
+  const topRated = [...rated].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))[0];
   const lines = [
     `${shelf.length} titles: ${count('watching')} watching, ${count('completed')} completed, ${count('planned')} planned, ${count('on_hold')} on hold, ${count('dropped')} dropped.`,
     average === undefined
@@ -581,6 +962,14 @@ function readStats(ctx: ToolContext, focus?: StatsFocus): Pick<TurnOutput, 'card
       hours: lines[2],
       backlog: lines[3],
       taste,
+      mostLeft:
+        mostLeft === undefined || mostLeft.left === 0
+          ? 'No unfinished show with a known episode total.'
+          : `Most episodes left: ${quote(mostLeft.item.name)}, ${mostLeft.left} to go (${mostLeft.item.progress}/${mostLeft.item.total ?? '?'}).`,
+      topRated:
+        topRated === undefined
+          ? 'You have not rated anything yet.'
+          : `Highest rated: ${quote(topRated.name)}, ${topRated.rating}/10.`,
     };
     const only = picked[focus];
     return {
@@ -634,7 +1023,28 @@ async function readMood(
   const extra =
     candidates.length >= 3 ? [] : await catalogueForMood(ctx, mood, filter, 4 - candidates.length);
   if (candidates.length === 0 && extra.length === 0) {
-    const recs = await readRecommendations(ctx, { tool: 'recommendations', limit: 5 });
+    // A mood's own fallback is the plain picks: the message's genre limits belong to the mood.
+    const plain: ToolContext = { ...ctx, wants: {} };
+    // With a length or avoid limit the plain picks would ignore it: search the catalogue by them.
+    const limited =
+      MOODS[mood] !== undefined
+        ? await readConstrained(ctx, undefined, 5, {
+            genres: [...(MOODS[mood] ?? [])].map((g) => g.replace(/\b\w/g, (c) => c.toUpperCase())),
+            anyGenre: true,
+            avoid: [...(filter.avoid ?? []), ...(MOOD_AVOID[mood] ?? [])],
+            ...(filter.maxMinutes === undefined ? {} : { maxMinutes: filter.maxMinutes }),
+            ...(mood === 'chill' ? { prefer: ['Slice of Life', 'Iyashikei', 'Comedy'] } : {}),
+            ...(filter.maxEpisodes === undefined ? {} : { maxEpisodes: filter.maxEpisodes }),
+          })
+        : undefined;
+    // With a length limit the plain picks would ignore it, so an empty search is said honestly.
+    const recs =
+      limited !== undefined &&
+      (limited.cards.length > 0 ||
+        filter.maxEpisodes !== undefined ||
+        filter.maxMinutes !== undefined)
+        ? limited
+        : await readRecommendations(plain, { tool: 'recommendations', limit: 5 });
     return {
       cards: recs.cards,
       lines: [
@@ -649,7 +1059,7 @@ async function readMood(
     lines.push(
       row.behind > 0
         ? `${quote(row.item.name)}: ${row.behind} episode${row.behind === 1 ? '' : 's'} waiting (${row.item.progress === 0 ? 'not started' : `you are on ${row.item.progress}`})${why === '' ? '' : `, ${why}`}.`
-        : `On your plan-to-watch list: ${quote(row.item.name)}${why === '' ? '' : ` (${why})`}.`,
+        : `On your plan-to-watch shelf: ${quote(row.item.name)}${why === '' ? '' : ` (${why})`}.`,
     );
   }
   const extraCards = await loadCards(
@@ -685,8 +1095,19 @@ async function catalogueForMood(
   filter: TonightFilter,
   count: number,
 ): Promise<{ id: string; genres: string[] }[]> {
-  const fits = mood === undefined ? [] : [...(MOODS[mood] ?? [])];
+  // A cosy evening is slice of life and comedy, not "fantasy": the broad mood list is too loose.
+  const fits =
+    mood === undefined
+      ? []
+      : mood === 'chill'
+        ? ['slice of life', 'iyashikei', 'comedy']
+        : [...(MOODS[mood] ?? [])];
   if ((mood !== undefined && fits.length === 0) || count <= 0) return [];
+  const moodAvoid =
+    mood === undefined
+      ? []
+      : [...(MOOD_AVOID[mood] ?? []), ...(mood === 'chill' ? COSY_AVOID : [])];
+  const avoidAll = [...(filter.avoid ?? []), ...moodAvoid];
   const onShelf = ctx.shelf.map((item) => item.titleId);
   const rows = await ctx.db.title.findMany({
     where: {
@@ -694,14 +1115,14 @@ async function catalogueForMood(
       ...(ctx.viewer.showAdult ? {} : { isAdult: false }),
       ...(filter.maxEpisodes === undefined ? {} : { episodesTotal: { lte: filter.maxEpisodes } }),
       ...(filter.finishedOnly === true ? { status: 'finished' as const } : {}),
-      ...(filter.avoid === undefined || filter.avoid.length === 0
+      ...(avoidAll.length === 0
         ? {}
         : {
             NOT: {
               genres: {
                 some: {
                   genre: {
-                    OR: filter.avoid.map((name) => ({
+                    OR: avoidAll.map((name) => ({
                       name: { contains: name, mode: 'insensitive' as const },
                     })),
                   },
@@ -714,10 +1135,20 @@ async function catalogueForMood(
         : { genres: { some: { genre: { name: { in: fits, mode: 'insensitive' as const } } } } }),
     },
     orderBy: { averageScore: { sort: 'desc', nulls: 'last' } },
-    take: 40,
-    select: { id: true, genres: { select: { genre: { select: { name: true } } } } },
+    take: 80,
+    select: {
+      id: true,
+      kind: true,
+      episodesTotal: true,
+      durationMin: true,
+      titleRomaji: true,
+      titleEnglish: true,
+      genres: { select: { genre: { select: { name: true } } } },
+    },
   });
+  const later = await laterEntries(ctx, rows);
   return rows
+    .filter((row) => !later.has(row.id) && !overTime(row, filter.maxMinutes))
     .map((row) => ({ id: row.id, genres: row.genres.map((g) => g.genre.name) }))
     .filter((row) => mood === undefined || moodFit(row.genres, mood) > 0)
     .slice(0, count);
@@ -735,6 +1166,7 @@ interface TonightFilter {
   readonly avoid?: readonly string[] | undefined;
   readonly maxEpisodes?: number | undefined;
   readonly finishedOnly?: boolean | undefined;
+  readonly maxMinutes?: number | undefined;
 }
 
 const hasAvoided = (genres: readonly string[], avoid: readonly string[] | undefined): boolean =>
@@ -760,12 +1192,19 @@ async function readTonight(
     _max: { episodeNumber: true },
   });
   const airedMax = new Map(aired.map((row) => [row.titleId, row._max.episodeNumber ?? 0]));
-  const later = await ctx.db.airingEpisode.findMany({
+  const laterRows = await ctx.db.airingEpisode.findMany({
     where: { titleId: { in: ids }, airsAt: { gt: ctx.now, lte: endOfDay } },
     orderBy: { airsAt: 'asc' },
-    take: 5,
+    take: 10,
     select: { titleId: true, episodeNumber: true, airsAt: true },
   });
+  // One source for "next": a row at or below the aired count is stale, not the next episode.
+  const later: typeof laterRows = [];
+  for (const row of laterRows) {
+    const aired = await airedCount(ctx, row.titleId, 'releasing');
+    if (aired === null || row.episodeNumber > aired) later.push(row);
+    if (later.length >= 5) break;
+  }
   const waiting = watching
     .map((item) => {
       const available = item.airing
@@ -799,8 +1238,9 @@ async function readTonight(
   const planned = ctx.shelf
     .filter((i) => i.status === 'planned' && passes(i, filter))
     .slice(0, Math.max(0, 3 - waiting.length));
-  for (const item of planned) lines.push(`On your plan-to-watch list: ${quote(item.name)}.`);
+  for (const item of planned) lines.push(`On your plan-to-watch shelf: ${quote(item.name)}.`);
   const limited =
+    filter.maxMinutes !== undefined ||
     filter.maxEpisodes !== undefined ||
     filter.finishedOnly === true ||
     (filter.avoid?.length ?? 0) > 0;
@@ -865,6 +1305,12 @@ async function titleFacts(
   return { total, aired, releasing };
 }
 
+/** "(you said 15; ratings go from 1 to 10)" when the typed number was outside the range. */
+const ratingNote = (ctx: ToolContext, rating: number): string =>
+  ctx.ratingSaid !== undefined && ctx.ratingSaid !== rating
+    ? ` (you said ${ctx.ratingSaid}; ratings go from 1 to 10)`
+    : '';
+
 export async function runCalls(
   ctx: ToolContext,
   calls: readonly ToolCallPlan[],
@@ -898,7 +1344,13 @@ export async function runCalls(
     return fresh;
   };
 
-  for (const call of calls) {
+  const told = new Set<string>();
+  // Title lookups go first, so the airing list knows what they have already said.
+  const ordered = [...calls].sort(
+    (a, b) => Number(a.tool === 'airing_next') - Number(b.tool === 'airing_next'),
+  );
+
+  for (const call of ordered) {
     switch (call.tool) {
       case 'search':
       case 'my_library':
@@ -916,18 +1368,25 @@ export async function runCalls(
               : call.tool === 'title_details'
                 ? await readDetails(ctx, call)
                 : call.tool === 'airing_next'
-                  ? await readAiring(ctx, call)
+                  ? await readAiring(ctx, call, told)
                   : call.tool === 'recommendations'
                     ? await readRecommendations(ctx, call)
                     : call.tool === 'stats'
                       ? readStats(ctx, call.focus)
                       : await readTonight(ctx, call.mood, {
-                          maxEpisodes: call.max_episodes,
+                          ...(ctx.wants?.maxMinutes === undefined
+                            ? { maxEpisodes: call.max_episodes }
+                            : { maxMinutes: ctx.wants.maxMinutes }),
                           finishedOnly: call.finished_only,
                           avoid: call.avoid,
                         });
+        if ('clarify' in out && out.clarify === true) {
+          // One question at a time: the first "which one?" is asked, later ones wait for the answer.
+          if (clarify) break;
+          clarify = true;
+        }
+        if ('toldNext' in out && typeof out.toldNext === 'string') told.add(out.toldNext);
         addCards(out.cards);
-        if ('clarify' in out && out.clarify === true) clarify = true;
         lines.push(...out.lines);
         break;
       }
@@ -942,6 +1401,7 @@ export async function runCalls(
         const resolved = await resolveTitle(ctx, call.title);
         if (resolved.kind !== 'found') {
           if (resolved.kind === 'ambiguous') {
+            if (clarify) break;
             clarify = true;
             addCards(resolved.cards);
           }
@@ -951,7 +1411,10 @@ export async function runCalls(
         const { titleId, name, item } = resolved;
         nameOf.set(titleId, name);
         const state = project(titleId);
-        const label = quote(name);
+        const detail = [ctx.picked, ...(ctx.chosen ?? [])].find(
+          (choice) => choice?.titleId === titleId && choice.detail !== undefined,
+        )?.detail;
+        const label = `${quote(name)}${detail === undefined ? '' : ` (${detail})`}`;
         const skip = (reason: string): void => {
           lines.push(`${label}: ${reason}`);
         };
@@ -993,7 +1456,7 @@ export async function runCalls(
               tool: 'set_rating',
               titleId,
               rating: call.rating,
-              description: `Rate ${label} ${call.rating}/10`,
+              description: `Rate ${label} ${call.rating}/10${ratingNote(ctx, call.rating)}`,
             });
             state.rating = call.rating;
           } else {
@@ -1073,7 +1536,7 @@ export async function runCalls(
             tool: 'set_rating',
             titleId,
             rating: call.rating,
-            description: `Rate ${label} ${call.rating}/10`,
+            description: `Rate ${label} ${call.rating}/10${ratingNote(ctx, call.rating)}`,
           };
           state.rating = call.rating;
         } else {
@@ -1100,5 +1563,13 @@ export async function runCalls(
       }
     }
   }
-  return { cards: [...cards.values()], lines, steps, tools, clarify };
+  // While a question is open nothing is proposed: the answer re-runs the whole request.
+  const finalSteps = clarify ? [] : steps;
+  return {
+    cards: [...cards.values()],
+    lines: [...new Set(lines)],
+    steps: finalSteps,
+    tools,
+    clarify,
+  };
 }

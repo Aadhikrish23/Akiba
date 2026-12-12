@@ -1,3 +1,4 @@
+import { useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import {
   DAY_NAMES,
@@ -8,14 +9,27 @@ import {
   useWeekSchedule,
   type PlacedSlot,
 } from '../lib/schedule';
+import { reducedMotion } from '../lib/motion';
 import { displayTitle } from '../lib/titles';
+import { useWheelSideways } from '../lib/wheel';
 import { useLogEpisode } from './ScheduleParts';
-import { Notice } from './ui';
+import { Button, Notice } from './ui';
 
 const DAY = (index: number) => {
   const name = DAY_NAMES[((index % 7) + 7) % 7] ?? '';
   return name.charAt(0) + name.slice(1).toLowerCase();
 };
+
+/** The shows side by side in one row that scrolls (the mouse wheel moves it sideways too). */
+function AiringRail({ children }: { children: ReactNode }) {
+  const rail = useRef<HTMLOListElement>(null);
+  useWheelSideways(rail, reducedMotion());
+  return (
+    <ol ref={rail} className="airbar__list">
+      {children}
+    </ol>
+  );
+}
 
 /**
  * Home's one line of "what airs for me this week": every episode of your shows this week that you
@@ -23,8 +37,23 @@ const DAY = (index: number) => {
  * full week is the Schedule screen and aired notices live in the Inbox.
  */
 export function AiringBar() {
-  const { load, monday, zone, progressOf, setEntryProgress } = useWeekSchedule(0);
+  const { load, monday, zone, progressOf, setEntryProgress, retry } = useWeekSchedule(0);
   const { log, error, announce } = useLogEpisode((slot) => progressOf(slot), setEntryProgress);
+  // While it loads its room is kept, so the sections under it do not jump when it arrives.
+  if (load.phase === 'loading') return <div className="airbar airbar--wait" aria-hidden="true" />;
+  if (load.phase === 'error') {
+    return (
+      <section className="airbar" aria-labelledby="airbar-heading">
+        <h2 id="airbar-heading" className="airbar__h">
+          Airing for you this week
+        </h2>
+        <p role="status" className="airbar__fail">
+          {load.message}
+        </p>
+        <Button onClick={retry}>Try again</Button>
+      </section>
+    );
+  }
   if (load.phase !== 'ready') return null;
 
   const now = new Date();
@@ -45,13 +74,18 @@ export function AiringBar() {
 
   return (
     <section className="airbar" aria-labelledby="airbar-heading">
-      <h2 id="airbar-heading" className="airbar__h">
-        Airing for you this week
-      </h2>
+      <div className="airbar__head">
+        <h2 id="airbar-heading" className="airbar__h">
+          Airing for you this week
+        </h2>
+        <Link to="/on-air" className="airbar__all">
+          On air →
+        </Link>
+      </div>
       <p role="status" className="sr-only">
         {announce}
       </p>
-      <ol className="airbar__list">
+      <AiringRail>
         {open.map((slot) => {
           const progress = progressOf(slot);
           const state = stateOf(slot, progress, now);
@@ -69,12 +103,14 @@ export function AiringBar() {
               ) : (
                 <span className="airbar__dot" aria-hidden="true" />
               )}
-              <Link to={`/title/${slot.title.id}`} className="airbar__name">
-                {name}
-              </Link>
-              <small>
-                Ep {slot.episode} · {when(slot)}
-              </small>
+              <span className="airbar__text">
+                <Link to={`/title/${slot.title.id}`} className="airbar__name" title={name}>
+                  {name}
+                </Link>
+                <small>
+                  Ep {slot.episode} · {when(slot)}
+                </small>
+              </span>
               {next && (
                 <button
                   type="button"
@@ -89,11 +125,7 @@ export function AiringBar() {
             </li>
           );
         })}
-      </ol>
-      <span className="airbar__links">
-        <Link to="/schedule">Schedule</Link>
-        <Link to="/inbox">Inbox →</Link>
-      </span>
+      </AiringRail>
       {error !== null && (
         <div className="airbar__error">
           <Notice tone="error">{error}</Notice>

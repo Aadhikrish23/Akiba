@@ -92,7 +92,7 @@ export function TitleResults({
                     covers={group.items}
                     standing={
                       group.items.some((item) => item.libraryStatus !== null)
-                        ? `${group.items.filter((item) => item.libraryStatus !== null).length} in your library`
+                        ? `${group.items.filter((item) => item.libraryStatus !== null).length} on your shelf`
                         : undefined
                     }
                   />

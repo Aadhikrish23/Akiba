@@ -36,7 +36,7 @@ export function NumberDial({
   const node = useRef<HTMLSpanElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const press = useRef<{ y: number; base: number; moved: boolean } | null>(null);
+  const press = useRef<{ x: number; y: number; base: number; moved: boolean } | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   /** Set once Enter, Escape or leaving the box has handled it, so a late blur cannot save twice. */
@@ -135,7 +135,12 @@ export function NumberDial({
 
   const onPointerDown = (event: PointerEvent<HTMLSpanElement>) => {
     if (disabled || typing !== null || event.button !== 0) return;
-    press.current = { y: event.clientY, base: draftRef.current ?? min, moved: false };
+    press.current = {
+      x: event.clientX,
+      y: event.clientY,
+      base: draftRef.current ?? min,
+      moved: false,
+    };
     // Keep the drag going when the pointer leaves the number (absent where there is no layout).
     event.currentTarget.setPointerCapture?.(event.pointerId);
     setLive(true);
@@ -143,7 +148,10 @@ export function NumberDial({
   const onPointerMove = (event: PointerEvent<HTMLSpanElement>) => {
     const p = press.current;
     if (p === null) return;
-    const steps = Math.round((p.y - event.clientY) / STEP_PX);
+    // Up or right raises it, down or left lowers it: whichever way the pointer travels furthest.
+    const dx = event.clientX - p.x;
+    const dy = p.y - event.clientY;
+    const steps = Math.round((Math.abs(dx) > Math.abs(dy) ? dx : dy) / STEP_PX);
     if (steps !== 0) p.moved = true;
     if (p.moved) change(p.base + steps);
   };
@@ -162,6 +170,12 @@ export function NumberDial({
     if (step !== undefined) {
       event.preventDefault();
       change((draftRef.current ?? min) + step);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      change(min);
+    } else if (event.key === 'End' && max !== undefined) {
+      event.preventDefault();
+      change(max);
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       startTyping();

@@ -75,7 +75,10 @@ describe('Your taste', () => {
       }),
     });
     const section = await screen.findByRole('region', { name: 'Your taste' });
-    expect(within(section).getByText(/Watch or finish a few more shows/)).toBeTruthy();
+    expect(within(section).getByText(/Watch or finish a few shows/)).toBeTruthy();
+    expect(within(section).getByRole('link', { name: 'Find more' }).getAttribute('href')).toBe(
+      '/shelf?lens=find',
+    );
     expect(within(section).queryByRole('img')).toBeNull();
   });
 });

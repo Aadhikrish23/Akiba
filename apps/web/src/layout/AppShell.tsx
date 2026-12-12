@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { FloatingAsk } from '../components/FloatingAsk';
+import { GlobalSearch } from '../components/GlobalSearch';
 import { Button, Notice } from '../components/ui';
 import { AiAccessProvider } from '../lib/aiAccess';
-import { describeError } from '../lib/errors';
-import { applyTheme, readTheme, type ThemeChoice } from '../lib/theme';
+import { applyTheme, readTheme, watchTheme, type ThemeChoice } from '../lib/theme';
 import { InboxProvider, badgeText, useInbox } from '../lib/inbox';
 
 interface NavItem {
@@ -31,7 +31,12 @@ function Icon({ children }: { children: ReactNode }) {
   );
 }
 
-/** Primary destinations. Each later milestone adds its own entry here (Schedule, …). */
+/** What the frame hands to its pages: the one log out, with its retries and messages. */
+export interface ShellContext {
+  readonly signOut: () => void;
+}
+
+/** Primary destinations: Home, the Shelf (library and catalogue) and On air (schedule and inbox). */
 const NAV: readonly NavItem[] = [
   {
     to: '/',
@@ -44,18 +49,8 @@ const NAV: readonly NavItem[] = [
     ),
   },
   {
-    to: '/discover',
-    label: 'Discover',
-    icon: (
-      <Icon>
-        <circle cx="12" cy="12" r="9" />
-        <path d="m15.5 8.5-2 5-5 2 2-5z" />
-      </Icon>
-    ),
-  },
-  {
-    to: '/library',
-    label: 'Library',
+    to: '/shelf',
+    label: 'Shelf',
     icon: (
       <Icon>
         <rect x="4" y="4" width="4.5" height="16" rx="1" />
@@ -65,23 +60,13 @@ const NAV: readonly NavItem[] = [
     ),
   },
   {
-    to: '/schedule',
-    label: 'Schedule',
+    to: '/on-air',
+    label: 'On air',
     icon: (
       <Icon>
-        <rect x="4" y="5" width="16" height="15" rx="2" />
-        <path d="M4 10h16M9 3v4M15 3v4" />
-        <path d="M8.5 14.5h2M13.5 14.5h2" />
-      </Icon>
-    ),
-  },
-  {
-    to: '/inbox',
-    label: 'Inbox',
-    icon: (
-      <Icon>
-        <path d="M4 13h4l1.5 3h5L16 13h4" />
-        <path d="M5.5 5h13L20 13v6H4v-6z" />
+        <rect x="3.5" y="6" width="17" height="12" rx="2" />
+        <path d="m9 3 3 3 3-3" />
+        <circle cx="12" cy="12" r="2.2" />
       </Icon>
     ),
   },
@@ -94,10 +79,31 @@ const NAV: readonly NavItem[] = [
  * Everything that is not signed in is bounced to the log-in screen, remembering where it was headed.
  */
 export function AppShell() {
-  const { state, client, deleting } = useAuth();
+  const { state, client, deleting, retryRestore } = useAuth();
   const location = useLocation();
-  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const [signOutPhase, setSignOutPhase] = useState<'idle' | 'working' | 'failed'>('idle');
   const [scrolled, setScrolled] = useState(false);
+  const [bannerGone, setBannerGone] = useState(readBannerDismissed);
+
+  const signOut = useCallback(() => {
+    setSignOutPhase('working');
+    client.auth
+      .logout()
+      // Success ends the session, and the frame moves on to the log-in screen by itself.
+      .catch(() => {
+        // The server could not be told, so the session is still alive: never pretend otherwise.
+        setSignOutPhase((phase) => (phase === 'working' ? 'failed' : phase));
+      });
+  }, [client]);
+
+  // A failed log out keeps trying in the background until the server answers or the user stays.
+  useEffect(() => {
+    if (signOutPhase !== 'failed') return undefined;
+    const timer = window.setTimeout(signOut, 8000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [signOutPhase, signOut]);
 
   // On Home the bar is see-through over the screen, and gets its own background once you scroll.
   useEffect(() => {
@@ -118,20 +124,25 @@ export function AppShell() {
       </p>
     );
   }
+  if (state.status === 'unreachable') {
+    return <Unreachable onRetry={retryRestore} />;
+  }
   // A deletion in progress ends the session on purpose; its own screen takes over.
   if (state.status === 'signed-out' && deleting) return null;
   if (state.status === 'signed-out') {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={{ from: `${location.pathname}${location.search}${location.hash}` }}
+      />
+    );
   }
 
   const bleed = location.pathname === '/';
-  const signOut = () => {
-    setSignOutError(null);
-    client.auth.logout().catch((error: unknown) => {
-      // The local session is gone either way; say so only if the server could not be told.
-      setSignOutError(describeError(error).message);
-    });
-  };
+  const showBanner = !state.user.emailVerified && !bannerGone;
+  // With the banner showing, Home starts below it, so the bar is a plain bar, not a veil on the screen.
+  const overHero = bleed && !scrolled && !showBanner;
 
   return (
     <InboxProvider>
@@ -145,7 +156,7 @@ export function AppShell() {
           </a>
           <header
             className="shell-top border-rule flex items-center gap-x-4 border-b"
-            data-over={bleed && !scrolled ? 'true' : undefined}
+            data-over={overHero ? 'true' : undefined}
             style={{ padding: '10px var(--gutter)' }}
           >
             <Link
@@ -160,6 +171,7 @@ export function AppShell() {
             <Link to="/" aria-label="Akiba" className="shell-top__word max-[879px]:hidden">
               AKIBA
             </Link>
+            <GlobalSearch />
             <MainNav />
             <AccountMenu
               name={state.user.displayName ?? state.user.email}
@@ -167,11 +179,46 @@ export function AppShell() {
               onSignOut={signOut}
             />
           </header>
-          <div className={`min-w-0 pb-40 min-[880px]:pb-28 ${bleed ? '' : 'min-[880px]:pt-16'}`}>
-            {!state.user.emailVerified && <VerifyBanner />}
-            {signOutError !== null && (
+          <div
+            className={`min-w-0 pb-40 min-[880px]:pb-28 ${bleed && !showBanner ? '' : 'min-[880px]:pt-16'}`}
+          >
+            {showBanner && (
+              <VerifyBanner
+                onDismiss={() => {
+                  setBannerGone(true);
+                  try {
+                    sessionStorage.setItem(BANNER_KEY, '1');
+                  } catch {
+                    // Private mode: it comes back on reload, which is fine.
+                  }
+                }}
+              />
+            )}
+            {signOutPhase !== 'idle' && (
               <div style={{ padding: '16px var(--gutter) 0' }}>
-                <Notice tone="error">{signOutError}</Notice>
+                {signOutPhase === 'working' ? (
+                  <Notice>Logging out…</Notice>
+                ) : (
+                  <Notice tone="error">
+                    <p>
+                      Can&apos;t reach Akiba, so you are still logged in. We keep trying and will
+                      log you out as soon as it answers.
+                    </p>
+                    <p className="mt-2 flex gap-4">
+                      <Button variant="link" onClick={signOut}>
+                        Try again now
+                      </Button>
+                      <Button
+                        variant="link"
+                        onClick={() => {
+                          setSignOutPhase('idle');
+                        }}
+                      >
+                        Stay logged in
+                      </Button>
+                    </p>
+                  </Notice>
+                )}
               </div>
             )}
             <main
@@ -190,11 +237,11 @@ export function AppShell() {
                     : 'route-in mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full'
                 }
               >
-                <Outlet />
+                <Outlet context={{ signOut } satisfies ShellContext} />
               </div>
             </main>
           </div>
-          {/* Not in the nav: a round button in the corner, only when the assistant is on. */}
+          {/* Not in the nav: a round button in the corner, when the server has an assistant. */}
           <FloatingAsk />
         </div>
       </AiAccessProvider>
@@ -221,7 +268,7 @@ function MainNav() {
           }
         >
           {item.icon}
-          {item.to === '/inbox' ? <InboxLabel label={item.label} /> : item.label}
+          {item.to === '/on-air' ? <InboxLabel label={item.label} /> : item.label}
         </NavLink>
       ))}
     </nav>
@@ -250,6 +297,9 @@ function AccountMenu({
   const location = useLocation();
   const initial = (name.trim()[0] ?? '?').toUpperCase();
 
+  // A theme picked in another tab (or in Settings) shows here too.
+  useEffect(() => watchTheme(setTheme), []);
+
   // A new page closes it.
   useEffect(() => {
     setOpen(false);
@@ -266,17 +316,27 @@ function AccountMenu({
         setOpen(false);
         button.current?.focus();
       }
+      // Shift+Tab off the badge goes backwards out of the menu: close it too.
+      if (event.key === 'Tab' && event.shiftKey && document.activeElement === button.current) {
+        setOpen(false);
+      }
+    };
+    // Tabbing past the last item leaves the panel: it closes rather than staying open over the page.
+    const onFocus = (event: FocusEvent) => {
+      if (event.target instanceof Node && !box.current?.contains(event.target)) setOpen(false);
     };
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocus);
     return () => {
+      document.removeEventListener('focusin', onFocus);
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
 
   return (
-    <div ref={box} className="acct ml-auto min-[880px]:ml-3">
+    <div ref={box} className="acct ml-2 min-[880px]:ml-3">
       <button
         ref={button}
         type="button"
@@ -345,8 +405,38 @@ function InboxLabel({ label }: { label: string }) {
   );
 }
 
+const BANNER_KEY = 'akiba.verifyBannerDismissed';
+
+function readBannerDismissed(): boolean {
+  try {
+    return sessionStorage.getItem(BANNER_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** The session could not be checked (the server did not answer): not the same as being logged out. */
+function Unreachable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <main
+      className="grid min-h-dvh place-items-center text-center"
+      style={{ padding: 'var(--gutter)' }}
+    >
+      <div className="max-w-md">
+        <h1 className="font-display mb-3 text-4xl font-black">Can&apos;t reach Akiba right now</h1>
+        <p className="text-mute mb-6">
+          You are still logged in. The server did not answer, so we could not open your shelf.
+        </p>
+        <Button variant="primary" onClick={onRetry}>
+          Try again
+        </Button>
+      </div>
+    </main>
+  );
+}
+
 /** Q-04: an unverified account can use Akiba, but sharing needs a verified address. */
-function VerifyBanner() {
+function VerifyBanner({ onDismiss }: { onDismiss: () => void }) {
   const { client } = useAuth();
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const resend = () => {
@@ -361,7 +451,8 @@ function VerifyBanner() {
       });
   };
   return (
-    <div
+    <section
+      aria-label="Email not verified"
       className="border-rule bg-raised flex flex-wrap items-center gap-x-4 gap-y-1 border-b text-sm"
       style={{ padding: '10px var(--gutter)' }}
     >
@@ -369,11 +460,19 @@ function VerifyBanner() {
       {status === 'sent' ? (
         <p role="status">A new link is on its way.</p>
       ) : (
-        <Button variant="link" onClick={resend} busy={status === 'sending'}>
+        <Button variant="link" className="!min-h-11" onClick={resend} busy={status === 'sending'}>
           Send the link again
         </Button>
       )}
       {status === 'error' && <p role="alert">Could not send the link. Try again later.</p>}
-    </div>
+      <button
+        type="button"
+        className="text-mute hover:text-ink ml-auto grid size-11 place-items-center rounded-md"
+        aria-label="Dismiss this notice"
+        onClick={onDismiss}
+      >
+        <span aria-hidden="true">×</span>
+      </button>
+    </section>
   );
 }

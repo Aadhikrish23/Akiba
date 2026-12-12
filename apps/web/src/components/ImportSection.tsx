@@ -1,6 +1,5 @@
 import {
   IMPORT_MAX_BYTES,
-  IMPORT_MAX_ROWS,
   IMPORT_POLICIES,
   type ImportJob,
   type ImportPolicy,
@@ -19,24 +18,13 @@ export const IMPORT_POLL_MS = 1500;
 interface SourceChoice {
   readonly value: ImportSource;
   readonly name: string;
-  readonly note: string;
   readonly accept: string;
 }
 
 const SOURCES: readonly SourceChoice[] = [
-  { value: 'akiba', name: 'Akiba export', note: '.json or .csv', accept: '.json,.csv' },
-  {
-    value: 'myanimelist',
-    name: 'MyAnimeList',
-    note: '.xml or .xml.gz',
-    accept: '.xml,.gz,.xml.gz',
-  },
-  {
-    value: 'anilist',
-    name: 'AniList',
-    note: 'partial, scores need a check',
-    accept: '.xml,.gz,.xml.gz',
-  },
+  { value: 'anilist', name: 'AniList', accept: '.xml,.gz,.xml.gz' },
+  { value: 'myanimelist', name: 'MyAnimeList', accept: '.xml,.gz,.xml.gz' },
+  { value: 'akiba', name: 'Akiba file', accept: '.json,.csv' },
 ];
 
 const POLICY_LABEL: Record<ImportPolicy, { name: string; note: string }> = {
@@ -63,16 +51,16 @@ function importMessage(error: unknown): string {
 const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
 const fmt = (n: number): string => n.toLocaleString('en-US');
 
-/** Step 1 (a file), step 2 (what would happen), step 3 (how it is going): FR-IMPORT, doc 07 §6. */
-export function ImportSection() {
+/** A file, then what would happen, then how it is going: FR-IMPORT, doc 07 §6. */
+export function ImportSection({ onRunning }: { onRunning?: () => void }) {
   const { client } = useAuth();
-  const headingId = useId();
+  const headingId = 'import-heading';
   const [source, setSource] = useState<ImportSource>('akiba');
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [policy, setPolicy] = useState<ImportPolicy>('keep_mine');
   const [job, setJob] = useState<ImportJob | null>(null);
-  const [busy, setBusy] = useState<'preview' | 'start' | 'report' | null>(null);
+  const [busy, setBusy] = useState<'preview' | 'start' | 'report' | 'cancel' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [tick, setTick] = useState(0);
@@ -86,7 +74,9 @@ export function ImportSection() {
       .listImports()
       .then((jobs) => {
         const running = jobs.find((candidate) => candidate.status === 'running');
-        if (live && running !== undefined) setJob((current) => current ?? running);
+        if (!live || running === undefined) return;
+        setJob((current) => current ?? running);
+        onRunning?.();
       })
       .catch(() => {
         // Nothing to resume is not worth a message.
@@ -94,7 +84,7 @@ export function ImportSection() {
     return () => {
       live = false;
     };
-  }, [client]);
+  }, [client, onRunning]);
 
   // While an import runs, ask how far it has got.
   const jobId = job?.id;
@@ -131,7 +121,7 @@ export function ImportSection() {
     if (next.size > IMPORT_MAX_BYTES) {
       setFile(null);
       setError(
-        `That file is larger than ${IMPORT_MAX_BYTES / 1024 / 1024} MB. Export a smaller list.`,
+        `That file is larger than ${IMPORT_MAX_BYTES / 1024 / 1024} MB. Export a smaller file.`,
       );
       return;
     }
@@ -203,6 +193,23 @@ export function ImportSection() {
       });
   };
 
+  const cancel = () => {
+    if (job === null) return;
+    setError(null);
+    setBusy('cancel');
+    client.account
+      .cancelImport(job.id)
+      .then((stopped) => {
+        setJob(stopped);
+      })
+      .catch((failure: unknown) => {
+        setError(importMessage(failure));
+      })
+      .finally(() => {
+        setBusy(null);
+      });
+  };
+
   const startOver = () => {
     setJob(null);
     setFile(null);
@@ -217,60 +224,52 @@ export function ImportSection() {
     choose(event.dataTransfer.files[0]);
   };
 
-  const choice = SOURCES.find((candidate) => candidate.value === source) ?? SOURCES[0];
+  const choice = SOURCES.find((candidate) => candidate.value === source);
   const changing = preview === null ? 0 : preview.wouldChange[policy];
   const toImport = preview === null ? 0 : preview.counts.willAdd + changing;
 
   return (
-    <section aria-labelledby={headingId} className="border-rule grid gap-4 border-t pt-6">
-      <h2 id={headingId} className="h-section">
-        Import a list
+    <section aria-labelledby={headingId} className="grid gap-4">
+      <h2 id={headingId} className="sr-only">
+        Import a shelf
       </h2>
-      <p className="text-mute max-w-prose">
-        Bring your shelf from another site. Nothing is saved until you have seen what would happen
-        and confirmed it.
-      </p>
       {error !== null && <Notice tone="error">{error}</Notice>}
 
       {job === null ? (
-        <div className="grid gap-5 md:grid-cols-2">
-          <div className="bg-raised border-rule grid content-start gap-4 rounded-lg border p-5">
-            <h3 className="text-lg font-bold">
-              <span className="text-accent block text-xs tracking-widest uppercase">Step 1</span>
-              Choose a file
-            </h3>
-            <fieldset className="grid gap-2">
-              <legend className="sr-only">Where the file comes from</legend>
-              {SOURCES.map((candidate) => (
-                <label
-                  key={candidate.value}
-                  className={`flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border-[1.5px] px-3 py-2 ${
-                    source === candidate.value ? 'border-accent' : 'border-rule'
-                  }`}
-                >
-                  <span>
-                    {candidate.name} <small className="text-mute">{candidate.note}</small>
-                  </span>
-                  <input
-                    type="radio"
-                    name="import-source"
-                    value={candidate.value}
-                    checked={source === candidate.value}
-                    onChange={() => {
-                      changeSource(candidate.value);
-                    }}
-                    className="accent-accent size-4"
-                  />
-                </label>
-              ))}
-              <p className="text-mute text-sm">Kitsu, Simkl and Anime-Planet: coming later.</p>
-            </fieldset>
-            {source === 'anilist' && (
-              <Notice>
-                AniList writes scores in the scoring system you chose there. Akiba keeps them as
-                they are and does not convert them, so check them after the import.
-              </Notice>
-            )}
+        <>
+          <fieldset className="set-pills">
+            <legend className="sr-only">Where the file comes from</legend>
+            {SOURCES.map((candidate) => (
+              <label key={candidate.value} className="set-pill">
+                <input
+                  type="radio"
+                  name="import-source"
+                  className="sr-only"
+                  value={candidate.value}
+                  checked={source === candidate.value}
+                  onChange={() => {
+                    changeSource(candidate.value);
+                  }}
+                />
+                {candidate.name}
+              </label>
+            ))}
+          </fieldset>
+          {source === 'anilist' && (
+            <Notice>AniList scores are kept as they are. Akiba does not convert them.</Notice>
+          )}
+          <div className="grid">
+            <input
+              ref={input}
+              id={inputId}
+              type="file"
+              accept={choice?.accept}
+              className="sr-only"
+              aria-label={`File to import, from ${choice?.name ?? 'your shelf'}`}
+              onChange={(event) => {
+                choose(event.currentTarget.files?.[0]);
+              }}
+            />
             <label
               htmlFor={inputId}
               onDragOver={(event) => {
@@ -281,51 +280,29 @@ export function ImportSection() {
                 setDragging(false);
               }}
               onDrop={onDrop}
-              className={`text-mute grid min-h-24 cursor-pointer place-items-center rounded-xl border-2 border-dashed p-4 text-center ${
-                dragging ? 'border-accent' : 'border-rule'
-              }`}
+              className="set-drop"
+              data-dragging={dragging || undefined}
             >
-              <span>
-                {file === null ? (
-                  <>
-                    Drop a file or <u>browse</u>
-                  </>
-                ) : (
-                  <>
-                    <b className="text-ink break-all">{file.name}</b>
-                    <br />
-                    <u>Choose another</u>
-                  </>
-                )}
-                <br />
-                <small>
-                  Up to {IMPORT_MAX_BYTES / 1024 / 1024} MB, {fmt(IMPORT_MAX_ROWS)} titles
-                </small>
-              </span>
+              {file === null ? (
+                'Drop your file here, or choose one'
+              ) : (
+                <span className="break-all">
+                  {file.name} <u className="text-mute">Choose another</u>
+                </span>
+              )}
             </label>
-            <input
-              ref={input}
-              id={inputId}
-              type="file"
-              accept={choice?.accept}
-              className="sr-only"
-              aria-label={`File to import, from ${choice?.name ?? 'your list'}`}
-              onChange={(event) => {
-                choose(event.currentTarget.files?.[0]);
-              }}
-            />
-            <div>
-              <Button
-                variant="primary"
-                onClick={runPreview}
-                busy={busy === 'preview'}
-                disabled={file === null}
-              >
-                {busy === 'preview' ? 'Reading the file…' : 'See what would happen'}
-              </Button>
-            </div>
           </div>
-
+          <p className="text-mute text-sm">You see every change before it is saved.</p>
+          <div>
+            <Button
+              variant="primary"
+              onClick={runPreview}
+              busy={busy === 'preview'}
+              disabled={file === null}
+            >
+              {busy === 'preview' ? 'Reading the file…' : 'See what would happen'}
+            </Button>
+          </div>
           {preview !== null && (
             <PreviewCard
               preview={preview}
@@ -336,12 +313,14 @@ export function ImportSection() {
               onImport={runImport}
             />
           )}
-        </div>
+        </>
       ) : (
         <ReportCard
           job={job}
           downloading={busy === 'report'}
           onDownload={download}
+          onCancel={cancel}
+          cancelling={busy === 'cancel'}
           onStartOver={startOver}
         />
       )}
@@ -369,10 +348,9 @@ function PreviewCard({
   return (
     <section
       aria-labelledby={headingId}
-      className="bg-raised border-rule grid content-start gap-4 rounded-lg border p-5"
+      className="border-rule grid content-start gap-4 border-t pt-4"
     >
       <h3 id={headingId} className="text-lg font-bold">
-        <span className="text-accent block text-xs tracking-widest uppercase">Step 2</span>
         Preview
       </h3>
       <dl className="grid grid-cols-3 gap-2 text-center">
@@ -460,11 +438,15 @@ function ReportCard({
   job,
   downloading,
   onDownload,
+  onCancel,
+  cancelling,
   onStartOver,
 }: {
   job: ImportJob;
   downloading: boolean;
   onDownload: () => void;
+  onCancel: () => void;
+  cancelling: boolean;
   onStartOver: () => void;
 }) {
   const headingId = useId();
@@ -473,12 +455,8 @@ function ReportCard({
   const percent = job.total === 0 ? 100 : Math.floor((settled / job.total) * 100);
   const status = done ? 'Done.' : `Adding titles, ${percent}% done. You can leave this page.`;
   return (
-    <section
-      aria-labelledby={headingId}
-      className="bg-raised border-rule grid max-w-xl content-start gap-4 rounded-lg border p-5"
-    >
+    <section aria-labelledby={headingId} className="grid content-start gap-4">
       <h3 id={headingId} className="text-lg font-bold">
-        <span className="text-accent block text-xs tracking-widest uppercase">Step 3</span>
         Report
       </h3>
       <div
@@ -509,7 +487,7 @@ function ReportCard({
                 <>
                   {' · '}
                   <Button variant="link" onClick={onDownload} busy={downloading}>
-                    Download list
+                    Download unmatched titles
                   </Button>
                 </>
               )}
@@ -528,9 +506,18 @@ function ReportCard({
           </ul>
         </Notice>
       )}
-      {done && (
+      {done ? (
         <div>
           <Button onClick={onStartOver}>Import another file</Button>
+        </div>
+      ) : (
+        <div>
+          <Button onClick={onCancel} busy={cancelling}>
+            Cancel import
+          </Button>
+          <p className="text-mute mt-2 text-sm">
+            Titles already added stay on your shelf. The rest are listed as not found.
+          </p>
         </div>
       )}
     </section>

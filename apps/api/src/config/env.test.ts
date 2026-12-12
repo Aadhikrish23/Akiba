@@ -25,7 +25,7 @@ describe('loadEnv', () => {
       logLevel: 'info',
       databaseUrl: undefined,
       corsOrigins: [],
-      rateLimit: { windowMs: 60_000, max: 600, writeMax: 120, authMax: 10 },
+      rateLimit: { windowMs: 60_000, max: 600, writeMax: 120, authMax: 20, sessionMax: 120 },
       trustProxyHops: 0,
       shutdownTimeoutMs: 10_000,
       auth: {

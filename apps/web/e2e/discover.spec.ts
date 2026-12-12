@@ -1,12 +1,19 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
-import { openResult, rate, setAniList, showResult, signedIn } from './helpers';
+import { expect as baseExpect, test, type Page } from '@playwright/test';
+import { findPath, openResult, rate, setAniList, showResult, signedIn } from './helpers';
 
 /**
- * T13/T14 journeys: discovery in real Chrome against the built web app, the built API, a real
+ * T13/T14 journeys: finding titles ("Find more" on the Shelf, /shelf?lens=find) in real Chrome against the built web app, the built API, a real
  * database and a mock of AniList that replays recorded responses (e2e/mock-sources.mjs).
  * Requirement IDs: FR-DISC-001…010; NFR-PERF-002 (see the timing check below).
  */
+
+/**
+ * The API paces its calls to AniList (a burst of ten, then one every two seconds), and this file
+ * makes enough of them to use the burst up: a list or title page can then take longer than the
+ * default five seconds. The speed budget has its own check below, on the clock.
+ */
+const expect = baseExpect.configure({ timeout: 20_000 });
 
 test.beforeEach(async () => {
   await setAniList('ok');
@@ -22,22 +29,35 @@ async function chooseFilter(page: Page, filter: string, option: string): Promise
   await page.getByRole('combobox', { name: filter }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
 }
+/**
+ * The mock catalogue holds only the fall 2024 chart, so the real current season is empty and the
+ * "This season" shelf (and its link to the chart) stays hidden. Answer "the current season" with
+ * that chart, from the same API, so the shelf is drawn.
+ */
+async function currentSeasonIsFall2024(page: Page): Promise<void> {
+  await page.route('**/v1/seasons/current*', async (route) => {
+    const url = route.request().url().replace('/seasons/current', '/seasons/2024/fall');
+    await route.fulfill({ response: await route.fetch({ url }) });
+  });
+}
 const genreButton = (page: Page) => page.getByRole('button', { name: /^Genre/ });
 const genreOption = (page: Page, name: string) =>
   page.getByRole('listbox', { name: 'Genre' }).getByRole('option', { name, exact: true });
 
-test('journey: search for a title, open it, follow a related title (FR-DISC-001, -004, -005, -008)', async ({
+test('journey: find a title from the Shelf, open it, follow a related title (FR-DISC-001, -004, -005, -008)', async ({
   page,
 }) => {
   await signedIn(page, 'search');
-  await page.getByRole('link', { name: 'Discover' }).click();
-  await expect(page.getByRole('heading', { name: 'Discover' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Shelf' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Shelf' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Find more' }).click();
+  await expect(page).toHaveURL(/lens=find/);
+  await expect(page.getByRole('heading', { name: 'The whole catalogue' })).toBeVisible();
 
-  // No button press and no Enter: the search runs once typing pauses.
-  await page.getByLabel('Search by name').pressSequentially('attack on titan');
+  // Searching is the top bar's job now; its "See every result" lands on this lens with q= set.
+  await page.goto(findPath('attack on titan'));
   await expect(page.getByRole('heading', { name: 'Results for “attack on titan”' })).toBeVisible();
   await expect(grid(page, 'Search results').first()).toBeVisible();
-  await expect(page).toHaveURL(/q=attack\+on\+titan/);
 
   // The whole card is one link, through the name.
   await openResult(page, 'Shingeki no Kyojin');
@@ -60,11 +80,11 @@ test('journey: search for a title, open it, follow a related title (FR-DISC-001,
   ).toBeVisible();
 });
 
-test('journey: filters combine and narrow the list, and the results are on screen at once (FR-DISC-002, FR-DISC-011)', async ({
+test('journey: filters combine and narrow the list (FR-DISC-002, FR-DISC-011)', async ({
   page,
 }) => {
   await signedIn(page, 'filters');
-  await page.goto('/discover');
+  await page.goto(findPath());
   await expect(grid(page)).toHaveCount(4);
   await expect(page.getByText('4 titles', { exact: true })).toBeVisible();
 
@@ -86,12 +106,14 @@ test('journey: filters combine and narrow the list, and the results are on scree
 
   await chooseFilter(page, 'Format', 'TV');
   await expect(grid(page)).toHaveCount(2);
-  await expect(page.getByRole('link', { name: 'Dandadan' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Ao no Hako' })).toHaveCount(0);
-  // The results come first: the first card is in the window without scrolling, with no For you
-  // block in front of it, and the active filters are shown as chips.
-  await expect(grid(page).first()).toBeInViewport();
-  await expect(page.getByRole('heading', { name: 'For you' })).toHaveCount(0);
+  await expect(
+    page.getByRole('list', { name: 'Titles' }).getByRole('link', { name: 'Dandadan' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('list', { name: 'Titles' }).getByRole('link', { name: 'Ao no Hako' }),
+  ).toHaveCount(0);
+  // The active filters are shown as chips, and This season (an unfiltered shelf) steps aside.
+  await expect(page.getByRole('heading', { name: 'This season' })).toHaveCount(0);
   await expect(
     page
       .getByRole('list', { name: 'Active filters' })
@@ -114,14 +136,21 @@ test('journey: filters combine and narrow the list, and the results are on scree
   await expect(
     page.getByText('No titles match these filters. Remove one to see more.'),
   ).toBeVisible();
+  // A fresh account has no taste yet, so only the results offer to clear the filters.
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(grid(page)).toHaveCount(4);
   await expect(page.getByRole('list', { name: 'Active filters' })).toHaveCount(0);
+  // "Clear all" on the chips does the same in one step.
+  await chooseFilter(page, 'Format', 'Movie');
+  await expect(page.getByRole('list', { name: 'Active filters' })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(page.getByRole('list', { name: 'Active filters' })).toHaveCount(0);
+  await expect(grid(page)).toHaveCount(4);
 });
 
 test('the genre checklist stops at five genres and works from the keyboard', async ({ page }) => {
   await signedIn(page, 'genre-keys');
-  await page.goto('/discover');
+  await page.goto(findPath());
   await expect(grid(page)).toHaveCount(4);
   await genreButton(page).focus();
   await page.keyboard.press('ArrowDown');
@@ -149,34 +178,25 @@ test('the genre checklist stops at five genres and works from the keyboard', asy
   await expect(page.getByRole('listbox', { name: 'Genre' })).toHaveCount(0);
 });
 
-test('journey: For you is a tab that follows the same filters, and is remembered (FR-AI-022)', async ({
-  page,
-}) => {
+test('journey: Picked for you follows the same filters (FR-AI-022)', async ({ page }) => {
   await signedIn(page, 'for-you');
-  // Nothing on the list yet: the tab says what to do.
-  await page.goto('/discover');
-  await page.getByRole('tab', { name: 'For you' }).click();
-  await expect(page).toHaveURL(/view=for-you/);
-  await expect(page.getByText(/Add or rate a few shows/)).toBeVisible();
+  // Nothing on the list yet: the rail says what to do.
+  await page.goto(findPath());
+  const rail = page.getByRole('region', { name: 'Picked for you' });
+  await expect(rail.getByText(/Add or rate a few shows/)).toBeVisible();
 
   // Rate Dandadan, so there is a taste to go on.
-  await page.goto('/discover');
-  await page.getByRole('tab', { name: 'Browse' }).click();
   await openResult(page, 'Dandadan');
+  // "Status" also matches the list's "Airing status" filter until the title page is up.
+  await expect(page.getByRole('heading', { level: 1, name: 'Dandadan' })).toBeVisible();
   await page.getByLabel('Status').selectOption('completed');
-  await page.getByRole('button', { name: 'Add to library' }).click();
+  await page.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(page.getByRole('heading', { name: 'On your shelf' })).toBeVisible();
   await rate(page, 9);
 
-  await page.goto('/discover');
-  // The tab you used last is where you land when the address does not say.
-  await expect(page.getByRole('tab', { name: 'Browse', selected: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'For you' }).click();
-  const picks = page.getByRole('list', { name: 'Picks for you' });
+  await page.goto(findPath());
+  const picks = rail.getByRole('list', { name: 'Picks for you' });
   await expect(picks.getByRole('listitem')).not.toHaveCount(0);
-  await page.goto('/discover');
-  await expect(page.getByRole('tab', { name: 'For you', selected: true })).toBeVisible();
-  await expect(picks).toBeVisible();
 
   // The same filters narrow the picks, each pick keeps its reason.
   await genreButton(page).click();
@@ -187,64 +207,54 @@ test('journey: For you is a tab that follows the same filters, and is remembered
     'Ao no Hako',
   ]);
   await expect(picks.getByText(/Because you rated Dandadan 9/).first()).toBeVisible();
-  // Best match is the sort of this tab; Browse does not offer it.
-  await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveText('Best match');
   await genreButton(page).click();
   await genreOption(page, 'Romance').click();
   await page.keyboard.press('Escape');
   await expect(picks.getByRole('listitem').getByRole('link')).toHaveText(['Ao no Hako']);
   // Filters that leave nothing say so, and offer to loosen them.
   await chooseFilter(page, 'Format', 'Movie');
-  await expect(page.getByText(/None of your picks match these filters/)).toBeVisible();
-  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(rail.getByText(/None of your picks match these filters/)).toBeVisible();
+  await rail.getByRole('button', { name: 'Clear filters' }).click();
   await expect(picks.getByRole('listitem')).not.toHaveCount(0);
 
-  // Back to Browse: the same filters are still on, and the choice is remembered.
+  // The catalogue below follows the same filters.
   await genreButton(page).click();
   await genreOption(page, 'Sports').click();
   await page.keyboard.press('Escape');
-  await page.getByRole('tab', { name: 'Browse' }).click();
-  await expect(page).toHaveURL(/view=browse/);
   await expect(grid(page)).toHaveCount(2);
-  await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveText('Most popular');
 });
 
-test('the search box has one clear button, reachable by keyboard, and focus returns to the box', async ({
+test('a search shows as a chip: it turns the other filters off, and removing it returns to the catalogue', async ({
   page,
 }) => {
   await signedIn(page, 'clear');
-  await page.goto('/discover');
-  const box = page.getByLabel('Search by name');
-  const clear = page.getByRole('button', { name: 'Clear search' });
-  await expect(clear).toHaveCount(0);
-  await box.pressSequentially('attack on titan');
+  await page.goto(findPath('attack on titan'));
   await expect(page.getByRole('heading', { name: 'Results for “attack on titan”' })).toBeVisible();
-  // One visible control only: the stylesheet switches the browser's own cancel icon off (Chrome
-  // does not report its pseudo-element through getComputedStyle, so read the rule itself).
-  const nativeHidden = await page.evaluate(() => {
-    const walk = (rules: CSSRuleList): boolean =>
-      [...rules].some(
-        (rule) =>
-          (rule.cssText.includes('-webkit-search-cancel-button') &&
-            /display:\s*none/.test(rule.cssText)) ||
-          ('cssRules' in rule && walk((rule as CSSGroupingRule).cssRules)),
-      );
-    return [...document.styleSheets].some((sheet) => walk(sheet.cssRules));
-  });
-  expect(nativeHidden).toBe(true);
-  await page.keyboard.press('Tab');
-  await expect(clear).toBeFocused();
+  // Neither the picks nor This season show while a search does.
+  await expect(page.getByRole('region', { name: 'Picked for you' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'This season' })).toHaveCount(0);
+  // Status, genre and sort do not apply to a search, and the page says so.
+  await expect(page.getByRole('combobox', { name: 'Airing status' })).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Sort by' })).toBeDisabled();
+  await expect(genreButton(page)).toBeDisabled();
+  await expect(page.getByText(/apply when browsing/)).toBeVisible();
+
+  const chip = page.getByRole('button', { name: 'Remove filter “attack on titan”' });
+  await chip.focus();
   await page.keyboard.press('Enter');
-  await expect(box).toBeFocused();
-  await expect(box).toHaveValue('');
-  await expect(page.getByRole('heading', { name: 'Browse' })).toBeVisible();
-  await expect(clear).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'The whole catalogue' })).toBeVisible();
+  await expect(page).not.toHaveURL(/q=/);
+  await expect(grid(page)).toHaveCount(4);
+  await expect(page.getByRole('list', { name: 'Active filters' })).toHaveCount(0);
 });
 
 test('journey: the seasonal chart and its neighbours (FR-DISC-003)', async ({ page }) => {
   await signedIn(page, 'season');
-  await page.goto('/discover');
-  await page.getByRole('link', { name: 'Seasonal chart' }).click();
+  await currentSeasonIsFall2024(page);
+  await page.goto(findPath());
+  // The This season shelf has a visible way into the chart.
+  await expect(page.getByRole('list', { name: 'This season' })).toBeVisible();
+  await page.getByRole('link', { name: /^Seasonal chart/ }).click();
   await expect(page).toHaveURL(/\/discover\/season\/\d{4}\/(winter|spring|summer|fall)$/);
   await expect(page.getByRole('navigation', { name: 'Seasons' })).toBeVisible();
 
@@ -261,18 +271,18 @@ test('journey: an AniList outage is labelled and never loses what is stored (FR-
 }) => {
   await signedIn(page, 'outage');
   // Warm the catalog while the source works.
-  await page.goto('/discover?q=shingeki');
+  await page.goto(findPath('shingeki'));
   await expect(grid(page, 'Search results').first()).toBeVisible();
 
   await setAniList('down');
   // A search nobody has made yet cannot come from the reuse cache: it falls back to what is stored.
-  await page.goto('/discover?q=kyojin');
+  await page.goto(findPath('kyojin'));
   // The gateway retries with backoff and paces its requests before giving up on a source.
   await expect(page.getByText(/Showing saved results/)).toBeVisible({ timeout: 25_000 });
   await showResult(page, 'Shingeki no Kyojin');
 
   // And a search with nothing stored says the catalog is unavailable, with a way to retry.
-  await page.goto('/discover?q=nothing-stored-matches-this');
+  await page.goto(findPath('nothing-stored-matches-this'));
   await expect(page.getByRole('alert')).toContainText('temporarily unavailable', {
     timeout: 25_000,
   });
@@ -285,9 +295,9 @@ test('keyboard: a card is reachable and opens with Enter, with a visible focus r
   page,
 }) => {
   await signedIn(page, 'keyboard');
-  await page.goto('/discover');
+  await page.goto(findPath());
   await expect(grid(page)).toHaveCount(4);
-  const first = page.getByRole('link', { name: 'Dandadan' });
+  const first = page.getByRole('list', { name: 'Titles' }).getByRole('link', { name: 'Dandadan' });
   await first.focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Shift+Tab');
@@ -301,17 +311,26 @@ test('keyboard: a card is reachable and opens with Enter, with a visible focus r
   await expect(page.getByRole('heading', { level: 1, name: 'Dandadan' })).toBeVisible();
 });
 
-test('responsive: 375 px wide, nothing scrolls sideways and the cards reflow', async ({ page }) => {
+test('responsive: 375 px wide, nothing scrolls sideways on the new pages and the cards reflow', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await signedIn(page, 'mobile-discover');
-  for (const path of ['/discover', '/discover/season/2024/fall']) {
-    await page.goto(path);
-    await expect(grid(page, path === '/discover' ? 'Titles' : 'Fall 2024 titles')).toHaveCount(4);
+  const noSideScroll = async (path: string) => {
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
     expect(overflow, path).toBeLessThanOrEqual(0);
-  }
+  };
+  await page.goto(findPath());
+  await expect(grid(page)).toHaveCount(4);
+  await noSideScroll('find more');
+  await page.goto('/shelf');
+  await expect(page.getByText('Your shelf is empty.')).toBeVisible();
+  await noSideScroll('shelf');
+  await page.goto('/discover/season/2024/fall');
+  await expect(grid(page, 'Fall 2024 titles')).toHaveCount(4);
+  await noSideScroll('season chart');
   // 375 − 2 × 16 px gutters leaves room for two 150 px columns.
   const columns = await page.evaluate(
     () =>
@@ -322,12 +341,23 @@ test('responsive: 375 px wide, nothing scrolls sideways and the cards reflow', a
   expect(columns).toBe(2);
 });
 
+test('responsive: 375 px wide, On air does not scroll sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await signedIn(page, 'mobile-onair');
+  await page.goto('/on-air');
+  await expect(page.getByRole('heading', { level: 1, name: 'On air' })).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});
+
 test('performance: a list of 24 cards is on screen quickly (NFR-PERF-002 budget, on fixture data)', async ({
   page,
 }) => {
   await signedIn(page, 'perf');
   const started = Date.now();
-  await page.goto('/discover');
+  await page.goto(findPath());
   await expect(grid(page)).toHaveCount(4);
   const elapsed = Date.now() - started;
   // Doc 03 budget for search/browse is 2 s at p95. This measures one cold navigation against local
@@ -336,7 +366,7 @@ test('performance: a list of 24 cards is on screen quickly (NFR-PERF-002 budget,
 });
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`accessibility (WCAG 2.2 AA, ${scheme}): Discover, season chart and title page`, async ({
+  test(`accessibility (WCAG 2.2 AA, ${scheme}): Find more, season chart and title page`, async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: scheme });
@@ -351,36 +381,35 @@ for (const scheme of ['light', 'dark'] as const) {
       ).toEqual([]);
     };
 
-    await page.goto('/discover');
+    await currentSeasonIsFall2024(page);
+    await page.goto(findPath());
     await expect(grid(page)).toHaveCount(4);
-    await check('/discover');
+    await expect(page.getByRole('list', { name: 'This season' })).toBeVisible();
+    await check('/shelf?lens=find');
 
     // The genre menu open, and with a few genres ticked (chips on show).
     await genreButton(page).click();
     await genreOption(page, 'Action').click();
     await genreOption(page, 'Drama').click();
     await expect(page.getByRole('listbox', { name: 'Genre' })).toBeVisible();
-    await check('/discover (genre menu open)');
+    await check('/shelf?lens=find (genre menu open)');
     await page.keyboard.press('Escape');
-    await check('/discover (chips)');
+    await check('/shelf?lens=find (chips)');
 
-    await page.goto('/discover?view=for-you');
-    await expect(page.getByRole('tab', { name: 'For you', selected: true })).toBeVisible();
+    // Picked for you, with nothing to go on yet.
+    await page.goto(findPath());
     await expect(page.getByText(/Add or rate a few shows/)).toBeVisible();
-    await check('/discover (for you)');
+    await check('/shelf?lens=find (picks, no taste yet)');
 
-    await page.goto('/discover?view=browse');
-    await expect(grid(page)).toHaveCount(4);
-
-    await page.goto('/discover?q=attack');
+    await page.goto(findPath('attack'));
     await expect(grid(page, 'Search results').first()).toBeVisible();
-    await check('/discover (search)');
+    await check('/shelf?lens=find (search)');
 
     await page.goto('/discover/season/2024/fall');
     await expect(grid(page, 'Fall 2024 titles')).toHaveCount(4);
     await check('/discover/season');
 
-    await page.goto('/discover?q=attack');
+    await page.goto(findPath('attack'));
     await openResult(page, 'Shingeki no Kyojin');
     await page.getByRole('tab', { name: /^Related titles/ }).click();
     await expect(page.getByRole('heading', { level: 3, name: 'After this' })).toBeVisible();
@@ -390,8 +419,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
 test('seasons of one show are one tile; its page lists them and adds them', async ({ page }) => {
   await signedIn(page, 'tile');
-  await page.goto('/discover');
-  await page.getByLabel('Search by name').pressSequentially('hero academia');
+  await page.goto(findPath('hero academia'));
 
   // Four titles of one franchise: three seasons and a movie. One tile, not four cards.
   const summary = 'Franchise My Hero Academia 3 seasons · 1 movie, special or spin-off';
@@ -413,7 +441,7 @@ test('seasons of one show are one tile; its page lists them and adds them', asyn
 
   // Add all three seasons in one go.
   await page.getByRole('button', { name: '+ Add all 3 seasons' }).click();
-  await expect(page.getByRole('status')).toContainText('3 of 3 seasons in your library');
+  await expect(page.getByRole('status')).toContainText('3 of 3 seasons on your shelf');
 
   // Open a season: its episodes, each opening on Crunchyroll in a new tab.
   await page.getByRole('button', { name: 'Episodes of My Hero Academia', exact: true }).click();
@@ -437,10 +465,8 @@ test('seasons of one show are one tile; its page lists them and adds them', asyn
       .getByRole('button', { name: 'Watched up to episode 3: undo' }),
   ).toBeVisible();
 
-  // The library shows the same show as one tile, which opens the same page.
-  await page.goto('/library');
-  const owned = page.getByRole('link', { name: `${summary} 3 in your library` });
-  await expect(owned).toBeVisible();
-  await owned.click();
-  await expect(page.getByRole('heading', { level: 1, name: 'My Hero Academia' })).toBeVisible();
+  // The shelf does not group them: each season is a tape of its own, with its status.
+  await page.goto('/shelf');
+  await expect(page.getByRole('heading', { name: 'Up next' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^My Hero Academia( 2| 3)?, [A-Z]/ })).toHaveCount(3);
 });

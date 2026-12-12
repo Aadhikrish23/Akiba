@@ -240,6 +240,22 @@ describe('tracking and history (T16)', () => {
         expect((await progress(entry.id, { set: 26 })).body.code).toBe('PROGRESS_EXCEEDS_AIRED');
       });
 
+      it('marking an airing show Completed stops at what has aired, not the unaired total', async () => {
+        const entry = await runningShow(12, 24 * 3);
+        await sql().query(
+          `UPDATE title SET episodes_total = 12 WHERE id = (SELECT title_id FROM library_entry WHERE id = $1)`,
+          [entry.id],
+        );
+        const done = await call('patch', `/library/${entry.id}`, { status: 'completed' });
+        expect(done.body.data).toMatchObject({ status: 'completed', progress: 11 });
+        const back = await call('patch', `/library/${entry.id}`, { status: 'watching' });
+        expect(back.body.data).toMatchObject({
+          status: 'watching',
+          progress: 11,
+          episodesAired: 11,
+        });
+      });
+
       it('stops at what has aired even when the season has a known total', async () => {
         const entry = await runningShow(9, 24 * 3);
         await sql().query(

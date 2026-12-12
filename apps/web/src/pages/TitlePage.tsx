@@ -1,6 +1,7 @@
 import { ApiError } from '@akiba/api-client';
 import {
   ROLE_LABEL,
+  type EntryStatus,
   type RelationsResponse,
   type TitleCharactersResponse,
   type TitleDetailResponse,
@@ -8,6 +9,7 @@ import {
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { CoverImage } from '../components/CoverImage';
 import { PosterCard, PosterGrid } from '../components/PosterCard';
 import { ShelfPanel } from '../components/ShelfPanel';
 import { WatchButton } from '../components/WatchButton';
@@ -23,7 +25,7 @@ import {
   displayTitle,
   otherTitles,
 } from '../lib/titles';
-import { formatAirTime } from './Inbox';
+import { accountZone, formatAirTime } from '../lib/schedule';
 
 type Load =
   | { phase: 'loading' }
@@ -66,6 +68,7 @@ export function TitlePage() {
   const [relationFilter, setRelationFilter] = useState('all');
   const [castAll, setCastAll] = useState(false);
   const [synopsisOpen, setSynopsisOpen] = useState(false);
+  const [shelfStatus, setShelfStatus] = useState<EntryStatus | null>(null);
   const phone = useMediaQuery('(max-width: 639px)');
   const castFirst = phone ? CAST_FIRST_PHONE : CAST_FIRST;
 
@@ -146,8 +149,8 @@ export function TitlePage() {
         <h1 className="h-title">Title not found</h1>
         <p className="text-mute">This title does not exist, or it is not available.</p>
         <p>
-          <Link to="/discover" className="underline underline-offset-4">
-            Back to Discover
+          <Link to="/shelf?lens=find" className="underline underline-offset-4">
+            Back to Find more
           </Link>
         </p>
       </div>
@@ -192,7 +195,7 @@ export function TitlePage() {
   }
   if (title.startDate !== null) facts.push(['Started', readableDate(title.startDate)]);
   if (title.endDate !== null) facts.push(['Ended', readableDate(title.endDate)]);
-  if (title.averageScore !== null) facts.push(['Average score', `${title.averageScore} / 100`]);
+  if (title.averageScore !== null) facts.push(['Community score', `${title.averageScore} / 100`]);
   if (title.studios.length > 0) {
     facts.push([
       'Studios',
@@ -266,7 +269,7 @@ export function TitlePage() {
             <p>
               Episode {title.nextAiring.episode} airs{' '}
               <time dateTime={title.nextAiring.airsAt}>
-                {formatAirTime(title.nextAiring.airsAt, profile?.timeZone ?? 'UTC')}
+                {formatAirTime(title.nextAiring.airsAt, accountZone(profile?.timeZone).zone)}
               </time>
               .
             </p>
@@ -275,7 +278,11 @@ export function TitlePage() {
             <p className="text-mute">On a break · next episode date not announced</p>
           )}
           <div>
-            <WatchButton links={title.streamingLinks} crunchyrollUrl={title.crunchyrollUrl} />
+            <WatchButton
+              links={title.streamingLinks}
+              crunchyrollUrl={title.crunchyrollUrl}
+              again={shelfStatus === 'completed'}
+            />
           </div>
           {title.genres.length > 0 && (
             <ul aria-label="Genres" className="flex list-none flex-wrap gap-2 p-0 text-sm">
@@ -290,7 +297,7 @@ export function TitlePage() {
       </header>
 
       <div className="min-[960px]:col-start-2 min-[960px]:row-start-2">
-        <ShelfPanel key={title.id} title={title} />
+        <ShelfPanel key={title.id} title={title} onStatus={setShelfStatus} />
       </div>
 
       <div className="grid min-w-0 content-start gap-10 min-[960px]:col-start-1 min-[960px]:row-start-2">
@@ -361,7 +368,7 @@ export function TitlePage() {
                     setTab(item.id);
                   }}
                   onKeyDown={onTabKey}
-                  className="aria-selected:bg-ink aria-selected:text-paper hover:bg-raised-2 focus-visible:outline-accent min-h-11 rounded-full px-4 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 aria-selected:font-bold"
+                  className="aria-selected:bg-ink aria-selected:text-paper hover:bg-raised-2 focus-visible:outline-(--ring) min-h-11 rounded-full px-4 text-sm font-medium whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-2 aria-selected:font-bold"
                 >
                   {item.label}
                   {item.count !== null && <span className="opacity-70"> {item.count}</span>}
@@ -397,23 +404,21 @@ export function TitlePage() {
                   {(castAll ? cast.data : cast.data.slice(0, castFirst)).map((character) => (
                     <li
                       key={character.id}
-                      className="has-[:focus-visible]:outline-accent border-rule relative grid grid-cols-[48px_1fr] gap-3 border-b pb-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4"
+                      className="has-[:focus-visible]:outline-(--ring) border-rule relative grid grid-cols-[48px_1fr] gap-3 border-b pb-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4"
                     >
-                      <div className="bg-raised border-rule aspect-square overflow-hidden rounded-sm border">
-                        {character.imageUrl !== null && (
-                          <img
-                            src={character.imageUrl}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                            className="size-full object-cover"
-                          />
-                        )}
+                      <div className="bg-raised border-rule relative aspect-square overflow-hidden rounded-sm border">
+                        <CoverImage
+                          url={character.imageUrl}
+                          name={character.name}
+                          plain="cover-ph"
+                          initials
+                          note={false}
+                        />
                       </div>
                       <div className="grid content-center">
                         <Link
                           to={`/character/${character.id}`}
-                          className="font-medium focus-visible:outline-none after:absolute after:inset-0"
+                          className="-my-3 py-3 font-medium focus-visible:shadow-none focus-visible:outline-none after:absolute after:inset-0"
                         >
                           {character.name}
                         </Link>

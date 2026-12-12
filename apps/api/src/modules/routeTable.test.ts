@@ -88,7 +88,11 @@ const ENTRY_BODIES: Readonly<Record<string, object | null>> = {
 };
 
 /** Routes that act on one of the caller's notifications by ID. */
-const NOTIFICATION_ROUTES = ['DELETE /v1/inbox/:id', 'POST /v1/inbox/:id/read'];
+const NOTIFICATION_ROUTES = [
+  'DELETE /v1/inbox/:id',
+  'POST /v1/inbox/:id/read',
+  'POST /v1/inbox/:id/unread',
+];
 
 /**
  * Path parameters a private route may take. `entryId` and `id` (a notification) name the caller's

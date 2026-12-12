@@ -31,11 +31,11 @@ export function useRoll<T extends HTMLElement>(value: number | null) {
 }
 
 /**
- * Something was added to the library: a dot flies from the button to the Library tab, which then
+ * Something was added to the library: a dot flies from the button to the Shelf tab, which then
  * pulses, so the change is not a silent one in a corner the user is not looking at.
  */
 export function flyToLibrary(source: Element | null): void {
-  const target = document.querySelector<HTMLElement>('nav a[href="/library"]');
+  const target = document.querySelector<HTMLElement>('nav a[href="/shelf"]');
   if (target === null || typeof target.animate !== 'function' || reducedMotion()) return;
   const pulse = () => {
     target.animate(

@@ -1,4 +1,4 @@
-import { inboxQuerySchema } from '@akiba/shared';
+import { dismissEpisodeRequestSchema, inboxQuerySchema } from '@akiba/shared';
 import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { getAuth } from '../../middleware/auth.js';
@@ -37,6 +37,17 @@ export function createInboxRouter(options: {
 
   router.post('/inbox/read-all', ...guarded, async (_req, res) => {
     res.json(await service.markAllRead(getAuth(res).userId));
+  });
+
+  const dismissSchemas = { body: dismissEpisodeRequestSchema };
+  router.post('/inbox/episodes', ...guarded, validate(dismissSchemas), async (_req, res) => {
+    const { body } = getValidated(res, dismissSchemas);
+    res.json(await service.dismissEpisode(getAuth(res).userId, body));
+  });
+
+  router.post('/inbox/:id/unread', ...guarded, validate(idParams), async (_req, res) => {
+    const { params } = getValidated(res, idParams);
+    res.json(await service.markUnread(getAuth(res).userId, params.id));
   });
 
   router.post('/inbox/:id/read', ...guarded, validate(idParams), async (_req, res) => {

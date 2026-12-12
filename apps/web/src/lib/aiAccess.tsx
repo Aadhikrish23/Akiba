@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthContext';
  * Whether the assistant can be offered to this user, so the nav and the "Ask" buttons show only
  * what works:
  *  - `on`: the server has a model and the user turned the assistant on;
- *  - `off`: the server has a model but the user has not turned it on (a calm link to Settings);
+ *  - `off`: the server has a model but the user has not turned it on (its page offers to turn it on);
  *  - `unavailable`: no model on this server, or the status could not be read (show nothing);
  *  - `loading`: not known yet (show nothing).
  */
@@ -14,7 +14,7 @@ export type AiAccess = 'loading' | 'on' | 'off' | 'unavailable';
 
 interface AiAccessValue {
   readonly access: AiAccess;
-  /** Read the status again (after the Settings switch changes). */
+  /** Read the status again (after it is turned on or off). */
   readonly refresh: () => void;
 }
 

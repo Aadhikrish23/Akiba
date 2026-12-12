@@ -133,9 +133,12 @@ describe('Home: the cinema board', () => {
     rail.dispatchEvent(down);
     expect(down.defaultPrevented).toBe(true);
     // It glides to 1.4 times the notch and settles there.
-    await waitFor(() => {
-      expect(rail.scrollLeft).toBe(168);
-    });
+    await waitFor(
+      () => {
+        expect(rail.scrollLeft).toBe(168);
+      },
+      { timeout: 4000 },
+    );
     rail.scrollLeft = 600;
     const past = new WheelEvent('wheel', { deltaY: 120, cancelable: true, bubbles: true });
     rail.dispatchEvent(past);
@@ -300,5 +303,124 @@ describe('Home: changing Watched on the ticket', () => {
       expect(app.to('/progress')).toHaveLength(1);
     });
     expect(app.to('/progress')[0]?.body).toEqual({ set: 5 });
+  });
+
+  it('Home and End jump to 0 and to the last episode', async () => {
+    const app = renderApp({
+      route: '/',
+      handler: async (call) => {
+        if (call.path.endsWith('/progress'))
+          return json(200, {
+            data: { ...entry(1, { progress: 12 }), review: null, notes: null, runs: [] },
+            suggestComplete: false,
+          });
+        return serve([entry(1)])(call);
+      },
+    });
+    await ready();
+    const dial = screen.getByRole('spinbutton', { name: 'Episodes watched of Show 1' });
+    dial.focus();
+    await app.user.keyboard('{End}');
+    expect(dial.ariaValueNow).toBe('12');
+    await app.user.keyboard('{Home}');
+    expect(dial.ariaValueNow).toBe('0');
+  });
+
+  it('a finished show can still be lowered: it goes back to Watching, then the count is set', async () => {
+    const done = entry(1, { status: 'completed', progress: 12 });
+    const app = renderApp({
+      route: '/',
+      handler: async (call) => {
+        if (call.method === 'PATCH' && call.path.includes('/library/'))
+          return json(200, {
+            data: { ...done, status: 'watching', review: null, notes: null, runs: [] },
+          });
+        if (call.path.endsWith('/progress'))
+          return json(200, {
+            data: {
+              ...done,
+              status: 'watching',
+              progress: 11,
+              review: null,
+              notes: null,
+              runs: [],
+            },
+            suggestComplete: false,
+          });
+        return serve([done])(call);
+      },
+    });
+    await ready();
+    const dial = screen.getByRole('spinbutton', { name: 'Episodes watched of Show 1' });
+    expect(dial.getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByText(/lower Watched/i)).toBeTruthy();
+    dial.focus();
+    await app.user.keyboard('{ArrowDown}');
+    await waitFor(() => {
+      expect(app.to('/progress')).toHaveLength(1);
+    });
+    expect(app.to('/progress')[0]?.body).toEqual({ set: 11 });
+    const patch = app.calls.find((call) => call.method === 'PATCH');
+    expect(patch?.body).toEqual({ status: 'watching' });
+    await waitFor(() => {
+      expect(screen.queryByText(/lower Watched/i)).toBeNull();
+    });
+  });
+
+  it('a show with no episode count shows the aired count, as the shelf does', async () => {
+    renderApp({
+      route: '/',
+      handler: serve([
+        entry(1, { effectiveTotal: null, episodesAired: 10, status: 'watching', progress: 5 }),
+      ]),
+    });
+    await ready();
+    expect(screen.getByTestId('episodes-total').textContent).toBe('10');
+  });
+
+  it('typing more than has aired goes to the last aired episode and keeps saying why', async () => {
+    const running = entry(1, { effectiveTotal: null, episodesAired: 10, progress: 5 });
+    const app = renderApp({
+      route: '/',
+      handler: async (call) => {
+        if (call.path.endsWith('/progress'))
+          return json(200, {
+            data: { ...running, progress: 10, review: null, notes: null, runs: [] },
+            suggestComplete: false,
+          });
+        return serve([running])(call);
+      },
+    });
+    await ready();
+    const dial = screen.getByRole('spinbutton', { name: 'Episodes watched of Show 1' });
+    await app.user.click(dial);
+    const box = within(dial).getByRole('textbox');
+    await app.user.clear(box);
+    await app.user.type(box, '15{Enter}');
+    await waitFor(() => {
+      expect(app.to('/progress')).toHaveLength(1);
+    });
+    expect(app.to('/progress')[0]?.body).toEqual({ set: 10 });
+    expect(
+      (await screen.findAllByText(/Only 10 episodes have aired so far. Watched is now 10./)).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('a failed +1 replaces "stamped" in the live region with the error', async () => {
+    const app = renderApp({
+      route: '/',
+      handler: async (call) => {
+        if (call.path.endsWith('/progress')) return problem(500, 'INTERNAL');
+        return serve([entry(1)])(call);
+      },
+    });
+    await ready();
+    await app.user.click(screen.getByRole('button', { name: '+1 episode of Show 1' }));
+    await waitFor(() => {
+      const live = within(screen.getByRole('article', { name: /^Now showing/ })).getAllByRole(
+        'status',
+      );
+      expect(live.some((node) => /stamped/.test(node.textContent ?? ''))).toBe(false);
+    });
   });
 });

@@ -141,7 +141,7 @@ function Episodes({
 /**
  * A show's page (doc 08 §3): all its seasons with their episodes, the movies, specials and
  * spin-offs, and what you can do with each: add it to the library, mark where you are, open it on a
- * streaming service. Opened from the show's tile in Discover and the Library.
+ * streaming service. Opened from the show's tile on the Shelf.
  */
 export function FranchisePage() {
   const { franchiseId = '' } = useParams();
@@ -385,12 +385,11 @@ export function FranchisePage() {
                   </option>
                 ))}
               </select>
-              <span className="text-mute text-sm">or add the seasons you want below</span>
             </div>
           ) : (
             <p role="status" className="max-w-xl">
               <b className="font-display text-3xl font-extrabold">{inLibrary.length}</b> of{' '}
-              {seasons.length} seasons in your library ·{' '}
+              {seasons.length} seasons on your shelf ·{' '}
               <b className="font-display text-3xl font-extrabold">{watchedCount}</b> of{' '}
               {totalEpisodes} episodes watched
             </p>
@@ -601,7 +600,7 @@ function TitleBlock({
               onChange={(event) => {
                 onStatus(event.target.value as EntryStatus);
               }}
-              className="border-rule bg-raised text-ink h-10 rounded-full border-[1.5px] px-3 text-sm font-bold disabled:opacity-50"
+              className="border-rule bg-raised text-ink h-11 rounded-full border-[1.5px] px-3 text-sm font-bold disabled:opacity-50"
             >
               {ENTRY_STATUSES.map((value) => (
                 <option key={value} value={value}>

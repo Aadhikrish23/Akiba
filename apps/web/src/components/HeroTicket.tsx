@@ -1,6 +1,7 @@
 import type { LibraryEntry, LibraryEntryDetail } from '@akiba/shared';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { Link } from 'react-router';
+import { useCover } from '../lib/cover';
 import { tearStub, useRoll } from '../lib/motion';
 import { useEntryProgress } from '../lib/progress';
 import { stockFor } from '../lib/stock';
@@ -31,13 +32,34 @@ export function HeroTicket({
   const stub = useRef<HTMLDivElement>(null);
   const roll = useRoll<HTMLSpanElement>(track.progress);
   const press = useRef<{ x: number; y: number; torn: boolean } | null>(null);
+  const cover = useCover(entry.title.coverUrl);
+  /** The count shown while the progress track is being dragged; saved once on release. */
+  const [scrub, setScrub] = useState<number | null>(null);
+  const scrubbing = useRef(false);
 
   const total = entry.effectiveTotal;
+  // Shown by the same rule as the shelf: the catalogue's count, else what has aired so far.
+  const shownTotal = total ?? entry.episodesAired;
   const ceiling = track.limit;
+  const shown = scrub ?? track.progress;
   const fraction =
-    ceiling === null || ceiling === 0 ? 0.4 : Math.min(1, track.progress / (total ?? ceiling));
+    ceiling === null || ceiling === 0 ? 0.4 : Math.min(1, shown / (total ?? ceiling));
   const done = track.status === 'completed' || (total !== null && track.progress >= total);
   const next = track.progress + 1;
+
+  // A failed change must not leave "Episode 7 stamped." for a screen reader to trust.
+  const { error: failure } = track;
+  useEffect(() => {
+    if (failure !== null) setSaid(failure);
+  }, [failure]);
+
+  const scrubTo = (event: PointerEvent<HTMLDivElement>) => {
+    if (ceiling === null || ceiling === 0) return null;
+    const box = event.currentTarget.getBoundingClientRect();
+    if (box.width === 0) return null;
+    const share = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
+    return Math.round(share * ceiling);
+  };
 
   const onPlus = () => {
     if (!track.canAdvance) return;
@@ -77,10 +99,19 @@ export function HeroTicket({
       >
         <div className="hticket__main">
           <div className="hticket__cover">
-            {entry.title.coverUrl === null ? (
-              <span aria-hidden="true">{name}</span>
+            {cover.failed ? (
+              <div className="poster__plain" aria-hidden="true">
+                <span className="poster__plain-name">{name}</span>
+                <span className="poster__plain-note">No cover</span>
+              </div>
             ) : (
-              <img src={entry.title.coverUrl} alt="" decoding="async" />
+              <img
+                key={cover.attempt}
+                src={entry.title.coverUrl ?? undefined}
+                alt=""
+                decoding="async"
+                onError={cover.onError}
+              />
             )}
           </div>
           <div className="hticket__info">
@@ -107,10 +138,9 @@ export function HeroTicket({
                 <small>Watched</small>
                 <b>
                   <NumberDial
-                    value={track.progress}
+                    value={shown}
                     label={`Episodes watched of ${name}`}
                     max={ceiling ?? undefined}
-                    disabled={track.status === 'completed'}
                     onCommit={(value) => {
                       if (value !== null) void track.setTo(value);
                     }}
@@ -119,14 +149,18 @@ export function HeroTicket({
               </div>
               <div>
                 <small>Episodes</small>
-                <b data-testid="episodes-total">{total ?? '?'}</b>
+                <b data-testid="episodes-total">{shownTotal ?? '?'}</b>
               </div>
               <div>
                 <small>Next up</small>
                 <b>{nextUp}</b>
               </div>
             </div>
-            <p className="hticket__tip">Drag, scroll or tap Watched to change it</p>
+            <p className="hticket__tip">
+              {done
+                ? 'Finished. Lower Watched to reopen it'
+                : 'Drag, scroll or tap Watched to change it'}
+            </p>
             <div
               role="progressbar"
               aria-label={`Progress in ${name}`}
@@ -134,6 +168,32 @@ export function HeroTicket({
               aria-valuemax={total ?? undefined}
               aria-valuenow={track.progress}
               className="hticket__track"
+              data-no-drag=""
+              data-scrub={scrub !== null || undefined}
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                const value = scrubTo(event);
+                if (value === null) return;
+                scrubbing.current = true;
+                event.currentTarget.setPointerCapture?.(event.pointerId);
+                setScrub(Math.min(value, track.limit ?? value));
+              }}
+              onPointerMove={(event) => {
+                if (!scrubbing.current) return;
+                const value = scrubTo(event);
+                if (value !== null) setScrub(Math.min(value, track.limit ?? value));
+              }}
+              onPointerUp={(event) => {
+                if (!scrubbing.current) return;
+                scrubbing.current = false;
+                const value = scrubTo(event) ?? scrub;
+                setScrub(null);
+                if (value !== null) void track.setTo(Math.min(value, track.limit ?? value));
+              }}
+              onPointerCancel={() => {
+                scrubbing.current = false;
+                setScrub(null);
+              }}
             >
               <div style={{ width: `${fraction * 100}%` }} />
             </div>

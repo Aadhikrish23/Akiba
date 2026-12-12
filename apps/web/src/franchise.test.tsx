@@ -288,7 +288,7 @@ describe('The franchise page: a show in your library', () => {
     // Already in the library: no "add all".
     expect(screen.queryByRole('button', { name: /Add all/ })).toBeNull();
     const status = screen.getByRole('status', { name: '' });
-    expect(status.textContent).toMatch(/3 of 3 seasons in your library/);
+    expect(status.textContent).toMatch(/3 of 3 seasons on your shelf/);
     expect(status.textContent).toMatch(/12 of 15 episodes watched/);
   });
 

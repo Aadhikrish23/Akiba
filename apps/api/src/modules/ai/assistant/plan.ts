@@ -11,7 +11,15 @@ import { z } from 'zod';
  * the user wrote it. The server resolves it; the model never supplies a database id.
  */
 /** Which part of the shelf summary a question is about; unset means all of it. */
-export const STATS_FOCI = ['counts', 'rating', 'hours', 'backlog', 'taste'] as const;
+export const STATS_FOCI = [
+  'counts',
+  'rating',
+  'hours',
+  'backlog',
+  'taste',
+  'mostLeft',
+  'topRated',
+] as const;
 export type StatsFocus = (typeof STATS_FOCI)[number];
 
 const title = z.string().trim().min(1).max(100);

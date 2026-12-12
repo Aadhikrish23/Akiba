@@ -162,9 +162,9 @@ describe('Assistant: entry points (the floating Ask button)', () => {
   it('sits above the phone tab bar, so it never covers it, and at the corner on a wide screen', async () => {
     renderApp({ route: '/library', handler: server({ assistant: true }) });
     const ask = await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 });
-    // 88px plus the safe area at the bottom of a phone: clear of the tab bar. In the shell, the
+    // 80px plus the safe area at the bottom of a phone: clear of the tab bar. In the shell, the
     // page keeps room below its content so the button never hides the last row.
-    expect(ask.className).toContain('bottom-[calc(88px+env(safe-area-inset-bottom))]');
+    expect(ask.className).toContain('bottom-[calc(80px+env(safe-area-inset-bottom))]');
     expect(ask.className).toContain('min-[880px]:bottom-8');
     const nav = screen.getByRole('navigation', { name: 'Main' });
     expect(nav.className).toContain('bottom-0');
@@ -179,29 +179,28 @@ describe('Assistant: entry points (the floating Ask button)', () => {
 
   it.each([
     ['/', 'What should I watch tonight?'],
-    ['/discover', 'What should I watch tonight?'],
-    ['/library', ''],
+    ['/shelf', 'What should I watch tonight?'],
+    ['/on-air', ''],
     ['/settings', ''],
-  ] as const)('opens the assistant from %s with the question ready: %j', async (route, prompt) => {
-    const app = renderApp({ route, handler: server({ assistant: true }) });
-    await app.user.click(
-      await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 }),
-    );
-    await screen.findByRole('heading', { name: 'Assistant' });
-    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe(
-      prompt,
-    );
-  });
+  ] as const)(
+    'opens the assistant from %s with the question as a hint: %j',
+    async (route, prompt) => {
+      const app = renderApp({ route, handler: server({ assistant: true }) });
+      await app.user.click(
+        await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 }),
+      );
+      await screen.findByRole('heading', { name: 'Assistant' });
+      // The suggestion is only a hint in the empty box, never text to clear.
+      const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
+      expect(box.value).toBe('');
+      expect(box.placeholder).toBe(prompt === '' ? 'Type a message…' : prompt);
+    },
+  );
 
-  it('shows nothing, and no "Turn on AI features" link, when it is available but off: Settings has the switch', async () => {
-    renderApp({ route: '/', handler: server({ assistant: false }) });
-    await screen.findByRole('heading', { name: /Welcome/ });
-    await waitFor(() => {
-      expect(screen.queryByRole('link', { name: 'Turn on AI features' })).toBeNull();
-    });
-    expect(screen.queryByRole('link', { name: 'Ask the assistant' })).toBeNull();
-    const nav = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(nav).queryByRole('link', { name: 'Assistant' })).toBeNull();
+  it('still shows the button when the assistant is off: its page is where it gets turned on', async () => {
+    renderApp({ route: '/shelf', handler: server({ assistant: false }) });
+    const ask = await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 });
+    expect(ask.getAttribute('href')).toBe('/assistant');
   });
 
   it('shows nothing about it when no model is set up on the server', async () => {
@@ -224,11 +223,83 @@ describe('Assistant: entry points (the floating Ask button)', () => {
     expect(await violations(app.container)).toEqual([]);
   });
 
-  it('explains on the page itself when it is off or not set up', async () => {
-    const off = renderApp({ route: '/assistant', handler: server({ assistant: false }) });
+  it('turns the assistant on in place, for the policy version shown', async () => {
+    let assistant = false;
+    const rest = server();
+    const app = renderApp({
+      route: '/assistant',
+      handler: (call) => {
+        if (call.path.endsWith('/me/ai-consent')) {
+          if (call.method === 'PUT') assistant = (call.body as { assistant: boolean }).assistant;
+          return json(200, {
+            data: {
+              features: { recommendations: true, assistant },
+              acceptedPolicyVersion: 2,
+              policy: { version: 2, items: ['What is never sent: reviews and notes.'] },
+              available: true,
+            },
+          });
+        }
+        if (call.path.endsWith('/ai/status')) return json(200, status(assistant));
+        return rest(call);
+      },
+    });
     expect(await screen.findByText(/The assistant is off/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Turn on AI features in Settings/ })).toBeTruthy();
-    expect(await violations(off.container)).toEqual([]);
+    expect(screen.queryByRole('link', { name: /Settings/ })).toBeNull();
+    // The policy sits behind a disclosure.
+    const what = await screen.findByText('What the AI sees');
+    expect(what.closest('details')?.textContent).toContain('What is never sent');
+    expect(what.closest('details')?.open).toBe(false);
+    expect(await violations(app.container)).toEqual([]);
+    await app.user.click(screen.getByRole('button', { name: 'Turn on assistant' }));
+    expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
+    expect(app.calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      recommendations: true,
+      assistant: true,
+      policyVersion: 2,
+    });
+  });
+
+  it('turns the assistant off from the chat, after a confirm that says chats are deleted', async () => {
+    let assistant = true;
+    const rest = server();
+    const app = await openAssistant((call) => {
+      if (call.path.endsWith('/me/ai-consent')) {
+        if (call.method === 'PUT') assistant = (call.body as { assistant: boolean }).assistant;
+        return json(200, {
+          data: {
+            features: { recommendations: false, assistant },
+            acceptedPolicyVersion: 2,
+            policy: { version: 2, items: ['What is never sent: reviews and notes.'] },
+            available: true,
+          },
+        });
+      }
+      if (call.path.endsWith('/ai/status')) return json(200, status(assistant));
+      return rest(call);
+    });
+    const trigger = await screen.findByRole('button', { name: 'Turn off assistant' });
+    await app.user.click(trigger);
+    expect(screen.getByText(/deletes your chats/)).toBeTruthy();
+    // The safe choice has the keyboard; Esc backs out and returns it to the button.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep it on' }));
+    await app.user.keyboard('{Escape}');
+    expect(screen.queryByText(/deletes your chats/)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Turn off assistant' }));
+    expect(app.calls.some((c) => c.method === 'PUT')).toBe(false);
+
+    await app.user.click(screen.getByRole('button', { name: 'Turn off assistant' }));
+    expect(await violations(app.container)).toEqual([]);
+    await app.user.click(screen.getByRole('button', { name: 'Turn off' }));
+    expect(await screen.findByRole('button', { name: 'Turn on assistant' })).toBeTruthy();
+    expect(app.calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      recommendations: false,
+      assistant: false,
+      policyVersion: 2,
+    });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Assistant' }));
+    });
   });
 });
 
@@ -289,7 +360,7 @@ describe('Assistant: chat', () => {
     const app = await openAssistant(
       server({ chat: () => json(200, chatBody(message(61, 'assistant', 'Hi there.'))) }),
     );
-    expect(screen.getByText('Standing by')).toBeTruthy();
+    expect(screen.getByText('Ready')).toBeTruthy();
     // Nothing to clear yet.
     expect(screen.getByRole('button', { name: 'Clear' }).hasAttribute('disabled')).toBe(true);
     await send(app, 'hello');
@@ -392,6 +463,36 @@ describe('Assistant: chat', () => {
     expect(chosen.textContent).toContain('TV · 2024');
   });
 
+  it('sends a clean, labelled name for one of several entries that share a name', async () => {
+    const part = (n: number, romaji: string, year: number) => ({
+      ...card(n),
+      titleRomaji: romaji,
+      titleEnglish: null,
+      titleNative: 'ミニ',
+      seasonYear: year,
+    });
+    const shared = [part(2, 'Magic ●● Mini', 2023), part(3, 'Magic ●● Mini Part 2', 2025)].map(
+      (c) => ({ ...c, titleEnglish: 'Magic Mini Anime' }),
+    );
+    const app = renderApp({
+      route: '/assistant',
+      handler: server({
+        chat: () =>
+          json(
+            200,
+            chatBody(
+              message(61, 'assistant', 'Which one?', { cards: shared, clarify: true }),
+              'add magic mini',
+            ),
+          ),
+      }),
+    });
+    await app.user.type(await screen.findByLabelText('Message'), 'add magic mini{Enter}');
+    await app.user.click(await screen.findByRole('button', { name: /Part 2/ }));
+    const body = app.to('/ai/chat')[1]?.body as { message: string } | undefined;
+    expect(body?.message).toBe('Magic Mini Anime (Part 2, 2025)');
+  });
+
   it('shows a thinking indicator while waiting', async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
@@ -414,7 +515,7 @@ describe('Assistant: chat', () => {
     release();
     expect(await screen.findByText('Done thinking.')).toBeTruthy();
     expect(screen.queryByRole('status', { name: 'The assistant is working' })).toBeNull();
-    expect(screen.getByText('Standing by')).toBeTruthy();
+    expect(screen.getByText('Ready')).toBeTruthy();
   });
 
   it('quota error has no Retry, says so plainly, and keeps what was typed', async () => {
@@ -523,13 +624,16 @@ describe('Assistant: proposals', () => {
         actionCall: (call) =>
           call.path.endsWith('/confirm')
             ? json(200, { data: action('confirmed', { undoableUntil: NEXT_DAY }) })
-            : json(200, { data: action('undone') }),
+            : json(200, { data: action('undone', { steps: [step('done')] }) }),
       }),
     );
     await send(app, 'Rate Pick 1 8');
     await app.user.click(await screen.findByRole('button', { name: 'Confirm' }));
     const applied = await screen.findByRole('region', { name: 'Change applied' });
-    expect(within(applied).getByText('Applied to your list.')).toBeTruthy();
+    expect(within(applied).getByText('Applied to your shelf.')).toBeTruthy();
+    expect(within(applied).getByText('(done)')).toBeTruthy();
+    // The log column may shrink below its content, so long words wrap instead of widening it.
+    expect(screen.getByRole('log').className).toContain('grid-cols-[minmax(0,1fr)]');
     expect(within(applied).getByText(/You can undo this until/)).toBeTruthy();
     expect(within(applied).queryByRole('button', { name: 'Confirm' })).toBeNull();
     // The keyboard lands on the card heading, not nowhere.
@@ -541,8 +645,10 @@ describe('Assistant: proposals', () => {
 
     await app.user.click(within(applied).getByRole('button', { name: 'Undo' }));
     const undone = await screen.findByRole('region', { name: 'Change undone' });
-    expect(within(undone).getByText(/Your list is back as it was/)).toBeTruthy();
+    expect(within(undone).getByText(/Your shelf is back as it was/)).toBeTruthy();
     expect(within(undone).queryByRole('button', { name: 'Undo' })).toBeNull();
+    // An undone change is no longer "done".
+    expect(within(undone).queryByText('(done)')).toBeNull();
     expect(app.calls.filter((c) => c.path.includes('/ai/actions/')).map((c) => c.path)).toEqual([
       `/v1/ai/actions/${id(50)}/confirm`,
       `/v1/ai/actions/${id(50)}/undo`,
@@ -757,7 +863,7 @@ describe('Assistant: round 2 fixes', () => {
   it('a remove proposal says Remove, and an overdue proposal shows Expired by itself', async () => {
     const remove = {
       ...action('proposed'),
-      steps: [{ ...step(), tool: 'remove', description: 'Remove Pick 1 from your list' }],
+      steps: [{ ...step(), tool: 'remove', description: 'Remove Pick 1 from your shelf' }],
     };
     const app = await openAssistant(
       server({
@@ -861,18 +967,17 @@ describe('Assistant: fan-test round fixes', () => {
     expect(screen.getAllByRole('article')).toHaveLength(4);
   });
 
-  it('selects the prefilled question so the first typed text replaces it', async () => {
-    const app = renderApp({ route: '/discover', handler: server() });
+  it('shows the suggested question as a placeholder, so typing starts clean', async () => {
+    const app = renderApp({ route: '/shelf', handler: server() });
     await app.user.click(
       await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 }),
     );
     const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
-    expect(box.value).toBe('What should I watch tonight?');
+    expect(box.value).toBe('');
+    expect(box.placeholder).toBe('What should I watch tonight?');
     await waitFor(() => {
       expect(document.activeElement).toBe(box);
     });
-    expect(box.selectionStart).toBe(0);
-    expect(box.selectionEnd).toBe(box.value.length);
     await app.user.keyboard('Show my backlog');
     expect(box.value).toBe('Show my backlog');
   });
@@ -966,40 +1071,3 @@ function gatedAction() {
   });
   return { gate, release: () => release() };
 }
-
-describe('Settings: assistant switch', () => {
-  it('turns the assistant on for the policy version shown, keeping the other switch as it was', async () => {
-    let assistant = false;
-    const app = renderApp({
-      route: '/settings',
-      handler: signedInHandler({}, (call) => {
-        if (call.path.endsWith('/me/ai-consent')) {
-          if (call.method === 'PUT') assistant = (call.body as { assistant: boolean }).assistant;
-          return json(200, {
-            data: {
-              features: { recommendations: true, assistant },
-              acceptedPolicyVersion: 2,
-              policy: { version: 2, items: ['What is never sent: reviews and notes.'] },
-              available: true,
-            },
-          });
-        }
-        if (call.path.endsWith('/ai/status')) return json(200, status(assistant));
-        return problem(404, 'NOT_FOUND');
-      }),
-    });
-    const toggle = await screen.findByRole('checkbox', { name: /Turn on the assistant/ });
-    await app.user.click(toggle);
-    expect(await screen.findByText('Saved. The assistant is on.')).toBeTruthy();
-    expect(app.calls.find((c) => c.method === 'PUT')?.body).toEqual({
-      recommendations: true,
-      assistant: true,
-      policyVersion: 2,
-    });
-    // The shell re-reads the status, so the corner button appears without a reload.
-    expect(
-      await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 }),
-    ).toBeTruthy();
-    expect(await violations(app.container)).toEqual([]);
-  });
-});

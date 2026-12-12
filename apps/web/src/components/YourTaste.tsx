@@ -69,21 +69,24 @@ export function YourTaste() {
   const { client } = useAuth();
   const [taste, setTaste] = useState<Taste | null>(null);
   const [shown, setShown] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
+    setFailed(false);
     client.library
       .taste()
       .then((result) => {
         if (live) setTaste(result);
       })
       .catch(() => {
-        /* Leave the section out. */
+        if (live) setFailed(true);
       });
     return () => {
       live = false;
     };
-  }, [client]);
+  }, [client, attempt]);
 
   // The shape grows in when the section first comes into view.
   const [node, setNode] = useState<HTMLElement | null>(null);
@@ -108,7 +111,29 @@ export function YourTaste() {
     };
   }, [node]);
 
-  if (taste === null) return null;
+  if (failed) {
+    return (
+      <section aria-labelledby="taste-heading" className="taste">
+        <h2 id="taste-heading" className="h-section">
+          Your taste
+        </h2>
+        <p role="status" className="text-mute">
+          Your taste could not be loaded just now.{' '}
+          <button
+            type="button"
+            className="underline underline-offset-4"
+            onClick={() => {
+              setAttempt((value) => value + 1);
+            }}
+          >
+            Try again
+          </button>
+        </p>
+      </section>
+    );
+  }
+  // Its room is kept while it loads, so nothing under it jumps when it arrives.
+  if (taste === null) return <section className="taste taste--wait" aria-hidden="true" />;
   const top = taste.genres[0];
   const ready = taste.enough && taste.genres.length >= 3 && top !== undefined;
 
@@ -128,13 +153,20 @@ export function YourTaste() {
         )}
       </h2>
       {!ready ? (
-        <p className="text-mute max-w-[52ch]">
-          Watch or finish a few more shows and this fills in: the genres you lean to, your most
-          watched studio and your favourites.{' '}
-          <Link to="/discover" className="underline underline-offset-4">
-            Find something to watch
+        <div className="taste-empty">
+          <svg viewBox="0 0 120 120" aria-hidden="true" className="taste-empty__art">
+            <polygon points="60,10 103,35 103,85 60,110 17,85 17,35" />
+            <polygon points="60,35 81,47 81,73 60,85 39,73 39,47" />
+            <path d="M60 60V10M60 60l43-25M60 60l43 25M60 60v50M60 60 17 85M60 60 17 35" />
+          </svg>
+          <p className="taste-empty__text">
+            Watch or finish a few shows and this fills in with the genres you lean to, your most
+            watched studio and your top rated.
+          </p>
+          <Link to="/shelf?lens=find" className="shelf-cta">
+            Find more
           </Link>
-        </p>
+        </div>
       ) : (
         <div className="taste__grid">
           <Radar genres={taste.genres} />

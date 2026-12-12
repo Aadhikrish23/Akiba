@@ -1,45 +1,8 @@
 import type { TitleCard } from '@akiba/shared';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties } from 'react';
 import { stockFor } from '../lib/stock';
 
 type Glow = CSSProperties & { '--c1': string; '--c2': string };
-
-/**
- * Two colours from a cover, read from an 8×8 copy of it. A separate image asks for the cover with
- * CORS, so the visible images never depend on the CDN allowing it; any failure keeps the fallback.
- */
-function useCoverColours(url: string | null, fallback: string): [string, string] {
-  const [colours, setColours] = useState<[string, string]>([fallback, fallback]);
-  useEffect(() => {
-    // OffscreenCanvas is in every browser Akiba supports (and absent from test DOMs, which skip this).
-    if (url === null || typeof OffscreenCanvas === 'undefined') return;
-    let live = true;
-    const probe = new Image();
-    probe.crossOrigin = 'anonymous';
-    probe.decoding = 'async';
-    probe.onload = () => {
-      try {
-        const pen = new OffscreenCanvas(8, 8).getContext('2d', { willReadFrequently: true });
-        if (pen === null) return;
-        pen.drawImage(probe, 0, 0, 8, 8);
-        const d = pen.getImageData(0, 0, 8, 8).data;
-        const at = (x: number, y: number) => {
-          const k = 4 * (y * 8 + x);
-          return `rgb(${d[k] ?? 0} ${d[k + 1] ?? 0} ${d[k + 2] ?? 0})`;
-        };
-        if (live) setColours([at(5, 1), at(2, 6)]);
-      } catch {
-        // A cover without CORS taints the canvas: keep the fallback.
-      }
-    };
-    probe.src = url;
-    return () => {
-      live = false;
-      probe.onload = null;
-    };
-  }, [url]);
-  return colours;
-}
 
 /**
  * The featured show's screen behind its ticket. Nothing is stretched past its own resolution: a
@@ -48,8 +11,10 @@ function useCoverColours(url: string | null, fallback: string): [string, string]
  * alive; all motion stops under reduced motion.
  */
 export function CinemaBackdrop({ title, reduced }: { title: TitleCard; reduced: boolean }) {
-  // AniList's dominant colour is there at once; the sampled pair replaces it when it loads.
-  const [c1, c2] = useCoverColours(title.coverUrl, title.coverColor ?? stockFor(title));
+  // AniList's dominant colour (or the stock one) and a deeper shade of it. The cover is never read
+  // back through a canvas: asking the CDN for it with CORS made the browser fail the visible covers.
+  const c1 = title.coverColor ?? stockFor(title);
+  const c2 = `color-mix(in oklab, ${c1} 72%, black)`;
   const node = useRef<HTMLDivElement>(null);
 
   // The poster leans a little towards the pointer.

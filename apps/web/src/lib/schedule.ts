@@ -43,6 +43,28 @@ export function safeZone(zone: string | undefined): string {
   }
 }
 
+/** The time zone this browser runs in (UTC when it will not say). */
+export function browserZone(): string {
+  try {
+    return safeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  } catch {
+    return 'UTC';
+  }
+}
+
+/**
+ * The zone times are shown in: the account's own. An account still on the default (UTC) has not
+ * chosen one, so the browser's zone is used instead; `fromBrowser` says so, so the page can name it.
+ */
+export function accountZone(zone: string | undefined): { zone: string; fromBrowser: boolean } {
+  const own = safeZone(zone);
+  if (own === 'UTC' || own === 'Etc/UTC') {
+    const local = browserZone();
+    if (local !== 'UTC' && local !== 'Etc/UTC') return { zone: local, fromBrowser: true };
+  }
+  return { zone: own, fromBrowser: false };
+}
+
 export function addDays(date: CalendarDate, days: number): CalendarDate {
   const moved = new Date(Date.UTC(date.y, date.m - 1, date.d + days));
   return { y: moved.getUTCFullYear(), m: moved.getUTCMonth() + 1, d: moved.getUTCDate() };
@@ -167,7 +189,7 @@ export type WeekLoad =
  */
 export function useSchedule(start: CalendarDate, weeks: number) {
   const { client, profile } = useAuth();
-  const zone = safeZone(profile?.timeZone);
+  const { zone } = accountZone(profile?.timeZone);
   const [load, setLoad] = useState<WeekLoad>({ phase: 'loading' });
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [attempt, setAttempt] = useState(0);
@@ -217,7 +239,38 @@ export function useSchedule(start: CalendarDate, weeks: number) {
 /** The week that is `offset` weeks from this one (Home's strip uses offset 0). */
 export function useWeekSchedule(offset: number) {
   const { profile } = useAuth();
-  const zone = safeZone(profile?.timeZone);
+  const { zone } = accountZone(profile?.timeZone);
   const monday = useMemo(() => mondayOf(new Date(), zone, offset), [zone, offset]);
   return useSchedule(monday, 1);
+}
+
+/** "Fri, 20 Nov, 23:00 JST": the airing time in the reader's own time zone (doc 08, FR-NOTE). */
+export function formatAirTime(iso: string, zone: string): string {
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: zone,
+      timeZoneName: 'short',
+    });
+  } catch {
+    return new Date(iso).toISOString();
+  }
+}
+
+/** "Sun 8:00 PM": a short air time for a line of text, in `zone`. */
+export function formatAirShort(iso: string, zone: string): string {
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      weekday: 'short',
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZone: zone,
+    });
+  } catch {
+    return new Date(iso).toISOString();
+  }
 }

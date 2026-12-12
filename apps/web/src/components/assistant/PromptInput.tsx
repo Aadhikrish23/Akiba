@@ -11,6 +11,7 @@ export function PromptInput({
   busy,
   inputRef,
   inputId,
+  suggestion,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -18,6 +19,8 @@ export function PromptInput({
   busy: boolean;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   inputId: string;
+  /** A question to show in the empty box as a hint (the Ask button from Home or Shelf). */
+  suggestion?: string;
 }) {
   const [shortened, setShortened] = useState(false);
 
@@ -85,14 +88,14 @@ export function PromptInput({
           onKeyDown={onKey}
           aria-busy={busy}
           aria-describedby={`${inputId}-hint`}
-          placeholder={busy ? 'Working on it…' : 'Type a message…'}
+          placeholder={busy ? 'Working on it…' : (suggestion ?? 'Type a message…')}
           className="text-ink placeholder:text-mute max-h-[150px] min-h-[38px] min-w-0 flex-1 resize-none bg-transparent py-[7px] text-base"
         />
         <button
           type="submit"
           aria-label="Send"
           disabled={busy || value.trim() === ''}
-          className="ui-btn bg-accent text-on-accent mt-0.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full font-bold disabled:cursor-not-allowed disabled:opacity-50"
+          className="ui-btn bg-accent text-on-accent mt-0.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full font-bold disabled:bg-raised-2 disabled:text-mute disabled:border-rule disabled:cursor-not-allowed border border-transparent"
         >
           <span aria-hidden="true">↵</span>
         </button>

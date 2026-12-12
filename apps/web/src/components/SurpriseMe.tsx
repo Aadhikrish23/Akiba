@@ -37,13 +37,15 @@ function Poster({ item, win }: { item: Recommendation; win: boolean }) {
  * quota. A reel of posters stops on it and a ticket prints; keeping the ticket adds the show to
  * Plan to watch.
  */
-export function SurpriseMe() {
+export function SurpriseMe({ unavailable = false }: { unavailable?: boolean }) {
   const { client } = useAuth();
   const [mood, setMood] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [spin, setSpin] = useState<Spin>({ phase: 'loading' });
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [saving, setSaving] = useState(false);
+  /** The last ticket kept: said again on the page once the dialog is closed. */
+  const [lastKept, setLastKept] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const reel = useRef<HTMLDivElement>(null);
@@ -79,8 +81,13 @@ export function SurpriseMe() {
         });
         return;
       }
-      const others = left.filter((item) => item.title.id !== last.current);
-      const pick = any(others.length > 0 ? others : left);
+      // Series first: a one-episode film is a poor "surprise" unless nothing else is left.
+      const series = left.filter(
+        (item) => item.title.format !== 'MOVIE' && item.title.episodesTotal !== 1,
+      );
+      const from = series.length > 0 ? series : left;
+      const others = from.filter((item) => item.title.id !== last.current);
+      const pick = any(others.length > 0 ? others : from);
       last.current = pick.title.id;
       setSpin({
         phase: reducedMotion() ? 'landed' : 'rolling',
@@ -148,6 +155,7 @@ export function SurpriseMe() {
       await client.library.add(item.title.id, 'planned');
       flyToLibrary(button);
       setKept((current) => new Set(current).add(item.title.id));
+      setLastKept(displayTitle(item.title));
     } catch (error) {
       setProblem(describeError(error).message);
     } finally {
@@ -182,6 +190,8 @@ export function SurpriseMe() {
       <button
         type="button"
         className="box-office__go"
+        disabled={unavailable}
+        aria-describedby={unavailable ? 'surprise-off' : undefined}
         onClick={() => {
           setOpen(true);
           void roll();
@@ -189,6 +199,19 @@ export function SurpriseMe() {
       >
         Print me a ticket
       </button>
+      {unavailable && (
+        <p id="surprise-off" className="text-sm">
+          Surprise me needs a connection, and Akiba cannot be reached right now.
+        </p>
+      )}
+      {lastKept !== null && !open && (
+        <p role="status" className="box-office__kept">
+          Kept: {lastKept} is in Plan to watch.{' '}
+          <Link to="/shelf" className="underline underline-offset-4">
+            See it on your Shelf
+          </Link>
+        </p>
+      )}
 
       {open && (
         <dialog ref={dialog} className="surprise" aria-label="Your surprise pick" onClose={close}>
@@ -216,10 +239,18 @@ export function SurpriseMe() {
                         {displayTitle(spin.pick.title)}
                       </Link>
                     </h3>
-                    <p className="text-sm">{spin.pick.reason}</p>
+                    <p className="text-sm">
+                      {/* The picks for a mood are asked for by genre, so this is why it fits. */}
+                      {mood === null
+                        ? spin.pick.reason
+                        : `It fits your ${mood} mood: ${mood} is one of its genres. ${spin.pick.reason}`}
+                    </p>
                     {kept.has(spin.pick.title.id) ? (
-                      <p role="status" className="font-bold">
-                        Kept. It is in Plan to watch.
+                      <p role="status" className="box-office__kept">
+                        Kept. It is in Plan to watch.{' '}
+                        <Link to="/shelf" className="underline underline-offset-4">
+                          See it on your Shelf
+                        </Link>
                       </p>
                     ) : (
                       <button

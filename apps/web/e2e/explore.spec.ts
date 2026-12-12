@@ -13,7 +13,7 @@ test.beforeEach(async () => {
 });
 
 async function openAttackOnTitan(page: Page): Promise<void> {
-  await page.goto('/discover?q=attack%20on%20titan');
+  await page.goto('/shelf?lens=find&q=attack%20on%20titan');
   await openResult(page, 'Shingeki no Kyojin');
   await expect(page.getByRole('heading', { level: 1, name: 'Shingeki no Kyojin' })).toBeVisible();
   await expect(page.getByRole('list', { name: 'Characters' })).toBeVisible();
@@ -63,7 +63,7 @@ test('journey: title → franchise, with my status on each entry (FR-EXP-001, FR
   await signedIn(page, 'franchise');
   await openAttackOnTitan(page);
   await page.getByLabel('Status').selectOption('watching');
-  await page.getByRole('button', { name: 'Add to library' }).click();
+  await page.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(page.getByRole('heading', { name: 'On your shelf' })).toBeVisible();
 
   await page.getByRole('link', { name: 'See the whole franchise' }).click();
@@ -72,7 +72,7 @@ test('journey: title → franchise, with my status on each entry (FR-EXP-001, FR
   // `count()` does not wait: let the page load first, then count.
   await expect(rows.first()).toBeVisible();
   expect(await rows.count()).toBeGreaterThan(1);
-  await expect(page.getByRole('status')).toContainText(/1 of \d+ seasons in your library/);
+  await expect(page.getByRole('status')).toContainText(/1 of \d+ seasons on your shelf/);
   // The one I added says so, and has no Add button; the others offer one.
   const mine = rows.filter({ hasText: 'Watching' });
   await expect(mine).toHaveCount(1);

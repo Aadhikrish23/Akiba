@@ -51,7 +51,11 @@ describe('Surprise me', () => {
     await app.user.click(go);
     const box = await screen.findByRole('dialog', { name: 'Your surprise pick' });
     expect(await within(box).findByRole('link', { name: 'Lucky One' })).toBeTruthy();
-    expect(within(box).getByText('Because you rated Frieren 9.')).toBeTruthy();
+    expect(
+      within(box).getByText(
+        'It fits your Drama mood: Drama is one of its genres. Because you rated Frieren 9.',
+      ),
+    ).toBeTruthy();
     const asked = app.to('/ai/recommendations')[0]!.search;
     expect(asked).toContain('mode=surprise');
     expect(asked).toContain('genre=Drama');
@@ -59,6 +63,20 @@ describe('Surprise me', () => {
     expect(await within(box).findByRole('alert')).toBeTruthy();
     await app.user.click(within(box).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: 'Your surprise pick' })).toBeNull();
+  });
+
+  it('says why the pick fits the mood even when the reason already names that genre', async () => {
+    const app = renderApp({
+      route: '/',
+      handler: server(() => picks([{ ...pick, reason: 'Same genres: Comedy, Action.' }])),
+    });
+    await app.user.click(await screen.findByRole('button', { name: 'Comedy' }));
+    await app.user.click(screen.getByRole('button', { name: 'Print me a ticket' }));
+    expect(
+      await screen.findByText(
+        'It fits your Comedy mood: Comedy is one of its genres. Same genres: Comedy, Action.',
+      ),
+    ).toBeTruthy();
   });
 
   it('says what to do when there is not enough to go on', async () => {

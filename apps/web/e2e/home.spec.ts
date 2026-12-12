@@ -86,6 +86,10 @@ test('the mouse wheel over the rail scrolls it sideways, not the page', async ({
   await page.goto('/');
   await expect(board(page)).toHaveCount(4);
   const rail = page.locator('.cine-rail');
+  // The rail starts low on the first screen, under the tab bar: bring it to the middle first.
+  await rail.evaluate((el) => {
+    el.scrollIntoView({ block: 'center' });
+  });
   const at = await centre(page, rail);
   await page.mouse.move(at.x, at.y);
   const pageBefore = await page.evaluate(() => window.scrollY);

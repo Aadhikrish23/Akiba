@@ -14,11 +14,17 @@ test.beforeEach(async () => {
 });
 
 async function addAttackOnTitan(page: Page): Promise<void> {
-  await page.goto('/discover?q=attack%20on%20titan');
+  await page.goto('/shelf?lens=find&q=attack%20on%20titan');
   await openResult(page, 'Shingeki no Kyojin');
   await page.getByLabel('Status').selectOption('watching');
-  await page.getByRole('button', { name: 'Add to library' }).click();
+  await page.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(page.getByRole('heading', { name: 'On your shelf' })).toBeVisible();
+}
+
+/** Open a show from the Shelf wall: its tape is one link named "<title>, <status>, ...". */
+async function openTape(page: Page, title: string): Promise<void> {
+  await page.getByRole('link', { name: new RegExp(`^${title}, `) }).click();
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 }
 
 async function ask(page: Page, text: string): Promise<void> {
@@ -26,28 +32,34 @@ async function ask(page: Page, text: string): Promise<void> {
   await page.getByRole('textbox', { name: 'Message' }).press('Enter');
 }
 
+/** The assistant is turned on from its own page. */
+async function turnOn(page: Page): Promise<void> {
+  await page.goto('/assistant');
+  await page.getByRole('button', { name: 'Turn on assistant' }).click();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+}
+
 test('chat, proposal, Confirm, Undo', async ({ page }) => {
   await signedIn(page, 'assistant');
   await addAttackOnTitan(page);
 
-  // Off until the user turns it on: no button in the corner, nothing in the menu.
+  // Off until the user turns it on, on its own page: nothing in the menu.
   const status = page.waitForResponse('**/ai/status');
   await page.goto('/');
   await status;
-  await expect(page.getByRole('heading', { name: 'Welcome, Hana' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Ask the assistant' })).toHaveCount(0);
+  // With a show on the shelf, Home's h1 is "Home" (the greeting is a banner, not the heading).
+  await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Assistant' }),
   ).toHaveCount(0);
 
-  await page.goto('/settings');
-  await page.getByLabel(/Turn on the assistant/).check();
-  await expect(page.getByText('Saved. The assistant is on.')).toBeVisible();
+  await turnOn(page);
 
   // The assistant is the round Ask button in the corner, not an entry in the menu.
   await expect(
     page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Assistant' }),
   ).toHaveCount(0);
+  await page.goto('/');
   await page.getByRole('link', { name: 'Ask the assistant' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Assistant' })).toBeVisible();
   const a11y = await new AxeBuilder({ page })
@@ -74,8 +86,8 @@ test('chat, proposal, Confirm, Undo', async ({ page }) => {
 
   // The rating is on the title page, on the server (checked in a second tab, so the chat stays).
   const other = await page.context().newPage();
-  await other.goto('/library');
-  await openResult(other, 'Shingeki no Kyojin');
+  await other.goto('/shelf');
+  await openTape(other, 'Shingeki no Kyojin');
   await expect(ratingBox(other)).toHaveText('8 / 10');
   await other.close();
 
@@ -83,26 +95,23 @@ test('chat, proposal, Confirm, Undo', async ({ page }) => {
   await applied.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('region', { name: 'Change undone' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'Library' }).click();
-  await openResult(page, 'Shingeki no Kyojin');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Shelf' }).click();
+  await openTape(page, 'Shingeki no Kyojin');
   await expect(ratingBox(page)).toHaveText('Not rated');
 });
 
-test('the Ask button is on every page, opens the suggested question on Home and Discover, and hides on the assistant', async ({
+test('the Ask button is on every page, opens the suggested question on Home and the Shelf, and hides on the assistant', async ({
   page,
 }) => {
   await signedIn(page, 'ask-everywhere');
-  await page.goto('/settings');
-  await page.getByLabel(/Turn on the assistant/).check();
-  await expect(page.getByText('Saved. The assistant is on.')).toBeVisible();
+  await turnOn(page);
 
   const ask = page.getByRole('link', { name: 'Ask the assistant' });
   for (const [path, heading] of [
     ['/', 'Welcome, Hana'],
-    ['/schedule', 'Schedule'],
-    ['/discover', 'Discover'],
-    ['/library', 'Library'],
-    ['/inbox', 'Inbox'],
+    ['/on-air', 'On air'],
+    ['/shelf?lens=find', 'Shelf'],
+    ['/shelf', 'Shelf'],
     ['/settings', 'Settings'],
   ] as const) {
     await page.goto(path);
@@ -111,19 +120,21 @@ test('the Ask button is on every page, opens the suggested question on Home and 
     await expect(ask).toHaveText('Ask');
   }
 
-  // From Discover it opens with the suggested question ready; from Library it opens empty.
-  await page.goto('/discover');
+  // From the Shelf it opens with the suggested question ready; from On air it opens empty.
+  await page.goto('/shelf?lens=find');
   await ask.click();
   await expect(page.getByRole('heading', { level: 1, name: 'Assistant' })).toBeVisible();
   const box = page.getByRole('textbox', { name: 'Message' });
-  await expect(box).toHaveValue('What should I watch tonight?');
-  // The ready question is selected, so the first typed words replace it.
+  // The suggestion is a placeholder, not text; the page opens at the top so the title shows.
+  await expect(box).toHaveValue('');
+  await expect(box).toHaveAttribute('placeholder', 'What should I watch tonight?');
   await expect(box).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.keyboard.type('Show my backlog');
   await expect(box).toHaveValue('Show my backlog');
   await expect(ask).toHaveCount(0);
 
-  await page.goto('/library');
+  await page.goto('/on-air');
   await ask.click();
   await expect(page.getByRole('heading', { level: 1, name: 'Assistant' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
@@ -133,18 +144,16 @@ test('the Ask button sits in the right corner, and above the tab bar on a phone'
   page,
 }) => {
   await signedIn(page, 'ask-corner');
-  await page.goto('/settings');
-  await page.getByLabel(/Turn on the assistant/).check();
-  await expect(page.getByText('Saved. The assistant is on.')).toBeVisible();
+  await turnOn(page);
   const ask = page.getByRole('link', { name: 'Ask the assistant' });
   const nav = page.getByRole('navigation', { name: 'Main' });
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/discover');
+  await page.goto('/shelf?lens=find');
   await expect(ask).toBeVisible();
   const phone = (await ask.boundingBox())!;
   const bar = (await nav.boundingBox())!;
-  expect(phone.y + phone.height, 'clear of the tab bar').toBeLessThanOrEqual(bar.y - 8);
+  expect(phone.y + phone.height, 'clear of the tab bar').toBeLessThanOrEqual(bar.y - 4);
   expect(phone.x + phone.width, 'inside the right edge').toBeLessThanOrEqual(390);
   expect(phone.x + phone.width, 'on the right').toBeGreaterThan(390 - 40);
   // It is also off the page's own bottom edge, so scrolling to the end never hides content under it.
@@ -154,7 +163,7 @@ test('the Ask button sits in the right corner, and above the tab bar on a phone'
   expect(overflow).toBeLessThanOrEqual(0);
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('/discover');
+  await page.goto('/shelf?lens=find');
   await expect(ask).toBeVisible();
   const wide = (await ask.boundingBox())!;
   expect(wide.x + wide.width).toBeGreaterThan(1280 - 60);

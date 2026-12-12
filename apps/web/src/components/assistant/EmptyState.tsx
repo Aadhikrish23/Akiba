@@ -6,7 +6,7 @@ export const QUESTION_PROMPTS = [
   'What airs next?',
 ] as const;
 
-export const CHANGE_PROMPTS = ['Add Frieren to my list', 'Rate Attack on Titan 9'] as const;
+export const CHANGE_PROMPTS = ['Add Frieren to my shelf', 'Rate Attack on Titan 9'] as const;
 
 /** The empty log: one heading and a ruled list of prompt lines. */
 export function EmptyState({

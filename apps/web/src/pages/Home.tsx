@@ -51,6 +51,16 @@ export function HomePage() {
           <h1 className="sr-only">Home</h1>
           <HomeBoard entries={entries} greeting={greeting} />
         </>
+      ) : entries === null && error === null ? (
+        // The cinema's room is kept while the list loads, so nothing below it jumps when it arrives.
+        <div className="cine" aria-busy="true">
+          <h1 className="sr-only">Home</h1>
+          <div className="cine-hero" data-loading="true" />
+          <div className="cine-rail cine-rail--wait" aria-hidden="true" />
+          <p role="status" className="sr-only">
+            Loading…
+          </p>
+        </div>
       ) : (
         <div className="home-pad grid grid-cols-[minmax(0,1fr)] gap-4 pt-7">
           <h1 className="h-page">
@@ -74,20 +84,15 @@ export function HomePage() {
                 </div>
               </div>
             )}
-            {entries === null && error === null && (
-              <p role="status" aria-busy="true" className="text-mute">
-                Loading…
-              </p>
-            )}
             {entries !== null && entries.length === 0 && (
               <p className="text-mute">
                 Nothing in progress.{' '}
-                <Link to="/discover" className="underline underline-offset-4">
+                <Link to="/shelf?lens=find" className="underline underline-offset-4">
                   Find something to watch
                 </Link>
                 , or look at your{' '}
-                <Link to="/library" className="underline underline-offset-4">
-                  library
+                <Link to="/shelf" className="underline underline-offset-4">
+                  shelf
                 </Link>
                 .
               </p>
@@ -97,7 +102,7 @@ export function HomePage() {
       )}
       <div className="home-pad grid grid-cols-[minmax(0,1fr)] gap-14">
         <AiringBar />
-        <SurpriseMe />
+        <SurpriseMe unavailable={error !== null} />
         <YourTaste />
       </div>
     </div>

@@ -102,6 +102,13 @@ export function createImportRouter(options: {
     res.json(body);
   });
 
+  router.post('/me/import/:id/cancel', ...priv, async (req, res) => {
+    const body: ImportJobResponse = {
+      data: await service.cancel(getAuth(res).userId, String(req.params['id'])),
+    };
+    res.json(body);
+  });
+
   router.get('/me/import/:id/report.csv', ...priv, async (req, res) => {
     const csv = await service.report(getAuth(res).userId, String(req.params['id']));
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
