@@ -62,25 +62,25 @@ test('chat, proposal, Confirm, Undo', async ({ page }) => {
 
   // Chat words never confirm anything.
   await ask(page, 'yes');
-  await expect(page.getByText(/Typing does not apply anything/)).toBeVisible();
+  await expect(page.getByText(/Typing does not apply it/)).toBeVisible();
   await expect(proposal).toBeVisible();
 
   await proposal.getByRole('button', { name: 'Confirm' }).click();
   const applied = page.getByRole('region', { name: 'Change applied' });
   await expect(applied).toBeVisible();
   await expect(applied.getByRole('button', { name: 'Undo' })).toBeVisible();
+  // After Confirm the keyboard is in the message box, not on the card's heading.
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
 
-  // The rating is on the title page, on the server.
-  await page.getByRole('link', { name: 'Library' }).click();
-  await openResult(page, 'Shingeki no Kyojin');
-  await expect(ratingBox(page)).toHaveText('8 / 10');
+  // The rating is on the title page, on the server (checked in a second tab, so the chat stays).
+  const other = await page.context().newPage();
+  await other.goto('/library');
+  await openResult(other, 'Shingeki no Kyojin');
+  await expect(ratingBox(other)).toHaveText('8 / 10');
+  await other.close();
 
-  // The proposal is still there after leaving the page, and can be undone.
-  await page.getByRole('link', { name: 'Ask the assistant' }).click();
-  await page.getByRole('button', { name: /^Rate Shingeki no Kyojin 8/ }).click();
-  const again = page.getByRole('region', { name: 'Change applied' });
-  await expect(again).toBeVisible();
-  await again.getByRole('button', { name: 'Undo' }).click();
+  // Undo from the same chat: there is no list of earlier chats to come back to.
+  await applied.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByRole('region', { name: 'Change undone' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Library' }).click();
@@ -115,9 +115,12 @@ test('the Ask button is on every page, opens the suggested question on Home and 
   await page.goto('/discover');
   await ask.click();
   await expect(page.getByRole('heading', { level: 1, name: 'Assistant' })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(
-    'What should I watch tonight?',
-  );
+  const box = page.getByRole('textbox', { name: 'Message' });
+  await expect(box).toHaveValue('What should I watch tonight?');
+  // The ready question is selected, so the first typed words replace it.
+  await expect(box).toBeFocused();
+  await page.keyboard.type('Show my backlog');
+  await expect(box).toHaveValue('Show my backlog');
   await expect(ask).toHaveCount(0);
 
   await page.goto('/library');

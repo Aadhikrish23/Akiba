@@ -124,6 +124,8 @@ const AI_ROUTES = [
   'POST /v1/ai/actions/:id/undo',
   'POST /v1/ai/chat',
   'POST /v1/ai/recommendations/dismiss',
+  // Takes a message id: the cross-user 404 is attacked in assistant.test.ts (failure reports).
+  'POST /v1/ai/report',
   'PUT /v1/me/ai-consent',
 ];
 

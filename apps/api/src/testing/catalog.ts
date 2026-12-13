@@ -1,6 +1,7 @@
 import request from 'supertest';
 import type { DbClient } from '../db/index.js';
 import { createLogger } from '../lib/logger.js';
+import type { ErrorReporter } from '../lib/errorReport.js';
 import { createAiModule, type AiModule, type ModelProvider } from '../modules/ai/index.js';
 import { loadAiConfig } from '../modules/ai/config.js';
 import { createAccountModule } from '../modules/account/index.js';
@@ -91,6 +92,8 @@ export async function buildCatalogTestApp(options: {
     readonly env?: Record<string, string>;
     /** The AI module's clock (proposal expiry, the undo window); the library keeps the real one. */
     readonly now?: () => Date;
+    /** Receives the error reports the assistant makes (default: none). */
+    readonly reporter?: ErrorReporter;
   };
 }): Promise<CatalogTestApp> {
   const time = new ManualTime();
@@ -143,6 +146,7 @@ export async function buildCatalogTestApp(options: {
         authenticated: auth.authenticated,
         rateLimitStore: context.rateLimitStore,
         provider: options.ai?.provider,
+        ...(options.ai?.reporter === undefined ? {} : { reporter: options.ai.reporter }),
         ...(options.ai?.now === undefined ? {} : { now: options.ai.now }),
         library: libraryModule.service,
         // The assistant searches the same catalogue the titles routes serve.

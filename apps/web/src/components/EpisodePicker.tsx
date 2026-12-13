@@ -95,6 +95,8 @@ function PickerDialog({
     choose(Number(draft));
   };
 
+  const flick = useRef<{ y: number; at: number } | null>(null);
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape') {
       event.stopPropagation();
@@ -131,6 +133,22 @@ function PickerDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         onKeyDown={onKeyDown}
+        onTouchStart={(event) => {
+          const touch = event.touches[0];
+          // Only from the top of the sheet: a flick inside a scrolled list is just scrolling.
+          flick.current =
+            touch === undefined || event.currentTarget.scrollTop > 0
+              ? null
+              : { y: touch.clientY, at: event.timeStamp };
+        }}
+        onTouchEnd={(event) => {
+          const from = flick.current;
+          const touch = event.changedTouches[0];
+          flick.current = null;
+          if (from === null || touch === undefined) return;
+          const distance = touch.clientY - from.y;
+          if (distance > 60 && distance / Math.max(1, event.timeStamp - from.at) > 0.4) onClose();
+        }}
       >
         <h2 id={titleId} className="picker__title">
           You are up to episode…

@@ -20,10 +20,10 @@ export const entrySelect = (userId: string) =>
     title: {
       select: {
         ...cardSelect(userId),
-        // The newest airing row, to work out how many episodes have aired (see `episodesAired`).
+        // The newest airing rows, to work out how many episodes have aired (see `episodesAired`).
         airingEpisodes: {
           orderBy: { episodeNumber: 'desc' },
-          take: 1,
+          take: AIRING_ROWS_FOR_COUNT,
           select: { episodeNumber: true, airsAt: true },
         },
       },
@@ -38,18 +38,24 @@ const iso = (value: Date | null): string | null => (value === null ? null : valu
 export const effectiveTotal = (override: number | null, source: number | null): number | null =>
   override ?? source;
 
+/** How many of a show's newest airing rows are read to count what has aired. */
+export const AIRING_ROWS_FOR_COUNT = 6;
+
 /**
- * How many episodes of a running show have aired, from its newest airing row: that row's episode
- * once its time has passed, the one before it while it is still to come. Null for a title that is
- * not releasing or that has no airing row (nothing to go on).
+ * How many episodes of a running show have aired, from its newest airing rows (newest first): the
+ * episode of the first row whose time has passed. If every row read is still to come, the episode
+ * before the oldest of them. Null for a title that is not releasing or that has no airing row
+ * (nothing to go on).
  */
 export function episodesAired(
   title: { status: string; airingEpisodes: readonly { episodeNumber: number; airsAt: Date }[] },
   at: Date,
 ): number | null {
-  const newest = title.airingEpisodes[0];
-  if (title.status !== 'releasing' || newest === undefined) return null;
-  return newest.airsAt <= at ? newest.episodeNumber : Math.max(0, newest.episodeNumber - 1);
+  const rows = title.airingEpisodes;
+  const oldest = rows[rows.length - 1];
+  if (title.status !== 'releasing' || oldest === undefined) return null;
+  const aired = rows.find((row) => row.airsAt <= at);
+  return aired !== undefined ? aired.episodeNumber : Math.max(0, oldest.episodeNumber - 1);
 }
 
 export function toEntry(row: EntryRow, at: Date = new Date()): LibraryEntry {

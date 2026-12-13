@@ -33,6 +33,8 @@ export interface CompletionRequest {
   /** 0 by default: the features here want repeatable output. */
   readonly temperature?: number;
   readonly tools?: readonly ToolDef[];
+  /** Ask the provider to answer with one JSON object (providers that support it enforce it). */
+  readonly json?: boolean;
   /** Aborts the call (client went away, server shutting down). */
   readonly signal?: AbortSignal;
 }

@@ -1,11 +1,13 @@
 import type { LibraryEntry } from '@akiba/shared';
 import type { ReactElement } from 'react';
 import { Link } from 'react-router';
+import { useRoll } from '../lib/motion';
 import { useEntryProgress } from '../lib/progress';
 import { ENTRY_LABEL, displayTitle, metaLine } from '../lib/titles';
 import { stockFor } from '../lib/stock';
 import { CoverTick } from './CoverTick';
 import { useCountPicker } from './EpisodePicker';
+import { Finished } from './Finished';
 import { Button, Notice } from './ui';
 
 /** A 4 px bar on a track that is visible on its own (doc 08 §6: the track has contrast). */
@@ -48,9 +50,12 @@ type Tracked = ReturnType<typeof useEntryProgress>;
 
 /** `16 / 28` in the display face, tabular figures (doc 08 §8); the first number is editable. */
 export function EpisodeCount({ track, input }: { track: Tracked; input: ReactElement }) {
+  const roll = useRoll<HTMLSpanElement>(track.progress);
   return (
     <span className="font-display text-2xl font-bold tabular-nums" data-testid="episode-count">
-      {input}
+      <span ref={roll} className="inline-block">
+        {input}
+      </span>
       <span className="text-mute"> / {countCeiling(track)}</span>
     </span>
   );
@@ -99,6 +104,7 @@ export function PlusOne({ entry, name }: { entry: LibraryEntry; name: string }) 
         label={`Progress in ${name}`}
       />
       {track.error !== null && <Notice tone="error">{track.error}</Notice>}
+      {track.finished && <Finished name={name} />}
       {track.suggest && (
         <div
           role="status"

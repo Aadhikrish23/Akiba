@@ -16,6 +16,16 @@ import { purgeAiData } from './retention.js';
  */
 
 const fake = createFakeProvider();
+const reports: {
+  level: string;
+  message: string;
+  tags?: Record<string, string>;
+  extra?: Record<string, unknown>;
+}[] = [];
+const reporter = {
+  enabled: true,
+  report: (event: (typeof reports)[number]) => void reports.push(event),
+};
 let clock = new Date('2026-12-05T12:00:00Z');
 const advance = (ms: number): void => {
   clock = new Date(clock.getTime() + ms);
@@ -32,7 +42,12 @@ describe('assistant', () => {
     testDb = await createTestDatabase();
     t = await buildCatalogTestApp({
       db: testDb.db.client,
-      ai: { provider: fake, env: { AI_DAILY_REQUESTS_PER_USER: '8' }, now: () => clock },
+      ai: {
+        provider: fake,
+        env: { AI_DAILY_REQUESTS_PER_USER: '8' },
+        now: () => clock,
+        reporter,
+      },
     });
     bare = await buildCatalogTestApp({ db: testDb.db.client });
   });
@@ -42,6 +57,7 @@ describe('assistant', () => {
   beforeEach(async () => {
     await testDb.reset();
     fake.reset();
+    reports.length = 0;
     clock = new Date('2026-12-05T12:00:00Z');
   });
 
@@ -208,7 +224,7 @@ describe('assistant', () => {
       const user = await signedIn('quota');
       for (let i = 0; i < 8; i += 1) {
         fake.enqueue(plan([], `ok ${i}`));
-        expect((await chat(user.auth, `hi ${i}`)).status).toBe(200);
+        expect((await chat(user.auth, `question number ${i}`)).status).toBe(200);
       }
       const before = (await sql(`SELECT count(*)::int AS n FROM ai_message`)).rows[0].n;
       const refused = await chat(user.auth, 'one more');
@@ -245,7 +261,7 @@ describe('assistant', () => {
     it('makes one model call per turn at low temperature, asking for strict JSON', async () => {
       const user = await signedIn('one-call');
       fake.enqueue(plan([], 'Hello!'));
-      const res = await chat(user.auth, 'hi there');
+      const res = await chat(user.auth, 'recommend a mood');
       expect(res.body.data.message.content).toBe('Hello!');
       expect(res.body.data.message.aiWritten).toBe(true);
       expect(fake.calls).toHaveLength(1);
@@ -257,7 +273,7 @@ describe('assistant', () => {
     it('repairs one invalid answer, and falls back to a plain reply after a second', async () => {
       const user = await signedIn('repair');
       fake.enqueue('this is prose', plan([], 'Fixed.'));
-      const repaired = await chat(user.auth, 'hi');
+      const repaired = await chat(user.auth, 'anything new?');
       expect(repaired.body.data.message.content).toBe('Fixed.');
       expect(fake.calls).toHaveLength(2);
       // Both calls were counted against the allowance.
@@ -267,7 +283,9 @@ describe('assistant', () => {
       fake.enqueue('prose', '{"calls":[{"tool":"nope"}]}');
       const failed = await chat(user.auth, 'again');
       expect(failed.status).toBe(200);
-      expect(failed.body.data.message.content).toMatch(/did not understand/i);
+      expect(failed.body.data.message.content).toBe(
+        'I could not work that out. Try saying it another way.',
+      );
       expect(failed.body.data.message.actions).toEqual([]);
       expect(failed.body.data.message.aiWritten).toBe(false);
     });
@@ -275,7 +293,7 @@ describe('assistant', () => {
     it('apologises when the provider fails, and does not charge for the call that never answered', async () => {
       const user = await signedIn('provider-down');
       fake.enqueue({ fail: 'unavailable' });
-      const res = await chat(user.auth, 'hello');
+      const res = await chat(user.auth, 'anything airing?');
       expect(res.status).toBe(200);
       expect(res.body.data.message.content).toMatch(/could not reach/i);
       expect((await t.ai.usage.status(user.userId)).used).toBe(0);
@@ -291,8 +309,61 @@ describe('assistant', () => {
       fake.enqueue(plan([{ tool: 'confirm', id }]), plan([{ tool: 'confirm', id }]));
       // Not a bare "yes" (code answers that): this one reaches the model.
       const second = await chat(user.auth, 'confirm it for me', proposed.body.data.conversationId);
-      expect(second.body.data.message.content).toMatch(/did not understand/i);
+      expect(second.body.data.message.content).toMatch(/could not work that out/i);
       expect((await entryOf(user.userId, frieren))?.status).toBe('planned');
+    });
+  });
+
+  // ── failures and reports ─────────────────────────────────────────────────────
+
+  describe('failure reports', () => {
+    it('marks an unusable model answer as failed and reports only technical facts', async () => {
+      const user = await signedIn('failed-reply');
+      fake.enqueue('not json at all', 'still not json');
+      const res = await chat(user.auth, 'tell me my secret plan');
+      expect(res.body.data.message.failed).toBe(true);
+      const sent = reports.find((r) => r.tags?.kind === 'invalid');
+      expect(sent).toBeDefined();
+      expect(JSON.stringify(sent)).not.toContain('secret plan');
+    });
+
+    it('sends the question and reply only when the user reports, and only for their own reply', async () => {
+      const user = await signedIn('reporter');
+      const other = await signedIn('someone-else');
+      fake.enqueue(plan([{ tool: 'stats' }]));
+      const res = await chat(user.auth, 'how many shows have i got');
+      const id = res.body.data.message.id as string;
+      const denied = await request(t.app)
+        .post('/v1/ai/report')
+        .set('Authorization', other.auth)
+        .send({ messageId: id });
+      expect(denied.status).toBe(404);
+      expect(reports.some((r) => r.tags?.kind === 'user_report')).toBe(false);
+      const ok = await request(t.app)
+        .post('/v1/ai/report')
+        .set('Authorization', user.auth)
+        .send({ messageId: id, note: 'wrong count' });
+      expect(ok.status).toBe(204);
+      const sent = reports.find((r) => r.tags?.kind === 'user_report');
+      expect(sent?.extra).toMatchObject({
+        question: 'how many shows have i got',
+        note: 'wrong count',
+      });
+    });
+  });
+
+  describe('the plan cache', () => {
+    it('answers the same read question again without a new model call or allowance', async () => {
+      const user = await signedIn('cache');
+      fake.enqueue(plan([{ tool: 'stats' }]));
+      const first = await chat(user.auth, 'how many shows do i have');
+      expect(first.status).toBe(200);
+      const used = (await t.ai.usage.status(user.userId)).used;
+      // Nothing is queued for the second turn: a model call would fail it.
+      const second = await chat(user.auth, 'how many shows do i have');
+      expect(second.status).toBe(200);
+      expect(second.body.data.message.failed).toBe(false);
+      expect((await t.ai.usage.status(user.userId)).used).toBe(used);
     });
   });
 
@@ -416,7 +487,7 @@ describe('assistant', () => {
       const text: string = res.body.data.message.content;
       expect(text).toContain('24 episodes');
       expect(text).toContain('Comedy');
-      expect(text).toContain('On your shelf: Watching, episode 3/24, rated 8/10');
+      expect(text).toContain('You have watched 3 of 24 episodes (Watching), rated 8/10');
       expect(res.body.data.message.cards.map((card: { id: string }) => card.id)).toEqual([id]);
     });
 
@@ -499,6 +570,23 @@ describe('assistant', () => {
       expect(res.body.data.message.content).toContain('more than one title');
       expect(res.body.data.message.cards).toHaveLength(2);
     });
+
+    it('marks a reply clarify when two titles tie', async () => {
+      const user = await signedIn('clarify');
+      const a = await addTitle('Gate One');
+      const b = await addTitle('Gate One Extra');
+      await shelve(user.userId, a);
+      await shelve(user.userId, b);
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'gate', rating: 9 }]));
+      const res = await chat(user.auth, 'rate gate 9');
+      expect(res.body.data.message.clarify).toBe(true);
+      expect(res.body.data.message.cards).toHaveLength(2);
+      const real = await addTitle('Solo Show');
+      await shelve(user.userId, real);
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'Solo Show', rating: 8 }]));
+      const plain = await chat(user.auth, 'rate solo 8');
+      expect(plain.body.data.message.clarify).toBe(false);
+    });
   });
 
   // ── writes are proposals ─────────────────────────────────────────────────────
@@ -540,7 +628,7 @@ describe('assistant', () => {
         'remove',
         'add_to_library',
       ]);
-      expect(res.body.data.message.content).toContain('Nothing changes until you press Confirm');
+      expect(res.body.data.message.content).toContain('Press Confirm to apply');
       // Nothing moved.
       expect(await eventTypes(user.userId)).toEqual(before);
       for (const id of [a, b, c, d, e]) {
@@ -637,7 +725,7 @@ describe('assistant', () => {
         const reply = await chat(user.auth, text, conversationId);
         expect(reply.status).toBe(200);
         expect(reply.body.data.message.actions).toEqual([]);
-        expect(reply.body.data.message.content).toMatch(/press Confirm/);
+        expect(reply.body.data.message.content).toMatch(/press Confirm/i);
         expect(reply.body.data.message.aiWritten).toBe(false);
       }
       // A change is waiting, so the model is not asked (and cannot plan it a second time).
@@ -649,13 +737,14 @@ describe('assistant', () => {
       expect((await entryOf(user.userId, id))?.removed_at).toBeNull();
     });
 
-    it('hands "yes" to the model when no change is waiting', async () => {
+    it('answers "yes" with nothing waiting in code: no model call, no quota', async () => {
       const user = await signedIn('yes-nothing');
-      fake.enqueue(plan([], 'Shall I show your backlog?'), plan([], 'Here you go.'));
-      const first = await chat(user.auth, 'hi');
-      const reply = await chat(user.auth, 'yes', first.body.data.conversationId);
-      expect(reply.body.data.message.content).toBe('Here you go.');
-      expect(fake.calls).toHaveLength(2);
+      const first = await chat(user.auth, 'yes');
+      expect(first.body.data.message.content).toBe('Nothing is waiting to confirm.');
+      const again = await chat(user.auth, 'ok', first.body.data.conversationId);
+      expect(again.body.data.message.content).toBe('Nothing is waiting to confirm.');
+      expect(fake.calls).toHaveLength(0);
+      expect((await t.ai.usage.status(user.userId)).used).toBe(0);
     });
 
     it('cancel leaves the library alone and cannot be confirmed afterwards', async () => {
@@ -730,7 +819,7 @@ describe('assistant', () => {
       await shelve(user.userId, other, { status: 'watching', rating: 6 });
       fake.enqueue(
         plan([
-          { tool: 'set_progress', title: 'Finished Show', episode: 5 },
+          { tool: 'set_progress', title: 'Finished Show', episode: 12 },
           { tool: 'set_rating', title: 'Rated Show', rating: 6 },
           { tool: 'set_status', title: 'Rated Show', status: 'watching' },
           { tool: 'add_to_library', title: 'Rated Show', status: 'planned' },
@@ -740,11 +829,36 @@ describe('assistant', () => {
       const res = await chat(user.auth, 'whatever');
       expect(res.body.data.message.actions).toEqual([]);
       const text: string = res.body.data.message.content;
-      expect(text).toContain('is Completed');
+      expect(text).toContain('already Completed');
       expect(text).toContain('already rated 6/10');
       expect(text).toContain('already Watching');
       expect(text).toContain('already on your shelf');
       expect(text).toContain('not on your shelf yet');
+    });
+
+    it('moves a Completed show back to Watching in the same card when asked to log an earlier episode', async () => {
+      const user = await signedIn('rewatch');
+      const done = await addTitle('Rewatch Show', { episodes: 12 });
+      await shelve(user.userId, done, { status: 'completed', progress: 12 });
+      fake.enqueue(plan([{ tool: 'set_progress', title: 'Rewatch Show', episode: 5 }]));
+      const res = await chat(user.auth, 'mark rewatch show ep 5 watched');
+      const [action] = res.body.data.message.actions;
+      expect(action.steps.map((s: { description: string }) => s.description)).toEqual([
+        'Move “Rewatch Show” from Completed back to Watching',
+        'Set “Rewatch Show” to episode 5 of 12',
+      ]);
+    });
+
+    it('adds a title that is not on the shelf in the same card when asked to rate it', async () => {
+      const user = await signedIn('rateoff');
+      await addTitle('Offshelf Show', { episodes: 12 });
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'Offshelf Show', rating: 8 }]));
+      const res = await chat(user.auth, 'rate offshelf show 8');
+      const [action] = res.body.data.message.actions;
+      expect(action.steps.map((s: { description: string }) => s.description)).toEqual([
+        'Add “Offshelf Show” to your shelf as Completed',
+        'Rate “Offshelf Show” 8/10',
+      ]);
     });
 
     it('turns several requests into ONE proposal confirmed together, and plans later steps on the earlier ones', async () => {
@@ -1062,16 +1176,16 @@ describe('assistant', () => {
     it('keeps a transcript, lists it, and deletes it on request', async () => {
       const user = await signedIn('convo');
       fake.enqueue(plan([], 'First.'), plan([], 'Second.'));
-      const one = await chat(user.auth, 'hello there');
+      const one = await chat(user.auth, 'tell me a joke');
       const two = await chat(user.auth, 'and again', one.body.data.conversationId);
       expect(two.body.data.conversationId).toBe(one.body.data.conversationId);
       // The model saw the earlier turns as data.
       expect(fake.calls[1]!.messages.map((m) => m.content).join('\n')).toContain(
-        '<turn role="user"><data>hello there</data></turn>',
+        '<turn role="user"><data>tell me a joke</data></turn>',
       );
       const list = await request(t.app).get('/v1/ai/conversations').set('Authorization', user.auth);
       expect(list.body.data).toHaveLength(1);
-      expect(list.body.data[0].title).toBe('hello there');
+      expect(list.body.data[0].title).toBe('tell me a joke');
       const full = await request(t.app)
         .get(`/v1/ai/conversations/${one.body.data.conversationId}`)
         .set('Authorization', user.auth);
@@ -1140,6 +1254,430 @@ describe('assistant', () => {
       expect(logs).not.toContain('private question');
       expect(logs).not.toContain('Very Private Title Name');
       expect(logs).not.toContain('private sentence');
+    });
+  });
+
+  // ── black-box round 3 ────────────────────────────────────────────────────────
+
+  describe('small talk and short answers are handled by code', () => {
+    it('greets, thanks and explains itself with no model call, no quota, even when the model is down', async () => {
+      const user = await signedIn('smalltalk');
+      fake.enqueue({ fail: 'unavailable' });
+      const hello = await chat(user.auth, 'hey');
+      expect(hello.body.data.message.content).toMatch(/tonight/i);
+      expect(hello.body.data.message.aiWritten).toBe(false);
+      const id = hello.body.data.conversationId as string;
+      expect((await chat(user.auth, 'thanks', id)).body.data.message.content).toBeTruthy();
+      expect((await chat(user.auth, 'what can you do', id)).body.data.message.content).toMatch(
+        /backlog/i,
+      );
+      expect(fake.calls).toHaveLength(0);
+      expect((await t.ai.usage.status(user.userId)).used).toBe(0);
+      const stored = await sql(
+        `SELECT count(*)::int AS n FROM ai_message WHERE conversation_id = $1`,
+        [id],
+      );
+      expect(stored.rows[0].n).toBe(6);
+    });
+
+    it('still sends a message with a real request to the model', async () => {
+      const user = await signedIn('smalltalk-real');
+      fake.enqueue(plan([{ tool: 'tonight' }]));
+      await chat(user.auth, 'hey, what should I watch tonight?');
+      expect(fake.calls).toHaveLength(1);
+    });
+
+    it('cancels the waiting change on a bare "no", with no model call and no quota', async () => {
+      const user = await signedIn('decline');
+      const id = await addTitle('Show', { episodes: 12 });
+      await shelve(user.userId, id, { status: 'watching' });
+      fake.enqueue(plan([{ tool: 'set_rating', title: 'l1', rating: 2 }]));
+      const proposed = await chat(user.auth, 'rate it 2');
+      const actionId = proposed.body.data.message.actions[0].id as string;
+      const reply = await chat(user.auth, 'never mind', proposed.body.data.conversationId);
+      expect(reply.body.data.message.content).toBe('Okay, I left it. Nothing changed.');
+      expect(fake.calls).toHaveLength(1);
+      expect((await t.ai.usage.status(user.userId)).used).toBe(1);
+      const row = await sql(`SELECT status FROM ai_action WHERE id = $1`, [actionId]);
+      expect(row.rows[0].status).toBe('cancelled');
+      expect((await act(user.auth, actionId, 'confirm')).status).toBe(409);
+      expect((await entryOf(user.userId, id))?.rating).toBeNull();
+    });
+
+    it('leaves a bare "no" to the model when nothing is waiting', async () => {
+      const user = await signedIn('decline-nothing');
+      fake.enqueue(plan([], 'Alright.'));
+      const reply = await chat(user.auth, 'no');
+      expect(reply.body.data.message.content).toBe('Alright.');
+    });
+  });
+
+  describe('changes always run through the checks', () => {
+    it('drops the model sentence when it also proposes a change', async () => {
+      const user = await signedIn('say-dropped');
+      const id = await addTitle('Show', { episodes: 12 });
+      await shelve(user.userId, id, { status: 'watching' });
+      fake.enqueue(
+        plan(
+          [{ tool: 'set_rating', title: 'l1', rating: 8 }],
+          'Sorry, that is impossible. Nothing changes until Confirm.',
+        ),
+      );
+      const res = await chat(user.auth, 'rate it 8');
+      expect(res.body.data.message.content).not.toMatch(/impossible|nothing changes/i);
+      expect(res.body.data.message.aiWritten).toBe(false);
+      expect(res.body.data.message.actions).toHaveLength(1);
+    });
+  });
+
+  describe('tonight with a mood', () => {
+    const waitingShow = async (
+      userId: string,
+      name: string,
+      genres: string[],
+      status = 'watching',
+    ) => {
+      const id = await addTitle(name, { genres, episodes: 12 });
+      await shelve(userId, id, { status, progress: 0 });
+      return id;
+    };
+
+    it('ranks watching and plan-to-watch titles by genre fit and shows only the ones that fit', async () => {
+      const user = await signedIn('mood');
+      const calm = await waitingShow(user.userId, 'Calm Show', ['Slice of Life']);
+      await waitingShow(user.userId, 'Action Show', ['Action']);
+      const funny = await waitingShow(user.userId, 'Funny Plan', ['Comedy'], 'planned');
+      await waitingShow(user.userId, 'Grim Plan', ['Thriller'], 'planned');
+      fake.enqueue(plan([{ tool: 'tonight', mood: 'chill' }]));
+      const res = await chat(user.auth, 'something chill tonight');
+      const text: string = res.body.data.message.content;
+      expect(text).toContain('Calm Show');
+      expect(text).toContain('Funny Plan');
+      expect(text).not.toContain('Action Show');
+      expect(text).not.toContain('Grim Plan');
+      expect(res.body.data.message.cards.map((c: { id: string }) => c.id).sort()).toEqual(
+        [calm, funny].sort(),
+      );
+    });
+
+    it('says so honestly when nothing fits and adds the recommendations picks', async () => {
+      const user = await signedIn('mood-none');
+      const liked = await addTitle('Liked', { genres: ['Fantasy'] });
+      await shelve(user.userId, liked, { status: 'completed', rating: 10, progress: 12 });
+      await waitingShow(user.userId, 'Action Show', ['Action']);
+      await addTitle('Candidate', { genres: ['Fantasy'] });
+      fake.enqueue(plan([{ tool: 'tonight', mood: 'emotional' }]));
+      const res = await chat(user.auth, 'something emotional tonight');
+      const text: string = res.body.data.message.content;
+      expect(text).toContain('Nothing on your shelf is clearly emotional');
+      expect(text).not.toContain('Action Show');
+      expect(text).toContain('Candidate');
+    });
+  });
+
+  describe('air status lines', () => {
+    const detailsText = async (label: string, options: { status: string; season?: string }) => {
+      const user = await signedIn(label);
+      const id = await addTitle('Status Show', { status: options.status, episodes: 12 });
+      if (options.season !== undefined)
+        await sql(`UPDATE title SET season = $1::season, season_year = 2027 WHERE id = $2`, [
+          options.season,
+          id,
+        ]);
+      fake.enqueue(plan([{ tool: 'title_details', title: 'Status Show' }]));
+      const res = await chat(user.auth, 'is status show still airing');
+      return res.body.data.message.content as string;
+    };
+
+    it('always says finished, still airing, or not out yet with season and year', async () => {
+      expect(await detailsText('st-fin', { status: 'finished' })).toContain('Finished airing.');
+      await testDb.reset();
+      expect(await detailsText('st-rel', { status: 'releasing' })).toContain('Still airing.');
+      await testDb.reset();
+      expect(await detailsText('st-nyr', { status: 'not_yet_released', season: 'fall' })).toContain(
+        'Not out yet; scheduled for fall 2027.',
+      );
+    });
+  });
+
+  describe('which title is meant', () => {
+    it('asks which season when "my hero" matches two shelf seasons, even with a plain catalogue entry', async () => {
+      const user = await signedIn('hero');
+      const s3 = await addTitle('Boku no Hero Academia 3rd Season', {
+        english: 'My Hero Academia Season 3',
+      });
+      const s4 = await addTitle('Boku no Hero Academia 4th Season', {
+        english: 'My Hero Academia Season 4',
+      });
+      await addTitle('Boku no Hero Academia', { english: 'My Hero Academia' });
+      await shelve(user.userId, s3, { status: 'completed', progress: 12 });
+      await shelve(user.userId, s4, { status: 'watching', progress: 3 });
+      for (const ref of ['my hero', 'my hero academia', 'My Hero Academia']) {
+        fake.enqueue(plan([{ tool: 'set_rating', title: ref, rating: 7 }]));
+        const res = await chat(user.auth, 'rate my hero 7');
+        expect(res.body.data.message.actions, ref).toEqual([]);
+        expect(res.body.data.message.clarify, ref).toBe(true);
+        expect(res.body.data.message.cards.map((c: { id: string }) => c.id).sort(), ref).toEqual(
+          [s3, s4].sort(),
+        );
+      }
+    });
+  });
+
+  describe('the second one', () => {
+    it('puts the last reply cards, in order, into the next prompt', async () => {
+      const user = await signedIn('ordinal');
+      const a = await addTitle('Alpha Show', { genres: ['Comedy'] });
+      const b = await addTitle('Beta Show', { genres: ['Comedy'] });
+      await shelve(user.userId, a, { status: 'planned' });
+      await shelve(user.userId, b, { status: 'planned' });
+      fake.enqueue(plan([{ tool: 'my_library', status: 'planned', sort: 'title' }]));
+      const first = await chat(user.auth, 'show my plan to watch');
+      const order = first.body.data.message.cards.map(
+        (c: { titleRomaji: string }) => c.titleRomaji,
+      );
+      fake.enqueue(plan([]));
+      await chat(user.auth, 'rate the second one 9', first.body.data.conversationId);
+      const user2 = fake.calls[1]!.messages.map((m) => m.content).join('\n');
+      const block = /<last_cards>(.*?)<\/last_cards>/.exec(user2)?.[1] ?? '';
+      expect(block).toContain(`1. ${order[0]}`);
+      expect(block.indexOf(order[0])).toBeLessThan(block.indexOf(order[1]));
+      expect(block).toMatch(/\[l\d\]/);
+    });
+  });
+  describe('fan-tester round: what code decides when the model is loose', () => {
+    const contentOf = (res: { body: { data: { message: { content: string } } } }): string =>
+      res.body.data.message.content;
+
+    it('answers "is it done airing" with the status line even when the model only offers to check', async () => {
+      const user = await signedIn('airing-q');
+      const id = await addTitle('Shingeki no Kyojin', {
+        english: 'Attack on Titan',
+        status: 'finished',
+        episodes: 25,
+      });
+      await shelve(user.userId, id, { status: 'completed', progress: 25 });
+      fake.enqueue(plan([], 'I can check that for you.'));
+      const res = await chat(user.auth, 'is attack on titan still airing or finished');
+      expect(contentOf(res)).toContain('Finished airing.');
+      expect(contentOf(res)).not.toContain('I can check');
+      expect(res.body.data.message.aiWritten).toBe(false);
+    });
+
+    it('still answers when the model gave two unusable replies', async () => {
+      const user = await signedIn('airing-invalid');
+      const id = await addTitle('Shingeki no Kyojin', {
+        english: 'Attack on Titan',
+        status: 'releasing',
+        episodes: 25,
+      });
+      await shelve(user.userId, id, { status: 'watching', progress: 3 });
+      fake.enqueue('not json at all');
+      fake.enqueue('{"calls": "nope"}');
+      const res = await chat(user.auth, 'is attack on titan done airing');
+      expect(contentOf(res)).toContain('Still airing.');
+    });
+
+    it('uses the title being discussed for a bare "is it still airing"', async () => {
+      const user = await signedIn('airing-it');
+      const id = await addTitle('Alpha Show', { status: 'releasing', episodes: 12 });
+      await shelve(user.userId, id, { status: 'watching', progress: 2 });
+      fake.enqueue(plan([{ tool: 'title_details', title: 'Alpha Show' }]));
+      const first = await chat(user.auth, 'tell me about Alpha Show');
+      fake.enqueue(plan([], 'Let me look.'));
+      const res = await chat(user.auth, 'is it still airing', first.body.data.conversationId);
+      expect(contentOf(res)).toContain('Still airing.');
+    });
+
+    it('looks for the next season in the catalogue, not at season one', async () => {
+      const user = await signedIn('sequel');
+      const one = await addTitle('Sousou no Frieren', { episodes: 28 });
+      await shelve(user.userId, one, { status: 'watching', progress: 11 });
+      await addTitle('Sousou no Frieren 2nd Season', {
+        status: 'not_yet_released',
+        episodes: null,
+      });
+      fake.enqueue(plan([{ tool: 'title_details', title: 'l1' }]));
+      const res = await chat(user.auth, 'when does frieren s2 come out');
+      expect(contentOf(res)).toContain('season 2');
+      expect(contentOf(res)).not.toContain('Finished airing.');
+    });
+
+    describe('a mood word sets the mood of tonight', () => {
+      const demo = async (userId: string) => {
+        const calm = await addTitle('Calm Show', { genres: ['Slice of Life'], episodes: 12 });
+        const hype = await addTitle('Hype Show', { genres: ['Action'], episodes: 12 });
+        await shelve(userId, calm, { status: 'planned' });
+        await shelve(userId, hype, { status: 'planned' });
+        return { calm, hype };
+      };
+
+      it('picks different shows for chill and for hype', async () => {
+        const user = await signedIn('mood-differs');
+        const { calm, hype } = await demo(user.userId);
+        fake.enqueue(plan([{ tool: 'tonight' }]));
+        const chill = await chat(user.auth, 'what should i watch tonight something chill');
+        fake.enqueue(plan([{ tool: 'tonight', mood: 'chill' }]));
+        const hyped = await chat(user.auth, 'nah something hype');
+        const ids = (res: typeof chill) =>
+          (res.body.data.message.cards as { id: string }[]).map((c) => c.id);
+        expect(ids(chill)).toEqual([calm]);
+        expect(ids(hyped)).toEqual([hype]);
+        expect(contentOf(chill)).toContain('chill');
+        expect(contentOf(hyped)).toContain('hype');
+      });
+
+      it('adds tonight when the model planned nothing', async () => {
+        const user = await signedIn('mood-added');
+        const { hype } = await demo(user.userId);
+        fake.enqueue(plan([], 'Sure, what mood?'));
+        const res = await chat(user.auth, 'nah something hype');
+        expect(res.body.data.message.cards.map((c: { id: string }) => c.id)).toEqual([hype]);
+        expect(res.body.data.message.aiWritten).toBe(false);
+      });
+    });
+
+    it('does not turn "how many have I seen" about a title into the shelf dump', async () => {
+      const user = await signedIn('followup-count');
+      const id = await addTitle('Alpha Show', { episodes: 12 });
+      await shelve(user.userId, id, { status: 'watching', progress: 5 });
+      await shelve(user.userId, await addTitle('Beta Show'), { status: 'completed', progress: 12 });
+      fake.enqueue(plan([{ tool: 'title_details', title: 'Alpha Show' }]));
+      const first = await chat(user.auth, 'how many episodes does alpha show have');
+      fake.enqueue(plan([{ tool: 'stats' }]));
+      const res = await chat(user.auth, 'and how many have i seen', first.body.data.conversationId);
+      expect(contentOf(res)).toContain('You have watched 5 of 12 episodes');
+      expect(contentOf(res)).not.toContain('titles:');
+    });
+
+    it('still gives the shelf counts for "how many shows have I completed" mid-conversation', async () => {
+      const user = await signedIn('followup-whole');
+      const id = await addTitle('Alpha Show', { episodes: 12 });
+      await shelve(user.userId, id, { status: 'completed', progress: 12 });
+      fake.enqueue(plan([{ tool: 'title_details', title: 'Alpha Show' }]));
+      const first = await chat(user.auth, 'tell me about alpha show');
+      fake.enqueue(plan([]));
+      const res = await chat(
+        user.auth,
+        'how many shows have i completed',
+        first.body.data.conversationId,
+      );
+      expect(contentOf(res)).toContain('1 titles: 0 watching, 1 completed');
+    });
+
+    it('returns both the counts and the hours for a two-part question', async () => {
+      const user = await signedIn('two-counts');
+      await shelve(user.userId, await addTitle('Alpha Show'), {
+        status: 'completed',
+        progress: 12,
+      });
+      fake.enqueue(plan([], 'You have completed some shows.'));
+      const res = await chat(user.auth, 'how many shows have i completed and how many hrs total');
+      expect(contentOf(res)).toContain('1 completed');
+      expect(contentOf(res)).toContain('hours watched');
+    });
+
+    describe('a title that is not on the shelf', () => {
+      it('puts the previous cards, off-shelf ones too, in the prompt and resolves "it" to the first', async () => {
+        const user = await signedIn('offshelf');
+        await addTitle('Steins;Gate', { episodes: 24 });
+        await addTitle('Steins;Gate 0', { episodes: 23 });
+        fake.enqueue(plan([{ tool: 'search', query: 'steins gate' }]));
+        const first = await chat(user.auth, 'how many eps does steins gate have');
+        const order = first.body.data.message.cards.map(
+          (c: { titleRomaji: string }) => c.titleRomaji,
+        );
+        fake.enqueue(plan([], 'It is a thriller.'));
+        const res = await chat(user.auth, 'is it good', first.body.data.conversationId);
+        const prompt = fake.calls[1]!.messages.map((m) => m.content).join('\n');
+        const block = /<last_cards>(.*?)<\/last_cards>/.exec(prompt)?.[1] ?? '';
+        expect(block).toContain(`1. ${order[0]}`);
+        expect(block).not.toMatch(/\[l\d\]/);
+        expect(contentOf(res)).toContain(order[0]);
+        expect(contentOf(res)).toContain('Finished airing.');
+      });
+
+      it('"the second one" is card two', async () => {
+        const user = await signedIn('second-off');
+        await addTitle('Alpha Off', { episodes: 12 });
+        await addTitle('Beta Off', { episodes: 12 });
+        fake.enqueue(plan([{ tool: 'search', query: 'off' }]));
+        const first = await chat(user.auth, 'find off');
+        const order = first.body.data.message.cards.map(
+          (c: { titleRomaji: string }) => c.titleRomaji,
+        );
+        fake.enqueue(plan([{ tool: 'title_details', title: order[0] }]));
+        const res = await chat(
+          user.auth,
+          'is the second one any good',
+          first.body.data.conversationId,
+        );
+        expect(contentOf(res)).toContain(order[1]);
+        expect(contentOf(res)).not.toContain(`“${order[0]}”:`);
+      });
+    });
+
+    it('plans only the corrected request when the user takes one back', async () => {
+      const user = await signedIn('correction');
+      const a = await addTitle('Dandadan');
+      const b = await addTitle('Boku no Hero Academia', { english: 'My Hero Academia' });
+      await shelve(user.userId, a, { status: 'watching', progress: 2 });
+      await shelve(user.userId, b, { status: 'watching', progress: 2 });
+      fake.enqueue(
+        plan([
+          { tool: 'set_rating', title: 'Dandadan', rating: 8 },
+          { tool: 'set_rating', title: 'My Hero Academia', rating: 7 },
+        ]),
+      );
+      const res = await chat(user.auth, 'rate dandadan 8 wait no, rate my hero 7');
+      expect(res.body.data.message.actions).toHaveLength(1);
+      expect(res.body.data.message.actions[0].steps).toHaveLength(1);
+      expect(JSON.stringify(res.body.data.message.actions)).toContain('My Hero Academia');
+      expect(JSON.stringify(res.body.data.message.actions)).not.toContain('Dandadan');
+    });
+
+    it('asks which season even when the model picked one on its own', async () => {
+      const user = await signedIn('hero-invented');
+      const s3 = await addTitle('Boku no Hero Academia 3rd Season', {
+        english: 'My Hero Academia Season 3',
+      });
+      const s4 = await addTitle('Boku no Hero Academia 4th Season', {
+        english: 'My Hero Academia Season 4',
+      });
+      await shelve(user.userId, s3, { status: 'completed', progress: 12 });
+      await shelve(user.userId, s4, { status: 'watching', progress: 3 });
+      for (const title of ['My Hero Academia Season 3', 'l1']) {
+        fake.enqueue(plan([{ tool: 'set_rating', title, rating: 7 }]));
+        const res = await chat(user.auth, 'rate my hero 7');
+        expect(res.body.data.message.actions, title).toEqual([]);
+        expect(res.body.data.message.clarify, title).toBe(true);
+      }
+    });
+
+    it('answers keyboard mashing with the English help text, not the language of an earlier turn', async () => {
+      const user = await signedIn('gibberish');
+      fake.enqueue(plan([], 'Hola, te propongo algo tranquilo.'));
+      const first = await chat(user.auth, 'hola, que veo esta noche?');
+      fake.enqueue(plan([], 'No entiendo lo que dices.'));
+      const res = await chat(user.auth, 'asdfgh jkl', first.body.data.conversationId);
+      expect(contentOf(res)).toMatch(/^I did not understand that/);
+      expect(res.body.data.message.aiWritten).toBe(false);
+    });
+
+    it('accepts a message of 1000 characters and gives the model all of it', async () => {
+      const user = await signedIn('long');
+      const message =
+        `${'a long ramble about my list. '.repeat(40)}`.slice(0, 960).padEnd(990, '.') +
+        ' Rate X 8';
+      expect(message).toHaveLength(999);
+      const exact = `${message}!`;
+      expect(exact).toHaveLength(1000);
+      fake.enqueue(plan([]));
+      const res = await chat(user.auth, exact);
+      expect(res.status).toBe(200);
+      const prompt = fake.calls[0]!.messages.map((m) => m.content).join('\n');
+      expect(prompt).toContain('Rate X 8!');
+      expect((await chat(user.auth, `${exact}x`)).status).toBe(422);
     });
   });
 });

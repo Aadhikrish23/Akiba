@@ -26,7 +26,7 @@ export function Field({ label, error, hint, ...input }: FieldProps) {
         {...input}
         aria-invalid={error === undefined ? undefined : true}
         aria-describedby={describedBy === '' ? undefined : describedBy}
-        className="border-rule bg-raised text-ink h-11 w-full rounded-md border px-3 text-base aria-[invalid=true]:border-danger"
+        className="ui-field border-rule bg-raised text-ink h-11 w-full rounded-md border px-3 text-base aria-[invalid=true]:border-danger"
       />
       {hint !== undefined && (
         <p id={hintId} className="text-mute text-sm">
@@ -69,7 +69,7 @@ export function SearchField({ label, onClear, value, ...input }: SearchFieldProp
           {...input}
           type="search"
           value={value}
-          className="border-rule bg-raised text-ink h-11 w-full rounded-md border pr-12 pl-3 text-base"
+          className="ui-field border-rule bg-raised text-ink h-11 w-full rounded-md border pr-12 pl-3 text-base"
         />
         {filled && (
           <button
@@ -119,8 +119,8 @@ export function Button({
         : variant === 'subtle'
           ? // A small secondary action with an icon: still a 44px target, but quieter than outline.
             'text-sm inline-flex h-11 items-center gap-2 rounded-full pr-4 pl-3.5 border-[1.5px] border-rule bg-raised text-ink hover:border-ink hover:bg-raised-2'
-          : 'text-base underline underline-offset-4';
-  const base = 'font-medium disabled:opacity-60 cursor-pointer';
+          : 'text-base underline underline-offset-4 inline-flex min-h-6 items-center';
+  const base = 'ui-btn font-medium disabled:opacity-60 cursor-pointer';
   return (
     <button
       {...rest}
@@ -180,7 +180,7 @@ export function Select({ label, options, anyLabel, ...select }: SelectProps) {
       <select
         id={id}
         {...select}
-        className="border-rule bg-raised text-ink h-11 w-full rounded-md border px-3 text-base disabled:opacity-60"
+        className="ui-field border-rule bg-raised text-ink h-11 w-full rounded-md border px-3 text-base disabled:opacity-60"
       >
         {anyLabel !== '' && <option value="">{anyLabel}</option>}
         {options.map((option) => (

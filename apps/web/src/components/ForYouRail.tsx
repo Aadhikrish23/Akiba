@@ -190,7 +190,7 @@ export function ForYouRail({
           id="for-you-heading"
           ref={heading}
           tabIndex={-1}
-          className="font-serif text-xl font-semibold focus-visible:outline-none"
+          className="h-section focus-visible:outline-accent focus-visible:outline-2 focus-visible:outline-offset-2"
         >
           For you
         </h2>
@@ -209,7 +209,7 @@ export function ForYouRail({
           style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}
         >
           {Array.from({ length: 6 }, (_, index) => (
-            <div key={index} className="grid gap-2" aria-hidden="true">
+            <div key={index} className="grid gap-2 motion-safe:animate-pulse" aria-hidden="true">
               <div className="bg-rule/50 aspect-[2/3] rounded-sm" />
               <div className="bg-rule/50 h-4 w-4/5 rounded-sm" />
               <div className="bg-rule/50 h-3 w-full rounded-sm" />
@@ -269,7 +269,7 @@ export function ForYouRail({
                 onClick={() => {
                   dismiss(item, index);
                 }}
-                className="text-mute justify-self-start text-sm underline underline-offset-4"
+                className="text-mute inline-flex min-h-6 items-center justify-self-start text-sm underline underline-offset-4"
               >
                 Not interested
               </button>

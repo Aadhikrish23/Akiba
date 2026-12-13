@@ -196,7 +196,7 @@ export function ListboxSelect({
           else show(selected);
         }}
         onKeyDown={onKeyDown}
-        className="border-rule bg-raised text-ink hover:border-ink flex h-11 w-full min-w-32 min-[560px]:min-w-40 cursor-pointer items-center justify-between gap-3 rounded-md border px-3 text-left text-base disabled:opacity-60"
+        className="border-rule bg-raised text-ink hover:border-ink ui-field flex h-11 w-full min-w-32 min-[560px]:min-w-40 cursor-pointer items-center justify-between gap-3 rounded-md border px-3 text-left text-base disabled:opacity-60"
       >
         <span>{options[selected]?.label ?? ''}</span>
         {CARET}
@@ -211,7 +211,7 @@ export function ListboxSelect({
           onMouseDown={(event) => {
             event.preventDefault();
           }}
-          className="bg-raised text-ink border-rule absolute top-full left-0 z-30 mt-2 grid max-h-[min(22rem,60dvh)] min-w-full list-none gap-0.5 overflow-y-auto rounded-xl border p-2 shadow-xl"
+          className="ui-pop bg-raised text-ink border-rule absolute top-full left-0 z-30 mt-2 grid max-h-[min(22rem,60dvh)] min-w-full list-none gap-0.5 overflow-y-auto rounded-xl border p-2 shadow-xl"
         >
           {options.map((option, index) => (
             <li

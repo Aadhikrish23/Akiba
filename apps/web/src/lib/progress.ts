@@ -28,6 +28,7 @@ export function useEntryProgress(
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [suggest, setSuggest] = useState(false);
+  const [finished, setFinished] = useState(false);
 
   // The list may reload with newer numbers (another device, another screen).
   useEffect(() => {
@@ -142,6 +143,7 @@ export function useEntryProgress(
       setStatus(updated.status);
       setProgress(updated.progress);
       setSuggest(false);
+      setFinished(true);
       onChange?.(updated);
     } catch (caught) {
       setError(describeError(caught).message);
@@ -156,6 +158,7 @@ export function useEntryProgress(
     busy,
     error,
     suggest,
+    finished,
     canAdvance,
     caughtUp,
     total,

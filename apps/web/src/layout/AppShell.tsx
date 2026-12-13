@@ -147,7 +147,7 @@ export function AppShell() {
             <Link
               to="/"
               aria-label="Akiba"
-              className="bg-accent text-on-accent grid size-11 shrink-0 -rotate-3 place-items-center rounded-md font-display text-3xl leading-none font-black min-[880px]:mb-5 min-[880px]:size-[52px]"
+              className="ui-nav-logo bg-accent text-on-accent grid size-11 shrink-0 -rotate-3 place-items-center rounded-md font-display text-3xl leading-none font-black min-[880px]:mb-5 min-[880px]:size-[52px]"
             >
               <span lang="ja" aria-hidden="true">
                 秋
@@ -164,17 +164,17 @@ export function AppShell() {
               <span className="flex gap-4 min-[880px]:hidden">
                 <Link
                   to="/settings"
-                  className="inline-flex min-h-8 items-center underline underline-offset-4"
+                  className="inline-flex min-h-11 items-center underline underline-offset-4"
                 >
                   Settings
                 </Link>
               </span>
-              <Button variant="link" onClick={signOut} className="min-h-8 whitespace-nowrap">
+              <Button variant="link" onClick={signOut} className="min-h-11 whitespace-nowrap">
                 Log out
               </Button>
             </div>
           </header>
-          <div className="min-w-0 pb-36 min-[880px]:pb-20">
+          <div className="min-w-0 pb-40 min-[880px]:pb-28">
             {!state.user.emailVerified && <VerifyBanner />}
             {signOutError !== null && (
               <div style={{ padding: '16px var(--gutter) 0' }}>
@@ -184,7 +184,10 @@ export function AppShell() {
             <main id="main" tabIndex={-1} style={{ padding: '28px var(--gutter)' }}>
               {/* One centred column for every screen, so wide windows have equal margins; a page
                 that is narrower than the column sits in its middle. */}
-              <div className="mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full">
+              <div
+                key={location.pathname}
+                className="route-in mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full"
+              >
                 <Outlet />
               </div>
             </main>
@@ -210,7 +213,7 @@ function MainNav() {
           to={item.to}
           end={item.end === true}
           className={({ isActive }) =>
-            `relative flex flex-1 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-xs font-medium min-[880px]:w-[76px] min-[880px]:flex-none ${
+            `ui-nav relative flex flex-1 flex-col items-center gap-0.5 rounded-md px-1 py-2 text-xs font-medium min-[880px]:w-[76px] min-[880px]:flex-none ${
               item.phoneHidden === true ? 'max-[879px]:hidden' : ''
             } ${isActive ? 'bg-raised text-accent' : 'text-mute hover:text-ink'}`
           }

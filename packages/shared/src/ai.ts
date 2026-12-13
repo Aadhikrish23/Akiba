@@ -195,6 +195,10 @@ export const assistantMessageSchema = z.object({
   actions: z.array(assistantActionSchema),
   /** True when the model wrote any of the text (the cards and facts are always code). */
   aiWritten: z.boolean(),
+  /** True when a title reference was ambiguous: `cards` are the options to pick from. */
+  clarify: z.boolean().default(false),
+  /** True when the model could not give a usable answer: the app offers to report it. */
+  failed: z.boolean().default(false),
 });
 export type AssistantMessage = z.infer<typeof assistantMessageSchema>;
 
@@ -228,3 +232,10 @@ export type ConversationResponse = z.infer<typeof conversationResponseSchema>;
 /** `POST /ai/actions/:id/confirm|cancel|undo`: the action as it is now. */
 export const assistantActionResponseSchema = z.object({ data: assistantActionSchema });
 export type AssistantActionResponse = z.infer<typeof assistantActionResponseSchema>;
+
+/** `POST /ai/report`: the user says an answer was not right. Only then is the text sent anywhere. */
+export const reportRequestSchema = z.object({
+  messageId: z.uuid(),
+  note: z.string().trim().max(500).optional(),
+});
+export type ReportRequest = z.infer<typeof reportRequestSchema>;

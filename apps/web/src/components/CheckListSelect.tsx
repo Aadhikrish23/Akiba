@@ -228,7 +228,7 @@ export function CheckListSelect({
           else openMenu();
         }}
         onKeyDown={onButtonKeyDown}
-        className={`bg-raised text-ink hover:border-ink flex h-11 w-full min-w-32 cursor-pointer items-center justify-between gap-3 rounded-md border px-3 text-left text-base disabled:opacity-60 min-[560px]:min-w-40 ${
+        className={`bg-raised text-ink hover:border-ink ui-field flex h-11 w-full min-w-32 cursor-pointer items-center justify-between gap-3 rounded-md border px-3 text-left text-base disabled:opacity-60 min-[560px]:min-w-40 ${
           value.length > 0 ? 'border-ink' : 'border-rule'
         }`}
       >
@@ -245,7 +245,7 @@ export function CheckListSelect({
           onMouseDown={(event) => {
             if (event.target !== finder.current) event.preventDefault();
           }}
-          className="bg-raised text-ink border-rule absolute top-full z-30 mt-2 grid gap-2 rounded-xl border p-2 shadow-xl max-[879px]:inset-x-0 min-[880px]:left-0 min-[880px]:w-72"
+          className="ui-pop bg-raised text-ink border-rule absolute top-full z-30 max-[879px]:z-[60] mt-2 grid gap-2 rounded-xl border p-2 shadow-xl max-[879px]:inset-x-0 min-[880px]:left-0 min-[880px]:w-72"
         >
           <input
             ref={finder}
@@ -276,7 +276,7 @@ export function CheckListSelect({
             role="listbox"
             aria-multiselectable="true"
             aria-labelledby={labelId}
-            className="grid max-h-[min(18rem,50dvh)] list-none gap-0.5 overflow-y-auto p-0"
+            className="grid max-h-[min(18rem,34dvh)] max-[879px]:max-h-[min(15rem,28dvh)] list-none gap-0.5 overflow-y-auto p-0"
           >
             {shown.length === 0 && (
               <li
@@ -343,7 +343,7 @@ export function CheckListSelect({
                   onChange([]);
                   finder.current?.focus();
                 }}
-                className="text-ink min-h-9 px-1 underline underline-offset-4 disabled:no-underline disabled:opacity-50"
+                className="text-ink min-h-11 px-1 underline underline-offset-4 disabled:no-underline disabled:opacity-50"
               >
                 Clear
               </button>
@@ -352,7 +352,7 @@ export function CheckListSelect({
                 onClick={() => {
                   close(true);
                 }}
-                className="bg-accent text-on-accent min-h-9 rounded-md px-4 font-bold min-[880px]:hidden"
+                className="bg-accent text-on-accent min-h-11 rounded-md px-4 font-bold min-[880px]:hidden"
               >
                 Done
               </button>

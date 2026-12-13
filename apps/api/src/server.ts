@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { EnvError, loadEnv, type AppConfig } from './config/env.js';
 import { createDb } from './db/index.js';
 import { createDbCheck, dbNotConfigured } from './lib/dbCheck.js';
+import { createErrorReporter } from './lib/errorReport.js';
 import { createLogger } from './lib/logger.js';
 import { createShutdown } from './lib/shutdown.js';
 import { MemoryRateLimitStore } from './middleware/rateLimit.js';
@@ -106,6 +107,10 @@ const scheduler =
       });
 scheduler?.start();
 
+const errorReporter = createErrorReporter({
+  dsn: process.env['SENTRY_DSN'],
+  environment: process.env['NODE_ENV'] ?? 'development',
+});
 const ai =
   db === undefined || auth === undefined || titles === undefined || library === undefined
     ? undefined
@@ -117,6 +122,7 @@ const ai =
         rateLimitStore,
         library: library.service,
         titles: titles.service,
+        reporter: errorReporter,
       });
 if (ai !== undefined) {
   // Names the route and models, never a URL or a key.

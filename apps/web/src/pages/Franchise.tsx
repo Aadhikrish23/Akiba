@@ -1,4 +1,5 @@
 import { ENTRY_STATUSES, mainLineOf, type EntryStatus, type FranchiseTitle } from '@akiba/shared';
+import { flyToLibrary } from '../lib/motion';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
@@ -123,7 +124,7 @@ function Episodes({
                     onClick={() => {
                       onSet(episode === watched ? episode - 1 : episode);
                     }}
-                    className="border-rule hover:border-ink min-h-9 cursor-pointer rounded-full border-[1.5px] px-3 text-sm font-bold disabled:opacity-50"
+                    className="border-rule hover:border-ink min-h-11 cursor-pointer rounded-full border-[1.5px] px-3 text-sm font-bold disabled:opacity-50"
                   >
                     {episode === watched ? 'Undo' : 'Up to here'}
                   </button>
@@ -264,6 +265,7 @@ export function FranchisePage() {
   const add = (title: FranchiseTitle, status: EntryStatus) =>
     run(async () => {
       const entry = await client.library.add(title.id, status);
+      flyToLibrary(document.activeElement);
       setMine((current) => ({
         ...current,
         [title.id]: {
@@ -279,6 +281,7 @@ export function FranchisePage() {
       for (const title of seasons) {
         if (mine[title.id] !== undefined) continue;
         const entry = await client.library.add(title.id, addAs);
+        flyToLibrary(null);
         setMine((current) => ({
           ...current,
           [title.id]: {

@@ -138,7 +138,9 @@ export function SlotMini({ slot, progress, now, onLog }: SlotProps) {
       </div>
       <div className="mt__body">
         <p className="mt__title">
-          <Link to={`/title/${slot.title.id}`}>{name}</Link>
+          <Link to={`/title/${slot.title.id}`} className="tap-text">
+            {name}
+          </Link>
         </p>
         <p className="mt__meta">
           #{slot.episode} · {clock(slot)}
@@ -203,7 +205,9 @@ export function SlotTonight({ slot, progress, now, onLog }: SlotProps) {
               {when}
             </p>
             <h3 className="ticket__title">
-              <Link to={`/title/${slot.title.id}`}>{name}</Link>
+              <Link to={`/title/${slot.title.id}`} className="tap-text">
+                {name}
+              </Link>
             </h3>
           </div>
           <p className="ticket__meta">Episode {slot.episode}</p>

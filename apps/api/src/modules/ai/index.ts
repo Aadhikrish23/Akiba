@@ -13,6 +13,7 @@ import { createConsentService, type ConsentService } from './consent.js';
 import { checkModelChain } from './provider/health.js';
 import { createFakeProvider } from './provider/fake.js';
 import { createNvidiaProvider } from './provider/nvidia.js';
+import type { ErrorReporter } from '../../lib/errorReport.js';
 import type { ModelProvider } from './provider/types.js';
 import { createRecommendationsService } from './recommendations/service.js';
 import { createUsageService, type UsageService } from './usage.js';
@@ -33,6 +34,8 @@ export interface AiModuleOptions {
   /** Tests pass a scripted provider; production builds one from the config (or none: `off`). */
   readonly provider?: ModelProvider | undefined;
   readonly now?: () => Date;
+  /** Sentry (or nothing): technical failures and the reports users send. */
+  readonly reporter?: ErrorReporter;
 }
 
 export interface AiModule {
@@ -59,6 +62,7 @@ export function createConfiguredProvider(
       baseUrl: config.nvidia.baseUrl,
       apiKey: config.nvidia.apiKey,
       models: config.nvidia.models,
+      ...(config.nvidia.leadModel === undefined ? {} : { leadModel: config.nvidia.leadModel }),
       timeoutMs: config.timeoutMs,
       primaryTimeoutMs: config.primaryTimeoutMs,
       log: (event) => {
@@ -107,6 +111,8 @@ export function createAiModule(options: AiModuleOptions): AiModule {
     titles: options.titles,
     recommendations,
     logger,
+    ...(options.reporter === undefined ? {} : { reporter: options.reporter }),
+    writeLeadIn: !('provider' in options) && config.provider === 'nvidia',
     ...now,
   });
   return {

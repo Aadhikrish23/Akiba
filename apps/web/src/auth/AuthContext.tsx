@@ -1,4 +1,4 @@
-import type { ApiClient } from '@akiba/api-client';
+import { ApiError, type ApiClient } from '@akiba/api-client';
 import type { AuthUser, Profile, UpdateProfileRequest } from '@akiba/shared';
 import {
   createContext,
@@ -55,8 +55,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (!restored.current) {
       restored.current = true;
-      client
-        .restoreSession()
+      // A rate-limited renewal (429) says "not now", not "signed out": wait a moment and ask again.
+      const restore = async (attempt = 0): Promise<Profile | undefined> => {
+        try {
+          return await client.restoreSession();
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 429 && attempt < 2) {
+            await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+            return restore(attempt + 1);
+          }
+          throw error;
+        }
+      };
+      restore()
         .then((user) => {
           if (user === undefined) setState({ status: 'signed-out' });
           else {

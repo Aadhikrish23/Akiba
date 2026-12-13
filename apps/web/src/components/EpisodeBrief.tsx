@@ -34,7 +34,7 @@ export function EpisodeBrief({
       : (chosen ?? (hasPrev ? 'prev' : canAdvance ? 'next' : 'note'));
   const number = tab === 'prev' ? progress : progress + 1;
 
-  const { state } = useRemote<Loaded>(`brief:${entry.id}:${tab}:${number}`, async () => {
+  const { state, retry } = useRemote<Loaded>(`brief:${entry.id}:${tab}:${number}`, async () => {
     if (tab === 'note') {
       const detail = await client.library.get(entry.id);
       return { kind: 'note', text: detail.notes };
@@ -45,8 +45,10 @@ export function EpisodeBrief({
 
   // Holding the teaser back again whenever the episode changes (+1 moves on to the next one).
   const [shown, setShown] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     setShown(null);
+    setOpen(false);
   }, [entry.id, number]);
 
   const tabs: { id: Tab; label: string }[] = [
@@ -55,6 +57,8 @@ export function EpisodeBrief({
     { id: 'note', label: 'My note' },
   ];
 
+  const aired = entry.episodesAired;
+  const notAired = aired !== null && number > aired;
   const teaserKey = `${entry.id}:${number}`;
   return (
     <div className="ticket__brief">
@@ -72,13 +76,25 @@ export function EpisodeBrief({
           </button>
         ))}
       </div>
-      <div className="brief__body" aria-live="polite">
-        {state.phase === 'loading' && <p>Loading…</p>}
+      <div className="brief__body" aria-live="polite" aria-busy={state.phase === 'loading'}>
+        {state.phase === 'loading' && (
+          <div className="brief__skeleton" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </div>
+        )}
+        {state.phase === 'loading' && <p className="sr-only">Loading…</p>}
         {(state.phase === 'error' || state.phase === 'missing') && (
-          <p>This could not be loaded just now.</p>
+          <p>
+            This could not be loaded just now.{' '}
+            <button type="button" className="brief__retry" onClick={retry}>
+              Try again
+            </button>
+          </p>
         )}
         {state.phase === 'ready' && state.value.kind === 'note' && (
-          <p>
+          <p className="brief__synopsis" data-open="true">
             {state.value.text === null || state.value.text === ''
               ? 'No note yet.'
               : state.value.text}
@@ -88,7 +104,14 @@ export function EpisodeBrief({
           <>
             {state.value.name !== null && <p className="brief__name">{state.value.name}</p>}
             {state.value.synopsis === null ? (
-              state.value.name === null && <p>No synopsis for episode {number} yet.</p>
+              <>
+                <p>No synopsis for episode {number} yet.</p>
+                <p className="brief__hint">
+                  {notAired
+                    ? `Episode ${number} has not aired yet.`
+                    : 'The sources have not published one for this episode yet.'}
+                </p>
+              </>
             ) : tab === 'next' && shown !== teaserKey ? (
               <button
                 type="button"
@@ -100,7 +123,23 @@ export function EpisodeBrief({
                 Show the teaser
               </button>
             ) : (
-              <p className="brief__synopsis">{state.value.synopsis}</p>
+              <>
+                <p className="brief__synopsis" data-open={open ? 'true' : undefined}>
+                  {state.value.synopsis}
+                </p>
+                {state.value.synopsis.length > 190 && (
+                  <button
+                    type="button"
+                    className="brief__more"
+                    aria-expanded={open}
+                    onClick={() => {
+                      setOpen((value) => !value);
+                    }}
+                  >
+                    {open ? 'Show less' : 'Read more'}
+                  </button>
+                )}
+              </>
             )}
           </>
         )}

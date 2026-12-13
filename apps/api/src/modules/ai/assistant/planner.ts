@@ -6,7 +6,13 @@ import type { AssistantPrompt } from './prompt.js';
 export type PlannerResult =
   | { readonly kind: 'plan'; readonly plan: Plan; readonly model: string; readonly calls: number }
   /** The model answered twice and neither answer was valid. Nothing was executed. */
-  | { readonly kind: 'invalid'; readonly model: string; readonly calls: number }
+  | {
+      readonly kind: 'invalid';
+      readonly model: string;
+      readonly calls: number;
+      /** Field names and rules that failed (never the model's text). */
+      readonly problems: readonly string[];
+    }
   /** The provider failed (timeout, retired model, down). */
   | {
       readonly kind: 'unavailable';
@@ -40,7 +46,7 @@ export async function planTurn(options: {
         await options.charge();
       } catch {
         // The repair is not worth going over the allowance for: treat as invalid.
-        return { kind: 'invalid', model, calls };
+        return { kind: 'invalid', model, calls, problems };
       }
     }
     calls += 1;
@@ -48,6 +54,7 @@ export async function planTurn(options: {
       const result = await provider.complete({
         feature: 'assistant',
         maxOutputTokens: 700,
+        json: true,
         temperature: 0.1,
         ...(options.signal === undefined ? {} : { signal: options.signal }),
         messages: [
@@ -77,5 +84,5 @@ export async function planTurn(options: {
       };
     }
   }
-  return { kind: 'invalid', model, calls };
+  return { kind: 'invalid', model, calls, problems };
 }

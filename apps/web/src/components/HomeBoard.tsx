@@ -14,6 +14,8 @@ import {
   type DragOverEvent,
   type DragStartEvent,
   type KeyboardCoordinateGetter,
+  type MouseSensorOptions,
+  type TouchSensorOptions,
 } from '@dnd-kit/core';
 import {
   rectSortingStrategy,
@@ -24,19 +26,19 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { LibraryEntry } from '@akiba/shared';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 import { makeFeatured, moveItem, pinsAfter, placeMessage, withRanks } from '../lib/homeBoard';
 import { useMediaQuery } from '../lib/media';
 import { displayTitle } from '../lib/titles';
 import { Ticket } from './Ticket';
-import { Button, Notice } from './ui';
+import { Notice } from './ui';
 
 /** How long after the last change the arrangement is sent: a flurry of taps is one request. */
 const SAVE_DELAY_MS = 400;
 
 const INSTRUCTIONS =
-  'To rearrange, press Space or Enter on a ticket’s grip, move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel. Every small ticket also has a Make featured button.';
+  'To rearrange with the keyboard, press Space or Enter on a ticket’s grip, move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel. With a mouse, drag the ticket; on a touch screen, hold it for a moment and then drag. Every small ticket also has a Make featured button.';
 
 const GRIP = (
   <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 fill-current">
@@ -50,10 +52,89 @@ const GRIP = (
 );
 
 const STAR = (
-  <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4 fill-current">
+  <svg
+    viewBox="0 0 24 24"
+    aria-hidden="true"
+    className="feature-btn__star size-[18px] fill-none stroke-current"
+    strokeWidth="2"
+    strokeLinejoin="round"
+  >
     <path d="m12 2.8 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5-5.8-3.1-5.8 3.1 1.1-6.5L2.6 9.6l6.5-.9z" />
   </svg>
 );
+
+/** Things inside a ticket that keep their own click: pressing one never starts a drag. */
+const OWN_CLICK = 'a, button, input, select, textarea, [role="progressbar"], [data-no-drag]';
+
+/** A press that may start a drag: anywhere on the ticket except its own controls (the grip excepted). */
+function startsDrag(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  if (target.closest('[data-grip]') !== null) return true;
+  return target.closest(OWN_CLICK) === null;
+}
+
+/** Drag a ticket by its body with the mouse; links, buttons and the +1 stay clickable. */
+class BodyMouseSensor extends MouseSensor {
+  static override activators = [
+    {
+      eventName: 'onMouseDown' as const,
+      handler: (
+        { nativeEvent: event }: { nativeEvent: globalThis.MouseEvent },
+        options: MouseSensorOptions,
+      ) => {
+        if (event.button !== 0 || !startsDrag(event.target)) return false;
+        options.onActivation?.({ event });
+        return true;
+      },
+    },
+  ];
+}
+
+/** The grip is a drag handle at once (it has touch-action: none); the rest of the ticket needs a hold. */
+class GripTouchSensor extends TouchSensor {
+  static override activators = [
+    {
+      eventName: 'onTouchStart' as const,
+      handler: (
+        { nativeEvent: event }: { nativeEvent: globalThis.TouchEvent },
+        options: TouchSensorOptions,
+      ) => {
+        const { touches } = event;
+        if (touches.length > 1) return false;
+        if (!(event.target instanceof Element) || event.target.closest('[data-grip]') === null) {
+          return false;
+        }
+        options.onActivation?.({ event });
+        return true;
+      },
+    },
+  ];
+}
+
+/** A finger held on the ticket for a moment picks it up; a swipe is still a scroll. */
+class HoldTouchSensor extends TouchSensor {
+  static override activators = [
+    {
+      eventName: 'onTouchStart' as const,
+      handler: (
+        { nativeEvent: event }: { nativeEvent: globalThis.TouchEvent },
+        options: TouchSensorOptions,
+      ) => {
+        const { touches } = event;
+        if (touches.length > 1) return false;
+        if (!(event.target instanceof Element)) return false;
+        if (
+          event.target.closest('[data-grip]') !== null ||
+          event.target.closest(OWN_CLICK) !== null
+        ) {
+          return false;
+        }
+        options.onActivation?.({ event });
+        return true;
+      },
+    },
+  ];
+}
 
 /**
  * The big ticket is a different size from the small ones, so only the small ones shuffle while one
@@ -99,10 +180,9 @@ function BoardItem({
       type="button"
       ref={sortable.setActivatorNodeRef}
       {...sortable.attributes}
-      {...sortable.listeners}
       data-grip=""
       aria-label={`Drag ${name} to rearrange`}
-      className="text-mute hover:text-ink inline-grid size-11 shrink-0 cursor-grab touch-none place-items-center rounded-md select-none active:cursor-grabbing"
+      className="text-mute hover:text-ink inline-grid size-11 shrink-0 cursor-grab touch-none place-items-center rounded-md transition-colors duration-150 select-none active:cursor-grabbing"
     >
       {GRIP}
     </button>
@@ -113,15 +193,16 @@ function BoardItem({
       {featured ? (
         <span className="text-mute text-sm font-medium">Featured ticket</span>
       ) : (
-        <Button
-          variant="subtle"
-          className="ml-auto"
+        <button
+          type="button"
+          className="feature-btn ml-auto"
           onClick={onFeature}
           aria-label={`Make featured: ${name}`}
+          title="Show this as the big ticket at the top"
         >
           {STAR}
           Make featured
-        </Button>
+        </button>
       )}
     </div>
   );
@@ -129,9 +210,11 @@ function BoardItem({
   return (
     <div
       ref={sortable.setNodeRef}
+      data-board-id={entry.id}
+      {...sortable.listeners}
       data-featured={featured ? 'true' : undefined}
       data-dragging={isDragging ? 'true' : undefined}
-      className="relative min-w-0"
+      className="board-card relative min-w-0"
       style={{
         transform: CSS.Translate.toString(sortable.transform),
         transition: sortable.transition,
@@ -140,7 +223,7 @@ function BoardItem({
       }}
     >
       <div
-        className={`rounded-md ${
+        className={`board-card__face rounded-md ${
           isDragging ? (reduced ? 'opacity-90' : 'scale-[1.02] -rotate-1 opacity-95') : ''
         } ${targeted ? 'outline-accent outline-2 outline-offset-4' : ''}`}
       >
@@ -150,8 +233,8 @@ function BoardItem({
         <div
           aria-hidden="true"
           data-testid="feature-drop"
-          className={`border-accent text-accent pointer-events-none absolute inset-0 z-20 rounded-md border-2 border-dashed p-5 text-base font-bold ${
-            hint === 'over' ? 'bg-raised' : 'bg-paper/80'
+          className={`border-accent text-accent pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-md border-2 border-dashed p-5 text-center text-lg font-bold transition-colors duration-150 ${
+            hint === 'over' ? 'bg-raised' : 'bg-paper/95'
           }`}
         >
           Drop here to make it the featured ticket
@@ -274,6 +357,35 @@ export function HomeBoard({ entries }: { entries: readonly LibraryEntry[] }) {
     grid.current?.querySelector<HTMLElement>('[data-featured="true"] [data-grip]')?.focus();
   }, [order]);
 
+  // Where every ticket was on screen just before a rearrangement, so each can glide to its new
+  // place instead of jumping (a drop, or Make featured).
+  const before = useRef<Map<string, DOMRect> | null>(null);
+  const snapshot = () => {
+    const rects = new Map<string, DOMRect>();
+    grid.current?.querySelectorAll<HTMLElement>('[data-board-id]').forEach((node) => {
+      rects.set(node.dataset.boardId ?? '', node.getBoundingClientRect());
+    });
+    before.current = rects;
+  };
+  useLayoutEffect(() => {
+    const rects = before.current;
+    before.current = null;
+    if (rects === null || reduced) return;
+    grid.current?.querySelectorAll<HTMLElement>('[data-board-id]').forEach((node) => {
+      const was = rects.get(node.dataset.boardId ?? '');
+      if (was === undefined || typeof node.animate !== 'function') return;
+      const now = node.getBoundingClientRect();
+      const dx = was.left - now.left;
+      const dy = was.top - now.top;
+      // A ticket that changed size (small <-> featured) just snaps; the rest glide.
+      if (Math.abs(was.width - now.width) > 2 || Math.abs(dx) + Math.abs(dy) < 2) return;
+      node.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'translate(0, 0)' }],
+        { duration: 260, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' },
+      );
+    });
+  }, [order, reduced]);
+
   const featuredId = order[0]?.id;
   // Left and right step between the small tickets; the full-width big ticket is reached with up
   // (it would otherwise be the "nearest ticket to the left" of everything).
@@ -293,9 +405,12 @@ export function HomeBoard({ entries }: { entries: readonly LibraryEntry[] }) {
   };
 
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // The whole ticket drags, once the pointer has moved a few pixels (so a click is a click).
+    useSensor(BodyMouseSensor, { activationConstraint: { distance: 6 } }),
     // The grip has `touch-action: none`, so a finger that starts on it is a drag, not a scroll.
-    useSensor(TouchSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(GripTouchSensor, { activationConstraint: { distance: 6 } }),
+    // Anywhere else a finger has to rest for a moment first, so scrolling past the tickets works.
+    useSensor(HoldTouchSensor, { activationConstraint: { delay: 280, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: stepKeyboard }),
   );
   const collide: CollisionDetection = useCallback(
@@ -350,6 +465,7 @@ export function HomeBoard({ entries }: { entries: readonly LibraryEntry[] }) {
     const to = indexOf(over.id);
     if (from === -1 || to === -1) return;
     const next = moveItem(order, from, to);
+    snapshot();
     const placed = next.findIndex((entry) => entry.id === active.id);
     let text = placeMessage(nameOf(active.id), placed, next.length);
     const newFeatured = next[0];
@@ -361,6 +477,7 @@ export function HomeBoard({ entries }: { entries: readonly LibraryEntry[] }) {
 
   const featureNow = (id: string) => {
     focusFeatured.current = true;
+    snapshot();
     commit(makeFeatured(order, id), `${placeMessage(nameOf(id), 0, order.length)}.`);
   };
 

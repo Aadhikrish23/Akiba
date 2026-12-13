@@ -51,6 +51,8 @@ export interface AiApi {
   conversations(): Promise<ConversationSummary[]>;
   conversation(id: string): Promise<ConversationResponse['data']>;
   deleteConversation(id: string): Promise<void>;
+  /** Tell us an answer was not right (sends the question and answer for review). */
+  report(request: { messageId: string; note?: string }): Promise<void>;
   /** The Confirm button. The only way a proposal is applied. */
   confirmAction(id: string): Promise<AssistantAction>;
   cancelAction(id: string): Promise<AssistantAction>;
@@ -131,6 +133,9 @@ export function createAiApi({ get, send }: AiApiDeps): AiApi {
     },
     async deleteConversation(id) {
       await send('DELETE', `/ai/conversations/${encodeURIComponent(id)}`);
+    },
+    async report(request) {
+      await send('POST', '/ai/report', request);
     },
     async confirmAction(id) {
       return action(id, 'confirm');

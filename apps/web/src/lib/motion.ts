@@ -1,0 +1,74 @@
+import { useEffect, useRef } from 'react';
+
+/** Small motion helpers. Everything here does nothing when motion is reduced or unsupported. */
+
+const EASE = 'cubic-bezier(0.16, 1, 0.3, 1)';
+
+export const reducedMotion = (): boolean =>
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Rolls a number into place when it changes (up when it grew, down when it shrank). */
+export function useRoll<T extends HTMLElement>(value: number | null) {
+  const ref = useRef<T>(null);
+  const before = useRef(value);
+  useEffect(() => {
+    const was = before.current;
+    before.current = value;
+    const el = ref.current;
+    if (el === null || was === null || value === null || was === value) return;
+    if (reducedMotion() || typeof el.animate !== 'function') return;
+    const from = value > was ? '60%' : '-60%';
+    el.animate(
+      [
+        { transform: `translateY(${from})`, opacity: 0 },
+        { transform: 'translateY(0)', opacity: 1 },
+      ],
+      { duration: 260, easing: EASE },
+    );
+  }, [value]);
+  return ref;
+}
+
+/**
+ * Something was added to the library: a dot flies from the button to the Library tab, which then
+ * pulses, so the change is not a silent one in a corner the user is not looking at.
+ */
+export function flyToLibrary(source: Element | null): void {
+  const target = document.querySelector<HTMLElement>('nav a[href="/library"]');
+  if (target === null || typeof target.animate !== 'function' || reducedMotion()) return;
+  const pulse = () => {
+    target.animate(
+      [{ transform: 'scale(1)' }, { transform: 'scale(1.22)' }, { transform: 'scale(1)' }],
+      { duration: 420, easing: EASE },
+    );
+  };
+  if (source === null || !source.isConnected) {
+    pulse();
+    return;
+  }
+  const from = source.getBoundingClientRect();
+  const to = target.getBoundingClientRect();
+  const dot = document.createElement('span');
+  dot.className = 'fly-dot';
+  dot.setAttribute('aria-hidden', 'true');
+  dot.style.left = `${from.left + from.width / 2 - 9}px`;
+  dot.style.top = `${from.top + from.height / 2 - 9}px`;
+  document.body.append(dot);
+  const dx = to.left + to.width / 2 - (from.left + from.width / 2);
+  const dy = to.top + to.height / 2 - (from.top + from.height / 2);
+  const flight = dot.animate(
+    [
+      { transform: 'translate(0, 0) scale(1)' },
+      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 60}px) scale(1.2)`, offset: 0.5 },
+      { transform: `translate(${dx}px, ${dy}px) scale(0.4)` },
+    ],
+    { duration: 560, easing: 'cubic-bezier(0.4, 0, 0.2, 1)' },
+  );
+  const land = () => {
+    dot.remove();
+    pulse();
+  };
+  flight.onfinish = land;
+  flight.oncancel = land;
+}
