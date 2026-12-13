@@ -62,9 +62,7 @@ test('chat, proposal, Confirm, Undo', async ({ page }) => {
 
   // Chat words never confirm anything.
   await ask(page, 'yes');
-  await expect(
-    page.getByText(/I can help with your anime list|I did not understand/),
-  ).toBeVisible();
+  await expect(page.getByText(/Typing does not apply anything/)).toBeVisible();
   await expect(proposal).toBeVisible();
 
   await proposal.getByRole('button', { name: 'Confirm' }).click();

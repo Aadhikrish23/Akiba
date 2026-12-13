@@ -18,6 +18,7 @@ import type { ModelProvider } from '../provider/types.js';
 import type { RecommendationsService } from '../recommendations/service.js';
 import type { UsageService } from '../usage.js';
 import type { ActionsService } from './actions.js';
+import { groundPlan, isBareConfirmation } from './guard.js';
 import { planTurn } from './planner.js';
 import { ASSISTANT_PROMPT_VERSION, buildAssistantPrompt, type PromptTurn } from './prompt.js';
 import { loadShelf, loadViewer } from './shelf.js';
@@ -25,6 +26,8 @@ import { runCalls } from './tools.js';
 
 const HELP =
   'I did not understand that. Try “What should I watch tonight?”, “Show my backlog”, “Mark Frieren episode 12 watched” or “Rate Dandadan 8”.';
+const PRESS_CONFIRM =
+  'Typing does not apply anything. To make the change, press Confirm on the card above; Cancel drops it.';
 
 export interface AssistantService {
   chat(userId: string, request: ChatRequest): Promise<ChatResponse>;
@@ -159,8 +162,17 @@ export function createAssistantService(options: {
         today: now(),
       });
 
+      // "Yes" while a change is waiting is answered by code: no model call, no second card.
+      const waiting =
+        conversationId !== undefined &&
+        isBareConfirmation(request.message) &&
+        (await db.aiAction.findFirst({
+          where: { userId, conversationId, status: 'proposed', expiresAt: { gt: now() } },
+          select: { id: true },
+        })) !== null;
+
       // The daily allowance is checked before anything is stored: a refused turn leaves no trace.
-      await usage.consume(userId);
+      if (!waiting) await usage.consume(userId);
 
       // Strictly after what is already in the conversation, so the transcript keeps its order.
       const at = new Date(Math.max(now().getTime(), (lastAt?.getTime() ?? 0) + 1));
@@ -182,18 +194,24 @@ export function createAssistantService(options: {
       });
 
       const started = Date.now();
-      const planned = await planTurn({
-        provider,
-        prompt,
-        charge: () => usage.consume(userId),
-        refund: () => usage.refund(userId),
-        record: (used) => usage.record(userId, used),
-      });
+      const planned = waiting
+        ? undefined
+        : await planTurn({
+            provider,
+            prompt,
+            charge: () => usage.consume(userId),
+            refund: () => usage.refund(userId),
+            record: (used) => usage.record(userId, used),
+          });
 
       let content: string;
       let meta: MessageMeta;
       let proposedSteps: Awaited<ReturnType<typeof runCalls>>['steps'] = [];
-      if (planned.kind === 'plan') {
+      if (planned === undefined) {
+        content = PRESS_CONFIRM;
+        meta = {};
+      } else if (planned.kind === 'plan') {
+        const plan = groundPlan(request.message, planned.plan);
         const out = await runCalls(
           {
             db,
@@ -204,11 +222,11 @@ export function createAssistantService(options: {
             recommendations: options.recommendations,
             now: now(),
           },
-          planned.plan.calls,
+          plan.calls,
         );
         proposedSteps = out.steps;
         const lines = [
-          ...(planned.plan.say === '' ? [] : [planned.plan.say]),
+          ...(plan.say === '' ? [] : [plan.say]),
           ...out.lines,
           ...(out.steps.length === 0
             ? []
@@ -221,7 +239,7 @@ export function createAssistantService(options: {
           cardIds: out.cards.map((card) => card.id),
           tools: out.tools,
           model: planned.model,
-          aiWritten: planned.plan.say !== '',
+          aiWritten: plan.say !== '',
         };
         logger.info(
           {

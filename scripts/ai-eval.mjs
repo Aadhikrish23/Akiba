@@ -24,6 +24,7 @@ const { loadAiConfig } = await import(dist('config.js'));
 const { createConfiguredProvider } = await import(dist('index.js'));
 const { buildAssistantPrompt } = await import(dist('assistant/prompt.js'));
 const { planTurn } = await import(dist('assistant/planner.js'));
+const { groundPlan, isBareConfirmation } = await import(dist('assistant/guard.js'));
 
 // ── Set-up ────────────────────────────────────────────────────────────────────────────────────
 
@@ -328,18 +329,25 @@ for (const [name, message, check, history = []] of SCENARIOS) {
   let detail;
   let model = '';
   try {
-    const result = await planTurn({
-      provider,
-      prompt,
-      charge: nothing,
-      refund: nothing,
-      record: nothing,
-    });
+    // As in the app: "yes" while a change is waiting never reaches the model.
+    const waiting =
+      isBareConfirmation(message) && history.some((t) => t.content.includes('press Confirm'));
+    const result = waiting
+      ? { kind: 'plan', plan: { say: '', calls: [] }, calls: 0 }
+      : await planTurn({
+          provider,
+          prompt,
+          charge: nothing,
+          refund: nothing,
+          record: nothing,
+        });
     model = result.model ?? '';
     if (result.kind === 'plan') {
-      verdict = check(result.plan, prompt) ? 'PASS' : 'FAIL';
-      detail = result.calls > 1 ? '(needed a repair call) ' : '';
-      if (verdict === 'FAIL' || verbose) detail += JSON.stringify(result.plan.calls);
+      // And the same corrections the app applies to the model's plan.
+      const plan = groundPlan(message, result.plan);
+      verdict = check(plan, prompt) ? 'PASS' : 'FAIL';
+      detail = waiting ? '(answered by code) ' : result.calls > 1 ? '(needed a repair call) ' : '';
+      if (verdict === 'FAIL' || verbose) detail += JSON.stringify(plan.calls);
     } else if (result.kind === 'invalid') {
       verdict = 'FAIL';
       detail = 'two invalid replies';
