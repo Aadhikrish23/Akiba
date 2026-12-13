@@ -13,7 +13,7 @@ const PASSWORD = 'correct horse battery';
 describe('log in (FR-AUTH-003)', () => {
   it('asks for email and password with real labels', async () => {
     renderApp({ route: '/login' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Log in' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome back' })).toBeTruthy();
     expect(screen.getByLabelText('Email')).toBeTruthy();
     expect(screen.getByLabelText('Password')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Create an account' })).toBeTruthy();
@@ -104,7 +104,7 @@ describe('log in (FR-AUTH-003)', () => {
 
   it('is free of automatically detectable accessibility problems', async () => {
     const app = renderApp({ route: '/login' });
-    await screen.findByRole('heading', { name: 'Log in' });
+    await screen.findByRole('heading', { name: 'Welcome back' });
     expect(await violations(app.container)).toEqual([]);
   });
 });
@@ -163,7 +163,7 @@ describe('create an account (FR-AUTH-001)', () => {
 
   it('is free of automatically detectable accessibility problems', async () => {
     const app = renderApp({ route: '/register' });
-    await screen.findByRole('heading', { name: 'Create an account' });
+    await screen.findByRole('heading', { name: 'Episode one' });
     expect(await violations(app.container)).toEqual([]);
   });
 });
@@ -274,7 +274,7 @@ describe('reset password (FR-AUTH-005)', () => {
 describe('the signed-in frame (doc 08 §4)', () => {
   it('sends a visitor who is not signed in to log in', async () => {
     renderApp({ route: '/' });
-    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeTruthy();
   });
 
   it('has a skip link, a labelled main navigation and the account controls', async () => {
@@ -337,7 +337,7 @@ describe('the signed-in frame (doc 08 §4)', () => {
     });
     await app.user.click(await screen.findByRole('button', { name: 'Account: Reader' }));
     await app.user.click(screen.getByRole('button', { name: 'Log out' }));
-    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeTruthy();
     expect(app.to('/auth/logout')).toHaveLength(1);
     await waitFor(() => {
       expect(app.client.isSignedIn()).toBe(false);

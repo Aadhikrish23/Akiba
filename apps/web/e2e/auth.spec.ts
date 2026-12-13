@@ -45,10 +45,10 @@ test('journey 1: sign up, verify, log in, see the shell, log out', async ({ page
 
   await page.getByRole('button', { name: /^Account: / }).click();
   await page.getByRole('button', { name: 'Log out' }).click();
-  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
   // Logged out for real: the frame is closed to this browser now.
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Log in' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
 });
 
 test('an unverified user can log in and is nudged to verify', async ({ page }) => {

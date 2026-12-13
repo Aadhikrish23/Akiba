@@ -159,7 +159,7 @@ describe('Settings: log out', () => {
     });
     const panel = await screen.findByRole('tabpanel', { name: 'You' });
     await app.user.click(within(panel).getByRole('button', { name: 'Log out' }));
-    expect(await screen.findByRole('heading', { name: 'Log in' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Welcome back' })).toBeTruthy();
     expect(app.to('/auth/logout')).toHaveLength(1);
   });
 });

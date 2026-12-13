@@ -83,9 +83,13 @@ function useGate(): 'loading' | 'redirect' | 'ready' {
   return state.status === 'signed-in' ? 'redirect' : 'ready';
 }
 
-function Waiting({ title }: { title: string }) {
+/**
+ * The same frame while the session is being checked. Called as a function, not rendered as its own
+ * component, so that the frame (and the pictures moving in it) carries over to the form.
+ */
+function waiting(title: string, heading: string) {
   return (
-    <AuthLayout title={title}>
+    <AuthLayout title={title} heading={heading}>
       <p aria-busy="true" className="text-mute">
         Loading…
       </p>
@@ -114,7 +118,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  if (gate === 'loading') return <Waiting title="Log in" />;
+  if (gate === 'loading') return waiting('Log in', 'Welcome back');
   const from = inAppPath((location.state as { from?: string } | null)?.from);
   if (gate === 'redirect') return <Navigate to={from} replace />;
 
@@ -135,6 +139,8 @@ export function LoginPage() {
   return (
     <AuthLayout
       title="Log in"
+      heading="Welcome back"
+      intro="Everything on your shelf is here."
       footer={
         <>
           <p>
@@ -176,7 +182,7 @@ export function LoginPage() {
           }}
           error={form.fields['password']}
         />
-        <div className="flex items-center justify-between gap-4">
+        <div className="grid justify-items-start gap-4">
           <Button type="submit" variant="primary" busy={form.busy}>
             Log in
           </Button>
@@ -198,7 +204,7 @@ export function RegisterPage() {
   const [password, setPassword] = useState('');
   const [sentTo, setSentTo] = useState<string | null>(null);
 
-  if (gate === 'loading') return <Waiting title="Create an account" />;
+  if (gate === 'loading') return waiting('Create an account', 'Episode one');
   if (gate === 'redirect') return <Navigate to="/" replace />;
 
   if (sentTo !== null) {
@@ -238,6 +244,8 @@ export function RegisterPage() {
   return (
     <AuthLayout
       title="Create an account"
+      heading="Episode one"
+      intro="Your story starts here."
       footer={
         <p>
           Already have an account?{' '}
