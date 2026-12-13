@@ -25,13 +25,13 @@ export const AI_POLICY_VERSION = 2;
  * Keep it in step with docs/09-security-privacy.md §7.
  */
 export const AI_POLICY_ITEMS: readonly string[] = [
-  'When a feature is on, Akiba sends a summary of your list to an AI model provider (NVIDIA): for "For you" so it can write the short reason under each pick, and for the assistant so it can answer what you type in the chat.',
-  'What is sent: the names and years of the titles on your list and of the candidate picks, your status, progress and rating for each, your favourites, the genres involved, and, in the assistant, your recent chat messages.',
+  'When the assistant is on, Akiba sends a summary of your shelf to an AI model provider (NVIDIA) so it can answer what you type in the chat.',
+  'What is sent: the names and years of the titles on your shelf, your status, progress and rating for each, your favourites, the genres involved, and your recent chat messages.',
   'What is never sent: your email, your name, your reviews and notes, your account or login details, or anything from other people’s lists.',
-  'The text the model writes can be wrong or oddly phrased. It is marked as AI-written wherever it appears, and the picks themselves are always real titles from the catalog.',
-  'The assistant never changes your list by itself. It can only propose a change, and nothing happens until you press Confirm. You can undo a confirmed change for 24 hours.',
+  'The text the model writes can be wrong or oddly phrased. It is marked as AI-written wherever it appears, and titles it lists are always real titles from the catalog.',
+  'The assistant never changes your shelf by itself. It can only propose a change, and nothing happens until you press Confirm. You can undo a confirmed change for 24 hours.',
   'The provider handles that request under its own terms. Akiba does not sell your data. Chats are kept for 30 days unless you delete them sooner.',
-  'Turning a feature off stops all sending at once and deletes what was saved for it: the AI-written text for "For you", or your chats and their undo history for the assistant. Your picks and your list keep working without it.',
+  'Turning the assistant off stops all sending at once and deletes your chats and their undo history. Your picks and your shelf keep working without it.',
 ];
 
 /** The features a user can consent to separately. The assistant joins this list when it exists. */
@@ -112,6 +112,11 @@ export const recommendationsQuerySchema = z.strictObject({
   format: titleKindSchema.optional(),
   status: titleStatusSchema.optional(),
   genre: genreFilterSchema,
+  /**
+   * `surprise`: for "Surprise me". Never calls the model, and leaves out sequels of shows the
+   * user has not finished.
+   */
+  mode: z.enum(['surprise']).optional(),
 });
 export type RecommendationsQuery = z.infer<typeof recommendationsQuerySchema>;
 

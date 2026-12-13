@@ -32,13 +32,13 @@ const GREETING_REPLY =
 const THANKS_REPLY = 'Anytime! Ping me if you want something lined up for tonight.';
 const ACK_REPLY = 'Glad you like it. Anything else you want to check or log?';
 const CAPABILITIES_REPLY = [
-  'I can look after your list with you. Try:',
+  'I can look after your shelf with you. Try:',
   '• “What should I watch tonight?” (add “something chill” or “hype” if you want a mood)',
   '• “Show my backlog”, or what you are watching, completed or planned',
   '• “What is airing this week?” or “Is Frieren still airing?”',
   '• “Rate Dandadan 8”, “Mark Frieren episode 12 watched”, “Add Hyouka to plan to watch”, “Drop that one”',
   '• “Recommend me something” or “How many hours have I watched?”',
-  'Anything that changes your list waits for you to press Confirm first.',
+  'Anything that changes your shelf waits for you to press Confirm first.',
 ].join('\n');
 
 /** A friendly canned reply when the whole message is small talk, else undefined. */

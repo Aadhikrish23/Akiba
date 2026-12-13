@@ -1,14 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import {
-  countText,
-  json,
-  problem,
-  renderApp,
-  signedInHandler,
-  violations,
-  type Call,
-} from './test/render';
+import { json, problem, renderApp, signedInHandler, violations, type Call } from './test/render';
 
 /**
  * Home's arrangeable tickets (docs 07 §4, 08 key flow 1): the order Home shows, "Make featured",
@@ -59,22 +51,24 @@ const serve = (shows: unknown[], onOrder?: (call: Call) => Response) =>
     return problem(404, 'NOT_FOUND');
   });
 
-/** The titles on Home, in the order of the board. */
+/** The titles on Home, in the order of the rail (the first is the big ticket). */
 const board = (): string[] =>
-  screen
-    .getAllByRole('article')
-    .map((card) => within(card).getByRole('heading', { level: 3 }).textContent ?? '');
+  within(screen.getByRole('list', { name: 'Now showing' }))
+    .getAllByRole('listitem')
+    .map((item) => item.querySelector('.mini__name')?.textContent ?? '');
 
+/** The show on the big ticket. */
 const featuredTitle = () =>
-  within(document.querySelector<HTMLElement>('[data-featured="true"]') ?? document.body).getByRole(
-    'heading',
-    { level: 3 },
-  ).textContent;
+  within(screen.getByRole('article', { name: /^Now showing: / })).getByRole('heading', {
+    level: 3,
+  }).textContent;
 
-describe('Home: arranging the tickets', () => {
+const ready = () => screen.findByRole('list', { name: 'Now showing' }, { timeout: 4000 });
+
+describe('Home: the cinema board', () => {
   it('asks for the pins plus the recent ones, in the home order', async () => {
     const app = renderApp({ route: '/', handler: serve([entry(1)]) });
-    await screen.findByRole('article');
+    await ready();
     const request = app.to('/library').find((call) => call.method === 'GET');
     const query = new URLSearchParams(request?.search);
     expect(query.get('sort')).toBe('home');
@@ -88,7 +82,7 @@ describe('Home: arranging the tickets', () => {
       route: '/',
       handler: serve([entry(3, { homeRank: 0 }), entry(1, { homeRank: 1 }), entry(2), entry(4)]),
     });
-    await screen.findAllByRole('article', {}, { timeout: 4000 });
+    await ready();
     expect(board()).toEqual(['Show 3', 'Show 1', 'Show 2', 'Show 4']);
     expect(featuredTitle()).toBe('Show 3');
   });
@@ -97,42 +91,71 @@ describe('Home: arranging the tickets', () => {
     const pins = Array.from({ length: 3 }, (_, i) => entry(i + 1, { homeRank: i }));
     const others = Array.from({ length: 17 }, (_, i) => entry(i + 4));
     renderApp({ route: '/', handler: serve([...pins, ...others]) });
-    await screen.findAllByRole('article');
-    expect(screen.getAllByRole('article')).toHaveLength(3 + 8);
+    await ready();
+    expect(board()).toHaveLength(3 + 8);
     expect(board().slice(0, 3)).toEqual(['Show 1', 'Show 2', 'Show 3']);
   });
 
-  it('the big ticket has a grip and no Make featured; every small one has both, with names', async () => {
+  it('all small tickets but the one now showing are a Make featured button, with no drag grips', async () => {
     renderApp({ route: '/', handler: serve([entry(1), entry(2), entry(3)]) });
-    await screen.findAllByRole('article');
-    const [first, second] = screen.getAllByRole('article') as [HTMLElement, HTMLElement];
-    expect(within(first).getByRole('button', { name: 'Drag Show 1 to rearrange' })).toBeTruthy();
-    expect(within(first).queryByRole('button', { name: /Make featured/ })).toBeNull();
-    expect(within(second).getByRole('button', { name: 'Drag Show 2 to rearrange' })).toBeTruthy();
-    expect(within(second).getByRole('button', { name: 'Make featured: Show 2' })).toBeTruthy();
-    expect(screen.getAllByRole('button', { name: /^Make featured: / })).toHaveLength(2);
+    await ready();
+    expect(screen.getByRole('button', { name: /^Show 1, now showing/ }).ariaPressed).toBe('true');
+    expect(screen.queryByRole('button', { name: /^Make featured: ?Show 1\b/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Make featured: ?Show 2\b/ }).ariaPressed).toBe(
+      'false',
+    );
+    expect(screen.getAllByRole('button', { name: /^Make featured:/ })).toHaveLength(2);
+    expect(screen.queryAllByRole('button', { name: /^Drag / })).toHaveLength(0);
   });
 
-  it('the grip cannot be mistaken for scroll on a phone (touch-action: none) and is a 44px target', async () => {
-    renderApp({ route: '/', handler: serve([entry(1), entry(2)]) });
-    await screen.findAllByRole('article');
-    const grip = screen.getByRole('button', { name: 'Drag Show 2 to rearrange' });
-    expect(grip.className).toMatch(/\btouch-none\b/);
-    expect(grip.className).toMatch(/\bsize-11\b/);
+  it('the big ticket carries only the show, its numbers and the stub', async () => {
+    renderApp({ route: '/', handler: serve([entry(1, { progress: 3 })]) });
+    await ready();
+    const ticket = screen.getByRole('article', { name: 'Now showing: Show 1' });
+    expect(
+      within(ticket).getByRole('spinbutton', { name: 'Episodes watched of Show 1' }).ariaValueNow,
+    ).toBe('3');
+    // The episode count comes from the catalogue and is not editable here.
+    expect(within(ticket).getByTestId('episodes-total').textContent).toBe('12');
+    expect(within(ticket).queryByRole('spinbutton', { name: /Episode count/ })).toBeNull();
+    expect(within(ticket).getByText('EP 4')).toBeTruthy();
+    expect(within(ticket).getByRole('button', { name: '+1 episode of Show 1' })).toBeTruthy();
+    expect(within(ticket).queryByText(/Previously|Up next|note/i)).toBeNull();
   });
 
-  it('Make featured moves that show to the big ticket at once, and the old one takes the first small spot', async () => {
+  it('the mouse wheel over the rail scrolls it sideways, and passes on at the ends', async () => {
+    renderApp({ route: '/', handler: serve([entry(1), entry(2), entry(3)]) });
+    await ready();
+    const rail = screen.getByRole('list', { name: 'Now showing' });
+    Object.defineProperty(rail, 'scrollWidth', { configurable: true, value: 1000 });
+    Object.defineProperty(rail, 'clientWidth', { configurable: true, value: 400 });
+    const down = new WheelEvent('wheel', { deltaY: 120, cancelable: true, bubbles: true });
+    rail.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true);
+    // It glides to 1.4 times the notch and settles there.
+    await waitFor(
+      () => {
+        expect(rail.scrollLeft).toBe(168);
+      },
+      { timeout: 4000 },
+    );
+    rail.scrollLeft = 600;
+    const past = new WheelEvent('wheel', { deltaY: 120, cancelable: true, bubbles: true });
+    rail.dispatchEvent(past);
+    expect(past.defaultPrevented).toBe(false);
+  });
+
+  it('pressing a small ticket makes it the big one at once, and says so', async () => {
     const app = renderApp({
       route: '/',
       handler: serve([entry(1), entry(2), entry(3), entry(4)], (call) =>
         json(200, { data: { entryIds: (call.body as { entryIds: string[] }).entryIds } }),
       ),
     });
-    await screen.findAllByRole('article');
-    await app.user.click(screen.getByRole('button', { name: 'Make featured: Show 3' }));
+    await ready();
+    await app.user.click(screen.getByRole('button', { name: /^Make featured: ?Show 3\b/ }));
     expect(board()).toEqual(['Show 3', 'Show 1', 'Show 2', 'Show 4']);
     expect(featuredTitle()).toBe('Show 3');
-    // Said out loud, for screen readers.
     expect(
       screen
         .getAllByRole('status')
@@ -140,17 +163,18 @@ describe('Home: arranging the tickets', () => {
     ).toBe(true);
   });
 
-  it('keeps the keyboard user’s place: focus lands on the new big ticket’s grip', async () => {
+  it('keeps the keyboard user’s place: focus lands on the small ticket now showing', async () => {
     const app = renderApp({
       route: '/',
       handler: serve([entry(1), entry(2)], () => json(200, { data: { entryIds: [] } })),
     });
-    await screen.findAllByRole('article');
-    const button = screen.getByRole('button', { name: 'Make featured: Show 2' });
-    button.focus();
+    await ready();
+    screen.getByRole('button', { name: /^Make featured: ?Show 2\b/ }).focus();
     await app.user.keyboard('{Enter}');
     await waitFor(() => {
-      expect(document.activeElement?.getAttribute('aria-label')).toBe('Drag Show 2 to rearrange');
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: /^Show 2, now showing/ }),
+      );
     });
   });
 
@@ -161,17 +185,16 @@ describe('Home: arranging the tickets', () => {
         json(200, { data: { entryIds: (call.body as { entryIds: string[] }).entryIds } }),
       ),
     });
-    await screen.findAllByRole('article');
-    await app.user.click(screen.getByRole('button', { name: 'Make featured: Show 3' }));
+    await ready();
+    await app.user.click(screen.getByRole('button', { name: /^Make featured: ?Show 3\b/ }));
     // Nothing is sent while the user might still be rearranging.
     expect(app.to('/home-order')).toHaveLength(0);
     // A second change inside the pause rides along: still one request.
-    await app.user.click(screen.getByRole('button', { name: 'Make featured: Show 4' }));
+    await app.user.click(screen.getByRole('button', { name: /^Make featured: ?Show 4\b/ }));
     await waitFor(() => {
       expect(app.to('/home-order')).toHaveLength(1);
     });
     expect(app.to('/home-order')[0]?.method).toBe('PUT');
-    // Show 4 featured, then Show 3, Show 1 and Show 2 where the first change put them.
     expect(app.to('/home-order')[0]?.body).toEqual({ entryIds: [id(4), id(3), id(1), id(2)] });
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(app.to('/home-order')).toHaveLength(1);
@@ -182,15 +205,15 @@ describe('Home: arranging the tickets', () => {
       route: '/',
       handler: serve([entry(1), entry(2), entry(3)], () => problem(500, 'INTERNAL_ERROR')),
     });
-    await screen.findAllByRole('article');
-    await app.user.click(screen.getByRole('button', { name: 'Make featured: Show 3' }));
+    await ready();
+    await app.user.click(screen.getByRole('button', { name: /^Make featured: ?Show 3\b/ }));
     expect(board()).toEqual(['Show 3', 'Show 1', 'Show 2']);
     const alert = await screen.findByRole('alert', {}, { timeout: 4000 });
     expect(alert.textContent).toMatch(/could not save that arrangement/i);
     expect(board()).toEqual(['Show 1', 'Show 2', 'Show 3']);
   });
 
-  it('a ticket moving to the big spot keeps its in-progress +1 (it is not remounted)', async () => {
+  it('a +1 still on its way when you switch shows lands on that show’s small ticket', async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -201,22 +224,21 @@ describe('Home: arranging the tickets', () => {
         if (call.path.endsWith('/progress')) {
           await gate;
           return json(200, {
-            data: { ...entry(2, { progress: 4 }), review: null, notes: null, runs: [] },
+            data: { ...entry(1, { progress: 4 }), review: null, notes: null, runs: [] },
             suggestComplete: false,
           });
         }
         return serve([entry(1), entry(2)], () => json(200, { data: { entryIds: [] } }))(call);
       },
     });
-    await screen.findAllByRole('article');
-    await app.user.click(screen.getByRole('button', { name: '+1 episode of Show 2' }));
-    const count = () => screen.getAllByTestId('episode-count').map((node) => countText(node));
-    expect(count()[1]).toBe('4 / 12');
-    await app.user.click(screen.getByRole('button', { name: 'Make featured: Show 2' }));
-    // Show 2 is now first and still reads 4, while its +1 is still on its way to the server.
-    expect(board()[0]).toBe('Show 2');
-    expect(count()[0]).toBe('4 / 12');
+    await ready();
+    await app.user.click(screen.getByRole('button', { name: '+1 episode of Show 1' }));
+    await app.user.click(screen.getByRole('button', { name: /^Make featured: ?Show 2\b/ }));
+    expect(featuredTitle()).toBe('Show 2');
     release();
+    await waitFor(() => {
+      expect(document.getElementById(`mini-count-${id(1)}`)?.textContent).toMatch(/4 ?watched/);
+    });
   });
 
   it('has no accessibility violations a script can find', async () => {
@@ -224,7 +246,7 @@ describe('Home: arranging the tickets', () => {
       route: '/',
       handler: serve([entry(1, { homeRank: 0 }), entry(2), entry(3)]),
     });
-    await screen.findAllByRole('article');
+    await ready();
     expect(await violations(app.container)).toEqual([]);
   });
 
@@ -232,5 +254,173 @@ describe('Home: arranging the tickets', () => {
     renderApp({ route: '/', handler: serve([]) });
     expect(await screen.findByText(/Nothing in progress/)).toBeTruthy();
     expect(screen.queryAllByRole('button', { name: /Drag / })).toHaveLength(0);
+  });
+});
+
+describe('Home: changing Watched on the ticket', () => {
+  it('tap Watched, type a number, Enter: one request sets the count', async () => {
+    const app = renderApp({
+      route: '/',
+      handler: async (call) => {
+        if (call.path.endsWith('/progress'))
+          return json(200, {
+            data: { ...entry(1, { progress: 7 }), review: null, notes: null, runs: [] },
+            suggestComplete: false,
+          });
+        return serve([entry(1)])(call);
+      },
+    });
+    await ready();
+    const dial = screen.getByRole('spinbutton', { name: 'Episodes watched of Show 1' });
+    await app.user.click(dial);
+    const box = within(dial).getByRole('textbox');
+    await app.user.clear(box);
+    await app.user.type(box, '7{Enter}');
+    await waitFor(() => {
+      expect(app.to('/progress')).toHaveLength(1);
+    });
+    expect(app.to('/progress')[0]?.body).toEqual({ set: 7 });
+    expect(dial.ariaValueNow).toBe('7');
+  });
+
+  it('arrow keys step the count, and the steps are saved once, after a pause', async () => {
+    const app = renderApp({
+      route: '/',
+      handler: async (call) => {
+        if (call.path.endsWith('/progress'))
+          return json(200, {
+            data: { ...entry(1, { progress: 5 }), review: null, notes: null, runs: [] },
+            suggestComplete: false,
+          });
+        return serve([entry(1)])(call);
+      },
+    });
+    await ready();
+    screen.getByRole('spinbutton', { name: 'Episodes watched of Show 1' }).focus();
+    await app.user.keyboard('{ArrowUp}{ArrowUp}');
+    expect(app.to('/progress')).toHaveLength(0);
+    await waitFor(() => {
+      expect(app.to('/progress')).toHaveLength(1);
+    });
+    expect(app.to('/progress')[0]?.body).toEqual({ set: 5 });
+  });
+
+  it('Home and End jump to 0 and to the last episode', async () => {
+    const app = renderApp({
+      route: '/',
+      handler: async (call) => {
+        if (call.path.endsWith('/progress'))
+          return json(200, {
+            data: { ...entry(1, { progress: 12 }), review: null, notes: null, runs: [] },
+            suggestComplete: false,
+          });
+        return serve([entry(1)])(call);
+      },
+    });
+    await ready();
+    const dial = screen.getByRole('spinbutton', { name: 'Episodes watched of Show 1' });
+    dial.focus();
+    await app.user.keyboard('{End}');
+    expect(dial.ariaValueNow).toBe('12');
+    await app.user.keyboard('{Home}');
+    expect(dial.ariaValueNow).toBe('0');
+  });
+
+  it('a finished show can still be lowered: it goes back to Watching, then the count is set', async () => {
+    const done = entry(1, { status: 'completed', progress: 12 });
+    const app = renderApp({
+      route: '/',
+      handler: async (call) => {
+        if (call.method === 'PATCH' && call.path.includes('/library/'))
+          return json(200, {
+            data: { ...done, status: 'watching', review: null, notes: null, runs: [] },
+          });
+        if (call.path.endsWith('/progress'))
+          return json(200, {
+            data: {
+              ...done,
+              status: 'watching',
+              progress: 11,
+              review: null,
+              notes: null,
+              runs: [],
+            },
+            suggestComplete: false,
+          });
+        return serve([done])(call);
+      },
+    });
+    await ready();
+    const dial = screen.getByRole('spinbutton', { name: 'Episodes watched of Show 1' });
+    expect(dial.getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByText(/lower Watched/i)).toBeTruthy();
+    dial.focus();
+    await app.user.keyboard('{ArrowDown}');
+    await waitFor(() => {
+      expect(app.to('/progress')).toHaveLength(1);
+    });
+    expect(app.to('/progress')[0]?.body).toEqual({ set: 11 });
+    const patch = app.calls.find((call) => call.method === 'PATCH');
+    expect(patch?.body).toEqual({ status: 'watching' });
+    await waitFor(() => {
+      expect(screen.queryByText(/lower Watched/i)).toBeNull();
+    });
+  });
+
+  it('a show with no episode count shows the aired count, as the shelf does', async () => {
+    renderApp({
+      route: '/',
+      handler: serve([
+        entry(1, { effectiveTotal: null, episodesAired: 10, status: 'watching', progress: 5 }),
+      ]),
+    });
+    await ready();
+    expect(screen.getByTestId('episodes-total').textContent).toBe('10');
+  });
+
+  it('typing more than has aired goes to the last aired episode and keeps saying why', async () => {
+    const running = entry(1, { effectiveTotal: null, episodesAired: 10, progress: 5 });
+    const app = renderApp({
+      route: '/',
+      handler: async (call) => {
+        if (call.path.endsWith('/progress'))
+          return json(200, {
+            data: { ...running, progress: 10, review: null, notes: null, runs: [] },
+            suggestComplete: false,
+          });
+        return serve([running])(call);
+      },
+    });
+    await ready();
+    const dial = screen.getByRole('spinbutton', { name: 'Episodes watched of Show 1' });
+    await app.user.click(dial);
+    const box = within(dial).getByRole('textbox');
+    await app.user.clear(box);
+    await app.user.type(box, '15{Enter}');
+    await waitFor(() => {
+      expect(app.to('/progress')).toHaveLength(1);
+    });
+    expect(app.to('/progress')[0]?.body).toEqual({ set: 10 });
+    expect(
+      (await screen.findAllByText(/Only 10 episodes have aired so far. Watched is now 10./)).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it('a failed +1 replaces "stamped" in the live region with the error', async () => {
+    const app = renderApp({
+      route: '/',
+      handler: async (call) => {
+        if (call.path.endsWith('/progress')) return problem(500, 'INTERNAL');
+        return serve([entry(1)])(call);
+      },
+    });
+    await ready();
+    await app.user.click(screen.getByRole('button', { name: '+1 episode of Show 1' }));
+    await waitFor(() => {
+      const live = within(screen.getByRole('article', { name: /^Now showing/ })).getAllByRole(
+        'status',
+      );
+      expect(live.some((node) => /stamped/.test(node.textContent ?? ''))).toBe(false);
+    });
   });
 });

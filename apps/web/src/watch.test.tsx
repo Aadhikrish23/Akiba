@@ -45,6 +45,11 @@ describe('The Watch button', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
+  it('offers to watch again when the title is Completed', () => {
+    render(<WatchButton links={[NETFLIX]} crunchyrollUrl={null} again />);
+    expect(screen.getByRole('link', { name: /^Watch again on Netflix/ })).toBeTruthy();
+  });
+
   it('is one link to the service when only one lists the title', () => {
     render(<WatchButton links={[NETFLIX]} crunchyrollUrl={null} />);
     const link = screen.getByRole('link', { name: /^Watch on Netflix/ });

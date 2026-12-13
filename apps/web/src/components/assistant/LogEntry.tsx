@@ -21,18 +21,18 @@ export function EntryFrame({
   return (
     <article
       aria-label={mine ? 'You said' : 'Assistant said'}
-      className={`ai-rise grid gap-3 border-l-2 pl-4 ${mine ? 'border-accent' : 'border-rule'}`}
+      className={`ai-rise grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3 border-l-2 pl-4 ${mine ? 'border-accent' : 'border-rule'}`}
     >
       <div className="flex items-baseline gap-3">
         <span
-          className={`text-[11px] font-extrabold tracking-[0.16em] uppercase ${
+          className={`text-xs font-extrabold tracking-[0.16em] uppercase ${
             mine ? 'text-accent' : 'text-mute'
           }`}
         >
           {mine ? 'You' : 'Assistant'}
         </span>
-        {time !== '' && <span className="text-mute text-[11px]">{time}</span>}
-        {note !== undefined && <span className="text-mute text-[11px] italic">{note}</span>}
+        {time !== '' && <span className="text-mute text-xs">{time}</span>}
+        {note !== undefined && <span className="text-mute text-xs italic">{note}</span>}
       </div>
       {children}
     </article>
@@ -86,13 +86,15 @@ export function LogEntry({
         />
       )}
       {message.cards.length > 0 && !(showClarify && onPick !== undefined) && (
-        <PosterGrid label="Titles mentioned">
-          {message.cards.map((card) => (
-            <li key={card.id}>
-              <PosterCard title={card} />
-            </li>
-          ))}
-        </PosterGrid>
+        <div className="ai-cards min-w-0">
+          <PosterGrid label="Titles mentioned">
+            {message.cards.map((card) => (
+              <li key={card.id}>
+                <PosterCard title={card} />
+              </li>
+            ))}
+          </PosterGrid>
+        </div>
       )}
       {!mine && note === undefined && onReport !== undefined && message.content !== '' && (
         <ReportButton failed={message.failed} onReport={(text) => onReport(message.id, text)} />

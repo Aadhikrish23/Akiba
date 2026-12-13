@@ -7,6 +7,7 @@ import {
   type ConversationSummary,
   titleNameIn,
   type TitleCard,
+  type TitleLanguage,
 } from '@akiba/shared';
 import type { DbClient } from '../../../db/index.js';
 import type { ErrorReporter } from '../../../lib/errorReport.js';
@@ -20,17 +21,26 @@ import type { ModelProvider } from '../provider/types.js';
 import type { RecommendationsService } from '../recommendations/service.js';
 import type { UsageService } from '../usage.js';
 import type { ActionsService } from './actions.js';
-import { groundPlan, groundingFor, isBareConfirmation } from './guard.js';
+import {
+  groundPlan,
+  groundingFor,
+  isBareConfirmation,
+  looksNonEnglish,
+  moodOf,
+  ratingSaid,
+  recWants,
+} from './guard.js';
 import { READ_TOOLS, type Plan } from './plan.js';
 import { planTurn } from './planner.js';
 import { ASSISTANT_PROMPT_VERSION, buildAssistantPrompt, type PromptTurn } from './prompt.js';
 import { recentFocus } from './focus.js';
 import { createHash } from 'node:crypto';
-import { writeLead } from './lead.js';
+import { cleanLead, translateLines, writeLead } from './lead.js';
 import { createTtlCache } from './ttlCache.js';
 import { loadShelf, loadViewer } from './shelf.js';
 import { isBareDecline, smallTalkReply } from './smalltalk.js';
-import { runCalls, type ToolContext } from './tools.js';
+import { runCalls, type ChosenTitle, type StoredStep, type ToolContext } from './tools.js';
+import { partOf, pickByLabel, pickFromCards } from './clarify.js';
 
 const HELP =
   'I did not understand that. Try “What should I watch tonight?”, “Show my backlog”, “Mark Frieren episode 12 watched” or “Rate Dandadan 8”.';
@@ -57,6 +67,28 @@ interface MessageMeta {
   readonly notice?: string;
   readonly clarify?: boolean;
   readonly failed?: boolean;
+  /** The title the user picked on a "which one?" this turn: remembered for the rest of the chat. */
+  readonly chosen?: { titleId: string; name: string; names: string[]; detail?: string };
+}
+
+/** When other offered entries share the picked one's name: the facts that tell it apart. */
+function detailOf(
+  picked: TitleCard,
+  offered: readonly TitleCard[],
+  language: TitleLanguage,
+): string | undefined {
+  const name = titleNameIn(picked, language);
+  const twins = offered.filter((card) => titleNameIn(card, language) === name);
+  if (twins.length < 2) return undefined;
+  const total = picked.episodesTotal;
+  return [
+    partOf(picked) ?? (twins.some((card) => partOf(card) !== undefined) ? 'Part 1' : undefined),
+    picked.format ?? picked.kind.toUpperCase(),
+    picked.seasonYear,
+    total === null ? undefined : `${total} episode${total === 1 ? '' : 's'}`,
+  ]
+    .filter((part) => part !== undefined && part !== null)
+    .join(' · ');
 }
 
 export function createAssistantService(options: {
@@ -144,7 +176,7 @@ export function createAssistantService(options: {
         role: 'assistant',
         content:
           kind === 'not_configured'
-            ? 'The assistant is not set up on this server, so I cannot answer. Your list and “For you” picks still work.'
+            ? 'The assistant is not set up on this server, so I cannot answer. Your shelf and “For you” picks still work.'
             : 'The assistant is off. Turn it on in Settings under AI features if you want to use it. Nothing is sent anywhere until you do.',
         createdAt: now().toISOString(),
         cards: [],
@@ -155,6 +187,37 @@ export function createAssistantService(options: {
       },
     },
   });
+
+  const CORRECTING =
+    /\b(?:wait|actually|instead|make it|change (?:it|that)|not \d|i meant|scratch that|no,? )/i;
+
+  /** Cancel the waiting proposal a new one corrects, and carry its other steps into the new one. */
+  async function supersedePending(
+    userId: string,
+    conversationId: string,
+    next: readonly StoredStep[],
+    message: string,
+  ): Promise<StoredStep[]> {
+    if (next.length === 0) return [...next];
+    const waiting = await db.aiAction.findMany({
+      where: { userId, conversationId, status: 'proposed', expiresAt: { gt: now() } },
+      orderBy: { createdAt: 'asc' },
+    });
+    const merged: StoredStep[] = [...next];
+    for (const row of waiting) {
+      const old = Array.isArray(row.steps) ? (row.steps as unknown as StoredStep[]) : [];
+      const sameTitle = old.some((step) => next.some((n) => n.titleId === step.titleId));
+      if (!sameTitle && !CORRECTING.test(message)) continue;
+      await actions.cancel(userId, row.id).catch(() => undefined);
+      const carried = old.filter(
+        (step) =>
+          !next.some((n) => n.titleId === step.titleId && n.tool === step.tool) &&
+          !merged.some((m) => m.titleId === step.titleId && m.tool === step.tool),
+      );
+      merged.unshift(...carried);
+    }
+    return merged;
+  }
 
   return {
     async chat(userId, request) {
@@ -168,6 +231,7 @@ export function createAssistantService(options: {
       let lastCardIds: string[] = [];
       let lastClarify = false;
       let previousAsk: string | undefined;
+      let remembered: ChosenTitle[] = [];
       if (conversationId !== undefined) {
         const found = await db.aiConversation.findFirst({
           where: { id: conversationId, userId },
@@ -177,16 +241,21 @@ export function createAssistantService(options: {
         const past = await db.aiMessage.findMany({
           where: { conversationId },
           orderBy: { createdAt: 'desc' },
-          take: 6,
+          take: 24,
           select: { role: true, content: true, createdAt: true, meta: true },
+        });
+        remembered = past.flatMap((m) => {
+          const chosen = ((m.meta ?? {}) as MessageMeta).chosen;
+          return chosen === undefined ? [] : [chosen];
         });
         lastAt = past[0]?.createdAt;
         const lastReply = past.find((m) => m.role !== 'user');
         lastCardIds = [...(((lastReply?.meta ?? {}) as MessageMeta).cardIds ?? [])];
         lastClarify = ((lastReply?.meta ?? {}) as MessageMeta).clarify === true;
         previousAsk = past.find((m) => m.role === 'user')?.content;
-        cardTitleIds = past.flatMap((m) => ((m.meta ?? {}) as MessageMeta).cardIds ?? []);
-        history = past.reverse().map((m) => ({
+        const recent = past.slice(0, 6);
+        cardTitleIds = recent.flatMap((m) => ((m.meta ?? {}) as MessageMeta).cardIds ?? []);
+        history = recent.reverse().map((m) => ({
           role: m.role === 'user' ? 'user' : 'assistant',
           content: m.content,
         }));
@@ -228,22 +297,42 @@ export function createAssistantService(options: {
           ]),
         );
         if (lastClarify && previousAsk !== undefined) {
-          const picked = [...cardRows.values()].find((card) =>
+          const typed = request.message.trim().toLowerCase();
+          let picked = [...cardRows.values()].find((card) =>
             [card.titleRomaji, card.titleEnglish, card.titleNative].some(
-              (name) =>
-                name !== null && name.trim().toLowerCase() === request.message.trim().toLowerCase(),
+              (name) => name !== null && name.trim().toLowerCase() === typed,
             ),
           );
+          // An answer in words ("the first one, the tv show") is read against the options shown.
+          // Only the first clause counts as the answer; whatever follows is a new question.
+          let rest = '';
+          picked ??= pickByLabel(request.message, [...cardRows.values()]);
+          if (picked === undefined) {
+            const clause = /^(.*?)(?:[.?!;]| and | also | then |$)(.*)$/is.exec(request.message);
+            const answer = (clause?.[1] ?? '').trim();
+            if (answer !== '' && answer.split(/\s+/).length <= 8) {
+              picked = pickFromCards(
+                answer,
+                lastCardIds.flatMap((id) => {
+                  const card = cardRows.get(id);
+                  return card === undefined ? [] : [card];
+                }),
+              );
+              rest = (clause?.[2] ?? '').replace(/^[\s,.;:!?-]+/, '').trim();
+            }
+          }
           if (picked !== undefined) {
+            const detail = detailOf(picked, [...cardRows.values()], viewer.language);
             pickedOption = {
+              ...(detail === undefined ? {} : { detail }),
               titleId: picked.id,
               name: titleNameIn(picked, viewer.language),
               names: [picked.titleRomaji, picked.titleEnglish, picked.titleNative].filter(
                 (n): n is string => n !== null,
               ),
             };
+            asked = `${previousAsk} (I mean “${titleNameIn(picked, viewer.language)}”)${rest === '' ? '' : `. ${rest}`}`;
           }
-          if (picked !== undefined) asked = `${previousAsk} (I mean “${request.message.trim()}”)`;
         }
         prompt = buildAssistantPrompt({
           shelf,
@@ -340,6 +429,7 @@ export function createAssistantService(options: {
           planned.plan,
           prompt === undefined ? {} : groundingFor(asked, prompt, shelf),
         );
+        const saidRating = ratingSaid(asked);
         const out = await runCalls(
           {
             db,
@@ -347,25 +437,38 @@ export function createAssistantService(options: {
             shelf,
             localIds: prompt?.localIds ?? new Map(),
             ...(pickedOption === undefined ? {} : { picked: pickedOption }),
+            chosen: remembered,
+            wants: recWants(asked),
+            mood: moodOf(asked),
+            ...(saidRating === undefined ? {} : { ratingSaid: saidRating }),
             titles: options.titles,
             recommendations: options.recommendations,
             now: now(),
           },
           plan.calls,
         );
-        proposedSteps = out.steps;
+        // A correction ("make it a 9 not 10") replaces the card it corrects: that card is cancelled and
+        // the new one keeps its other lines, so there is never a second live Confirm for one change.
+        const steps = await supersedePending(userId, convId, out.steps, asked);
+        proposedSteps = steps;
         // "I'll propose ..." from the model is wrong when nothing could be prepared (title not found).
         const proposedNothing =
-          out.steps.length === 0 &&
+          steps.length === 0 &&
           plan.calls.some((call) => !(READ_TOOLS as readonly string[]).includes(call.tool));
         let say = proposedNothing ? '' : plan.say;
+        const picks = out.tools.some((tool) => tool === 'recommendations' || tool === 'tonight');
+        // The sentence above a list of picks may only be about what the list holds.
+        if (picks && say !== '' && !looksNonEnglish(request.message))
+          say = cleanLead(say, asked, out.lines) ?? '';
         if (
           options.writeLeadIn === true &&
           say === '' &&
           local === undefined &&
-          out.steps.length === 0 &&
+          steps.length === 0 &&
           !out.clarify &&
-          out.lines.length > 0
+          out.lines.length > 0 &&
+          // A lead-in comments on picks; on a plain fact answer it only adds noise ("fits your taste").
+          picks
         ) {
           const leadKey = digest(request.message, out.lines.join(' | '));
           const cachedLead = leadCache.get(leadKey);
@@ -382,22 +485,54 @@ export function createAssistantService(options: {
             '';
           if (say !== '' && cachedLead === undefined) leadCache.set(leadKey, say);
         }
-        const lines = [
-          ...(say === '' ? [] : [say]),
+        // A question in another language gets all of its answer in that language.
+        let factLines = [
           ...out.lines,
-          ...(out.steps.length === 0
+          ...(steps.length === 0
             ? []
             : [
-                `I have prepared ${out.steps.length} change${out.steps.length === 1 ? '' : 's'} for you to check below. Press Confirm to apply ${out.steps.length === 1 ? 'it' : 'them'}.`,
+                `I have prepared ${steps.length} change${steps.length === 1 ? '' : 's'} for you to check below. Press Confirm to apply ${steps.length === 1 ? 'it' : 'them'}.`,
               ]),
         ];
-        content = lines.length === 0 ? HELP : lines.join('\n');
+        if (local === undefined && looksNonEnglish(request.message) && factLines.length > 0) {
+          const translated = await translateLines({
+            provider,
+            message: request.message,
+            lines: factLines,
+            charge: () => usage.consume(userId),
+            refund: () => usage.refund(userId),
+            record: (used) => usage.record(userId, used),
+          });
+          if (translated !== undefined) {
+            factLines = [...translated];
+            say = '';
+          }
+        }
+        const lines = [...(say === '' ? [] : [say]), ...factLines];
+        content = lines.length === 0 ? HELP : [...new Set(lines)].join('\n');
         meta = {
-          cardIds: out.cards.map((card) => card.id),
+          // The pick the opening sentence names is shown first.
+          cardIds: [...out.cards]
+            .sort(
+              (a, b) =>
+                Number(say.includes(titleNameIn(b, viewer.language))) -
+                Number(say.includes(titleNameIn(a, viewer.language))),
+            )
+            .map((card) => card.id),
           tools: out.tools,
           model: planned.model,
           aiWritten: say !== '',
           clarify: out.clarify,
+          ...(pickedOption === undefined
+            ? {}
+            : {
+                chosen: {
+                  titleId: pickedOption.titleId,
+                  name: pickedOption.name,
+                  names: [...pickedOption.names],
+                  ...(pickedOption.detail === undefined ? {} : { detail: pickedOption.detail }),
+                },
+              }),
         };
         logger.info(
           {
@@ -406,7 +541,7 @@ export function createAssistantService(options: {
             model: planned.model,
             modelCalls: planned.calls,
             tools: out.tools,
-            proposed: out.steps.length,
+            proposed: steps.length,
             latencyMs: Date.now() - started,
             outcome: 'ok',
           },
@@ -436,7 +571,7 @@ export function createAssistantService(options: {
         );
       } else {
         content =
-          'I could not reach the AI service just now, so nothing was done and your list is unchanged. Please try again in a moment.';
+          'I could not reach the AI service just now, so nothing was done and your shelf is unchanged. Please try again in a moment.';
         meta = { failed: true };
         reporter.report({
           level: 'error',

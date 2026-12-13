@@ -55,10 +55,28 @@ export const displayNameSchema = z
   .min(1, 'is required')
   .max(DISPLAY_NAME_MAX_LENGTH, `must be at most ${DISPLAY_NAME_MAX_LENGTH} characters`);
 
+/** The browser's own IANA zone, sent at sign-up so air times are right from the first day. */
+const signUpTimeZoneSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .refine(
+    (value) => {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: value });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { error: 'must be a time zone such as Europe/London' },
+  );
+
 export const registerRequestSchema = z.strictObject({
   email: emailSchema,
   password: newPasswordSchema,
   displayName: displayNameSchema,
+  timeZone: signUpTimeZoneSchema.optional(),
 });
 export type RegisterRequest = z.infer<typeof registerRequestSchema>;
 

@@ -62,6 +62,8 @@ export const titleCardSchema = z.object({
   coverUrl: z.string().nullable(),
   /** `#rrggbb` of the cover art's dominant colour; null when the source has none. */
   coverColor: z.string().nullable().default(null),
+  /** Wide artwork for a hero; null when the source has none. */
+  bannerUrl: z.string().nullable().default(null),
   /** The show's Crunchyroll series page, when AniList lists one. */
   crunchyrollUrl: z.string().nullable().default(null),
   /** Every streaming service AniList lists for the show, Crunchyroll first. */

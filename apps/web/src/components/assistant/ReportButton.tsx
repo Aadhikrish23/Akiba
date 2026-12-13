@@ -46,7 +46,7 @@ export function ReportButton({
             setNote(event.target.value);
           }}
           placeholder="What was wrong? (optional)"
-          className="border-rule bg-raised focus-visible:outline-accent min-h-9 rounded border px-3 focus-visible:outline-2"
+          className="border-rule bg-raised focus-visible:outline-(--ring) min-h-9 rounded border px-3 focus-visible:outline-2"
         />
         <div className="flex flex-wrap items-center gap-3">
           <button
@@ -63,7 +63,7 @@ export function ReportButton({
                 },
               );
             }}
-            className="bg-accent text-on-accent focus-visible:outline-accent min-h-11 rounded px-4 font-bold focus-visible:outline-2 disabled:opacity-60"
+            className="bg-accent text-on-accent focus-visible:outline-(--ring) min-h-11 rounded px-4 font-bold focus-visible:outline-2 disabled:opacity-60"
           >
             {state === 'sending' ? 'Sending…' : 'Send report'}
           </button>
@@ -94,7 +94,7 @@ export function ReportButton({
         onClick={() => {
           setState('asking');
         }}
-        className="text-mute hover:text-ink focus-visible:outline-accent min-h-6 underline underline-offset-2 focus-visible:outline-2"
+        className="text-mute hover:text-ink focus-visible:outline-(--ring) min-h-6 underline underline-offset-2 focus-visible:outline-2"
       >
         {failed ? 'Report this' : 'Report a problem'}
       </button>

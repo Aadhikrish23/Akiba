@@ -70,7 +70,13 @@ export function titleNameIn(title: Names, language: TitleLanguage): string {
       : language === 'native'
         ? [title.titleNative, title.titleRomaji, title.titleEnglish]
         : [title.titleRomaji, title.titleEnglish, title.titleNative];
-  return order.find((name) => name !== null) ?? 'Untitled';
+  // A name made of masked symbols ("●● no Mahou") is shown as another of the title's names.
+  const masked = (name: string): boolean => name.includes('●');
+  return (
+    order.find((name) => name !== null && !masked(name)) ??
+    order.find((name) => name !== null) ??
+    'Untitled'
+  );
 }
 
 /** The other names worth showing under the main one. */
@@ -119,7 +125,7 @@ export function describeEvent(item: HistoryItem): string {
   const p = item.payload;
   switch (item.type) {
     case 'entry_added':
-      return `Added to your library as ${status(p['status'])}`;
+      return `Added to your shelf as ${status(p['status'])}`;
     case 'status_changed':
       return `Changed from ${status(p['from'])} to ${status(p['to'])}`;
     case 'progress_changed': {
@@ -150,6 +156,6 @@ export function describeEvent(item: HistoryItem): string {
     case 'total_override_cleared':
       return 'Reset the episode count';
     case 'entry_removed':
-      return 'Removed from your library';
+      return 'Removed from your shelf';
   }
 }

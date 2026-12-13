@@ -209,6 +209,11 @@ const envSchema = z
       max: 1_000_000,
       fallback: RATE_LIMIT_DEFAULTS.authMax,
     }),
+    API_RATE_LIMIT_SESSION_MAX: integer({
+      min: 1,
+      max: 1_000_000,
+      fallback: RATE_LIMIT_DEFAULTS.sessionMax,
+    }),
     TRUST_PROXY_HOPS: integer({ min: 0, max: 10, fallback: 0 }),
     SHUTDOWN_TIMEOUT_MS: integer({ min: 0, max: 120_000, fallback: 10_000 }),
     AUTH_JWT_PRIVATE_JWK: jwkJson('private'),
@@ -390,6 +395,8 @@ export interface AppConfig {
     readonly writeMax: number;
     /** Requests per window per IP across all `/v1/auth` routes (doc 07 §1: 10/min). */
     readonly authMax: number;
+    /** Requests per window per IP for session upkeep (`/v1/auth/refresh`, `/logout`, `/logout-all`). */
+    readonly sessionMax: number;
   };
   readonly auth: AuthConfig;
   readonly email: EmailConfig;
@@ -423,6 +430,7 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
       max: env.API_RATE_LIMIT_MAX,
       writeMax: env.API_RATE_LIMIT_WRITE_MAX,
       authMax: env.API_RATE_LIMIT_AUTH_MAX,
+      sessionMax: env.API_RATE_LIMIT_SESSION_MAX,
     },
     auth: {
       jwt: {

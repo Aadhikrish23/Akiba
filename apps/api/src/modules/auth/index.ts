@@ -12,7 +12,12 @@ import {
 } from '../../middleware/rateLimit.js';
 import { createEmailSender, createEmailTemplates, type EmailSender } from '../email/index.js';
 import { JwtAccessTokenService, loadAccessTokenKeys } from './accessTokens.js';
-import { createAuthRouter, createMeRouter, requireVerifiedEmail } from './auth.routes.js';
+import {
+  createAuthRouter,
+  createMeRouter,
+  isSessionUpkeep,
+  requireVerifiedEmail,
+} from './auth.routes.js';
 import { createAuthService, type AuthService } from './auth.service.js';
 import {
   AnyChecker,
@@ -165,6 +170,15 @@ export async function createAuthModule(options: AuthModuleOptions): Promise<Auth
         max: config.rateLimit.authMax,
         store: rateLimitStore,
         now: nowMs,
+        skip: isSessionUpkeep,
+      }),
+      sessionLimiter: createRateLimiter({
+        name: 'auth-session',
+        windowMs: config.rateLimit.windowMs,
+        max: config.rateLimit.sessionMax,
+        store: rateLimitStore,
+        now: nowMs,
+        skip: (req) => !isSessionUpkeep(req),
       }),
     }),
   );

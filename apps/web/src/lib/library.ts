@@ -1,5 +1,6 @@
 import type { LibraryEntry, LibraryListResponse } from '@akiba/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLibraryChanged } from './api';
 import { describeError } from './errors';
 
 export type EntryListState =
@@ -87,6 +88,37 @@ export function useEntryList(
   const retry = useCallback(() => {
     setAttempt((value) => value + 1);
   }, []);
+
+  // Something changed the library (a +1, an add, a new status): fetch the first page again
+  // quietly, so the list catches up without flashing back to its skeleton.
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useLibraryChanged(() => {
+    if (refreshTimer.current !== null) clearTimeout(refreshTimer.current);
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = null;
+      const mine = ++generation.current;
+      fetchRef
+        .current(undefined)
+        .then((response) => {
+          if (mine !== generation.current) return;
+          cursor.current = response.nextCursor;
+          setState({
+            phase: 'ready',
+            items: response.data,
+            hasMore: response.nextCursor !== null,
+            loadingMore: false,
+            moreError: null,
+          });
+        })
+        .catch(() => undefined);
+    }, 250);
+  });
+  useEffect(
+    () => () => {
+      if (refreshTimer.current !== null) clearTimeout(refreshTimer.current);
+    },
+    [],
+  );
 
   return { state, loadMore, retry };
 }

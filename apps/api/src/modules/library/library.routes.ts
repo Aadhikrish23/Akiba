@@ -48,6 +48,10 @@ export function createLibraryRouter(options: {
     res.json({ data: await service.counts(getAuth(res).userId) });
   });
 
+  router.get('/library/taste', ...guarded, async (_req, res) => {
+    res.json({ data: await service.taste(getAuth(res).userId) });
+  });
+
   // Registered before `/library/:entryId` so "schedule" and "favorites" are not read as entry IDs.
   const scheduleSchemas = { query: scheduleQuerySchema };
   router.get('/library/schedule', ...guarded, validate(scheduleSchemas), async (_req, res) => {

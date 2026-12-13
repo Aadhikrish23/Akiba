@@ -96,6 +96,8 @@ describe('titles read API (T12, FR-DISC-001…010)', () => {
       // After the reuse window it asks again.
       t.time.advance(LIST_CACHE_TTL_MS + 1000);
       await searchBody();
+      // It answers from its own copy at once and asks the source a moment later.
+      await new Promise((resolve) => setTimeout(resolve, 2500));
       expect(t.anilist.requests).toHaveLength(2);
     });
 
@@ -246,10 +248,10 @@ describe('titles read API (T12, FR-DISC-001…010)', () => {
           ]);
         }
       };
-      await add('Both', ['Action', 'Comedy', 'Drama'], 1);
-      await add('Only action', ['Action'], 2);
-      await add('Only comedy', ['Comedy'], 3);
-      await add('Both too', ['Comedy', 'Action'], 4);
+      await add('Both', ['Action', 'Comedy', 'Drama'], 400);
+      await add('Only action', ['Action'], 300);
+      await add('Only comedy', ['Comedy'], 200);
+      await add('Both too', ['Comedy', 'Action'], 100);
       t.anilist.responder = down;
       t.jikan.responder = down;
       const names = async (path: string) =>
@@ -435,6 +437,12 @@ describe('titles read API (T12, FR-DISC-001…010)', () => {
       t.time.advance(LIST_CACHE_TTL_MS + 1000); // so the next answer is not just the reuse cache
       t.anilist.responder = down;
       t.jikan.responder = down;
+      // The first answer comes at once from the copy; the refresh behind it finds no source ...
+      const first = await t.get('/titles/search?q=kyojin&limit=3', auth);
+      expect(first.status).toBe(200);
+      expect(first.body.meta.source).toBe('cache');
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      // ... so the next one says the copy may be out of date.
       const response = await t.get('/titles/search?q=kyojin&limit=3', auth);
       expect(response.status).toBe(200);
       expect(response.body.meta).toEqual({ stale: true, source: 'cache' });
@@ -442,6 +450,25 @@ describe('titles read API (T12, FR-DISC-001…010)', () => {
       expect(
         (response.body.data as Array<Record<string, unknown>>).map((card) => card['titleRomaji']),
       ).toContain('Shingeki no Kyojin');
+    });
+
+    it('once an outage is known, labels a different saved search too, until a source answers', async () => {
+      await searchBody(); // warm the catalog while AniList works
+      t.time.advance(LIST_CACHE_TTL_MS + 1000);
+      t.anilist.responder = down;
+      t.jikan.responder = down;
+      // Nothing stored matches these words, so the sources are asked at once and cannot answer.
+      expect((await t.get('/titles/search?q=zzz', auth)).status).toBe(503);
+      const other = await t.get('/titles/search?q=kyojin&limit=3', auth);
+      expect(other.body.meta).toEqual({ stale: true, source: 'cache' });
+
+      t.anilist.responder = recordedAniList;
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      t.time.advance(60_001); // the circuit, if it opened, lets a probe through
+      await t.get('/titles/search?q=shingeki&limit=3', auth);
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      const after = await t.get('/titles/search?q=titan&limit=3', auth);
+      expect(after.body.meta.stale).toBe(false);
     });
 
     it('says 503 with Retry-After when nothing can answer and nothing is stored', async () => {

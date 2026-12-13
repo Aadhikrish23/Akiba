@@ -92,15 +92,7 @@ export function createAiModule(options: AiModuleOptions): AiModule {
     },
     ...now,
   });
-  const recommendations = createRecommendationsService({
-    db,
-    provider,
-    consent,
-    usage,
-    logger,
-    cacheHours: config.recommendationCacheHours,
-    ...now,
-  });
+  const recommendations = createRecommendationsService({ db, ...now });
   const actions = createActionsService({ db, library: options.library, ...now });
   const assistant = createAssistantService({
     db,

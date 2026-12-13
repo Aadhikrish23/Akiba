@@ -1,4 +1,4 @@
-import { useId, useRef, type ComponentPropsWithoutRef, type ReactNode } from 'react';
+import { useId, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 
 /** Form controls (doc 08 §3): hairline borders, soft corners, the mint accent for the primary action. */
 
@@ -11,6 +11,8 @@ interface FieldProps extends Omit<ComponentPropsWithoutRef<'input'>, 'id'> {
 
 export function Field({ label, error, hint, ...input }: FieldProps) {
   const id = useId();
+  const [shown, setShown] = useState(false);
+  const isPassword = input.type === 'password';
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   const describedBy = [hint === undefined ? null : hintId, error === undefined ? null : errorId]
@@ -21,13 +23,29 @@ export function Field({ label, error, hint, ...input }: FieldProps) {
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
-      <input
-        id={id}
-        {...input}
-        aria-invalid={error === undefined ? undefined : true}
-        aria-describedby={describedBy === '' ? undefined : describedBy}
-        className="ui-field border-rule bg-raised text-ink h-11 w-full rounded-md border px-3 text-base aria-[invalid=true]:border-danger"
-      />
+      <div className="relative">
+        <input
+          id={id}
+          {...input}
+          type={isPassword && shown ? 'text' : input.type}
+          aria-invalid={error === undefined ? undefined : true}
+          aria-describedby={describedBy === '' ? undefined : describedBy}
+          className={`ui-field border-rule bg-raised text-ink h-11 w-full rounded-md border px-3 text-base aria-[invalid=true]:border-danger ${isPassword ? 'pr-16' : ''}`}
+        />
+        {isPassword && (
+          <button
+            type="button"
+            className="text-mute hover:text-ink absolute inset-y-0 right-0 min-w-14 cursor-pointer rounded-r-md px-3 text-sm font-medium"
+            aria-pressed={shown}
+            aria-label={shown ? 'Hide password' : 'Show password'}
+            onClick={() => {
+              setShown((value) => !value);
+            }}
+          >
+            {shown ? 'Hide' : 'Show'}
+          </button>
+        )}
+      </div>
       {hint !== undefined && (
         <p id={hintId} className="text-mute text-sm">
           {hint}
@@ -169,7 +187,10 @@ interface SelectProps extends Omit<ComponentPropsWithoutRef<'select'>, 'id'> {
   readonly anyLabel: string;
 }
 
-/** A native select with a visible label: keyboard and screen-reader behaviour for free. */
+/**
+ * A native select with a visible label (keyboard, screen-reader and phone pickers for free),
+ * drawn like {@link ListboxSelect}: same border, radius, caret and hover.
+ */
 export function Select({ label, options, anyLabel, ...select }: SelectProps) {
   const id = useId();
   return (
@@ -177,18 +198,31 @@ export function Select({ label, options, anyLabel, ...select }: SelectProps) {
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
-      <select
-        id={id}
-        {...select}
-        className="ui-field border-rule bg-raised text-ink h-11 w-full rounded-md border px-3 text-base disabled:opacity-60"
-      >
-        {anyLabel !== '' && <option value="">{anyLabel}</option>}
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      <div className="relative">
+        <select
+          id={id}
+          {...select}
+          className="ui-field border-rule bg-raised text-ink hover:border-ink h-11 w-full min-w-32 cursor-pointer appearance-none rounded-md border pr-9 pl-3 text-base disabled:opacity-60 min-[560px]:min-w-40"
+        >
+          {anyLabel !== '' && <option value="">{anyLabel}</option>}
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        {/* The same caret as the themed ListboxSelect, so the two kinds of list look alike. */}
+        <svg
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 fill-none stroke-current"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="m6 9 6 6 6-6" />
+        </svg>
+      </div>
     </div>
   );
 }

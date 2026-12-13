@@ -33,13 +33,17 @@ export function WatchButton({
   crunchyrollUrl,
   className = '',
   onTicket = false,
+  again = false,
 }: {
   links: readonly { readonly site: string; readonly url: string }[];
   crunchyrollUrl: string | null;
   className?: string;
   /** On a ticket: ink-coloured like its +1, not the accent colour. */
   onTicket?: boolean;
+  /** The title is Completed: the button offers to watch it again. */
+  again?: boolean;
 }) {
+  const verb = again ? 'Watch again' : 'Watch';
   const services = watchServices(links, crunchyrollUrl);
   const fill = onTicket
     ? 'bg-[var(--stub-ink)] text-[oklch(90%_0.15_165)]'
@@ -88,7 +92,7 @@ export function WatchButton({
 
   const only = services.length === 1 ? services[0] : undefined;
   if (only !== undefined) {
-    return link(only, `Watch on ${only.name}`, `${BUTTON} ${fill} ${className}`);
+    return link(only, `${verb} on ${only.name}`, `${BUTTON} ${fill} ${className}`);
   }
 
   const preferred = services.find((service) => service.name === remembered);
@@ -111,7 +115,7 @@ export function WatchButton({
           className={`${BUTTON} ${fill} rounded-r-none pr-4`}
         >
           {PLAY}
-          Watch on {preferred.name}
+          {verb} on {preferred.name}
           <span className="sr-only"> (opens in a new tab)</span>
         </a>
       )}
@@ -132,7 +136,7 @@ export function WatchButton({
         {preferred === undefined && (
           <>
             {PLAY}
-            Watch
+            {verb}
           </>
         )}
         {CARET}

@@ -48,7 +48,7 @@ function SeasonChart({ year, season }: { year: number; season: Season }) {
     <div className="grid gap-8">
       <div>
         <p className="text-mute text-sm">
-          <Link to="/discover" className="underline underline-offset-4">
+          <Link to="/shelf?lens=find" className="underline underline-offset-4">
             Discover
           </Link>{' '}
           / Seasonal chart

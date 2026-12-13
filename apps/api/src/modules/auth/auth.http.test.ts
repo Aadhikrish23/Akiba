@@ -710,11 +710,17 @@ describe('auth over HTTP: register, login, transport', () => {
       expect(Number(blocked.headers['retry-after'])).toBeGreaterThanOrEqual(1);
       // Refused before any work: no password verification happened.
       expect(limited.hasher.verifiedAgainst.length).toBe(verifications);
-      // The budget covers every auth route, not only login.
+      // The budget covers every credential route, not only login.
       expect((await request(limited.app).post('/v1/auth/register').send({})).status).toBe(429);
-      expect(
-        (await request(limited.app).post('/v1/auth/refresh').set(MOBILE_HEADERS).send({})).status,
-      ).toBe(429);
+      // Keeping a session alive or ending it has its own, roomy budget: it cannot be used to guess
+      // anything, and several tabs, reloads and a retried log out must never be refused.
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const upkeep = await request(limited.app)
+          .post('/v1/auth/logout')
+          .set(MOBILE_HEADERS)
+          .send({});
+        expect(upkeep.status).not.toBe(429);
+      }
 
       limited.clock.advance(MINUTE);
       const after = await request(limited.app)
@@ -723,11 +729,15 @@ describe('auth over HTTP: register, login, transport', () => {
       expect(after.status).toBe(401);
     });
 
-    it('S-AUTH-4: the default per-IP auth budget is 10 per minute (doc 07 §1)', async () => {
+    it('S-AUTH-4: the default per-IP budgets are 20 a minute for credentials and 120 for session upkeep', async () => {
       const defaults = await buildAuthTestApp({ db: testDb.db.client });
       expect(defaults.config.rateLimit.authMax).toBe(100_000); // raised by the harness…
       const { loadEnv } = await import('../../config/env.js');
-      expect(loadEnv({}).rateLimit).toMatchObject({ authMax: 10, windowMs: 60_000 }); // …not by default
+      expect(loadEnv({}).rateLimit).toMatchObject({
+        authMax: 20,
+        sessionMax: 120,
+        windowMs: 60_000,
+      }); // …not by default
     });
 
     it('S-AUTH-4: per-account: after 5 failures the account backs off exponentially, even for the right password', async () => {

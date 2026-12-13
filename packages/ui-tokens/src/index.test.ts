@@ -61,8 +61,8 @@ describe('@akiba/ui-tokens: match doc 08 §2', () => {
   });
 
   it('uses the type scale, spacing base, radius, motion cap and breakpoints of the document', () => {
-    expect(Object.values(typeScalePx)).toEqual([11, 13, 15, 18, 24, 32]);
-    expect(DOC_08).toContain('**Scale:** 11 / 13 / 15 / 18 / 24 / 32 px');
+    expect(Object.values(typeScalePx)).toEqual([13, 14, 15, 18, 24, 32]);
+    expect(DOC_08).toContain('**Scale:** 13 / 14 / 15 / 18 / 24 / 32 px');
     expect(SPACING_UNIT_PX).toBe(4);
     expect([radiusPx, radiusMdPx, radiusLgPx]).toEqual([6, 10, 14]);
     expect(Object.values(displayScalePx)).toEqual([40, 56, 84]);
@@ -185,7 +185,7 @@ describe('@akiba/ui-tokens: generated CSS', () => {
     expect(theme).toContain('@theme inline');
     expect(theme).toContain('--color-paper: var(--paper);');
     expect(theme).toContain('--color-on-accent: var(--on-accent);');
-    expect(theme).toContain('--text-xs: 0.6875rem;');
+    expect(theme).toContain('--text-xs: 0.8125rem;');
     expect(theme).toContain('--breakpoint-md: 880px;');
     expect(theme).toContain('--font-display: var(--display);');
     expect(theme).toContain('--text-d1: 2.5rem;');

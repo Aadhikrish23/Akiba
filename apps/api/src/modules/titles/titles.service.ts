@@ -13,6 +13,7 @@ import {
   type TitleListResponse,
 } from '@akiba/shared';
 import type { DbClient } from '../../db/index.js';
+import { createTitleIndex } from './titleIndex.js';
 import { notFound, sourcesUnavailable } from '../../lib/errors.js';
 import { loadTitleCharacters, replaceCharacters } from '../explore/characters.js';
 import { FRANCHISE_RELATIONS, recomputeFranchises } from '../explore/franchise.js';
@@ -36,7 +37,7 @@ import {
   loadCards,
   loadDetail,
   localBrowseIds,
-  localSearchIds,
+  normaliseQuery,
   replaceGenres,
   replaceRelations,
   toCard,
@@ -59,6 +60,8 @@ export const DONE_DETAIL_TTL_MS = 7 * 24 * HOUR;
 /** How long an identical search/browse answer is reused without asking the source again. */
 export const LIST_CACHE_TTL_MS = 5 * 60 * 1000;
 const LIST_CACHE_MAX = 500;
+/** A search answered from Akiba's own copy is refreshed from the source this long after. */
+const REFRESH_DELAY_MS = 1500;
 /** Titles resolved to Akiba IDs in parallel (each takes one database connection). */
 const RESOLVE_CONCURRENCY = 4;
 
@@ -168,6 +171,16 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
   const { db, gateway, resolver, logger } = options;
   const now = options.now ?? (() => new Date());
   const listCache = new Map<string, CachedPage>();
+  const titleIndex = createTitleIndex(db);
+  // Read the names now, so the first search does not wait for it.
+  void titleIndex.search('a', {}, 0, 1).catch(() => undefined);
+  /** Searches being refreshed from the source in the background (one at a time per search). */
+  const refreshing = new Set<string>();
+  /**
+   * The last time a list was asked of the sources, none could answer: until one does, every
+   * answer from the copy is labelled as saved, not only the search that found out (FR-DISC-010).
+   */
+  let sourcesDown = false;
   const detailRefreshes = new Map<string, Promise<SourceName | null>>();
   let genreRefresh: Promise<void> | undefined;
 
@@ -221,6 +234,7 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
       (entry) => db.$transaction((tx) => replaceGenres(tx, entry.titleId, entry.item.genres)),
     );
     await linkSeasons(usable);
+    titleIndex.markDirty();
     // The same title can come back twice (two entries of a source mapped to one); show it once.
     return [...new Set(usable.map((entry) => entry.titleId))];
   }
@@ -377,6 +391,7 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
     cursor: Cursor | undefined,
     limit: number,
     fallbackOffset: number,
+    meta: CatalogMeta = CACHE_META,
   ): Promise<TitleListResponse> {
     const perPage = cursor?.k === 'local' ? cursor.perPage : Math.min(limit, 100);
     const offset = cursor?.k === 'local' ? cursor.offset : fallbackOffset;
@@ -389,7 +404,7 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
         found.length > perPage
           ? encodeCursor({ k: 'local', offset: offset + perPage, perPage })
           : null,
-      meta: CACHE_META,
+      meta,
     };
   }
 
@@ -404,6 +419,8 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
     query: { limit: number; cursor?: string | undefined },
     fetchPage: (page: PageRequest) => Promise<Sourced<SourcePage<SourceTitle>>>,
     local: (offset: number, take: number) => Promise<string[]>,
+    /** Puts a page of source results in the order the reader should see them. */
+    arrange?: (ids: string[]) => Promise<string[]>,
   ): Promise<TitleListResponse> {
     const cursor = decodeCursor(query.cursor);
     if (cursor?.k === 'local') return localList(userId, adult, local, cursor, query.limit, 0);
@@ -415,7 +432,9 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
     if (cached === undefined) {
       try {
         const sourced = await fetchPage({ page, perPage });
-        const ids = await ingest(sourced.data.items, adult);
+        sourcesDown = false;
+        const ingested = await ingest(sourced.data.items, adult);
+        const ids = arrange === undefined ? ingested : await arrange(ingested);
         cached = {
           ids,
           hasNextPage: sourced.data.hasNextPage,
@@ -425,6 +444,7 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
         cacheSet(cacheKey, cached);
       } catch (error) {
         if (!(error instanceof SourcesUnavailableError)) throw error;
+        sourcesDown = true;
         logger.warn(
           { causes: error.causes.map((cause) => cause.kind) },
           'catalog list served from cache',
@@ -460,21 +480,71 @@ export function createTitlesService(options: TitlesServiceOptions): TitlesServic
   async function search(userId: string, query: SearchQuery): Promise<TitleListResponse> {
     const adult = await adultFor(userId);
     const filters = { format: query.format };
-    return list(
-      userId,
-      adult,
-      `search|${query.q.toLowerCase()}|${query.format ?? ''}`,
-      query,
-      (page) => gateway.search(query.q, toSourceFilters(adult, filters), page),
-      (offset, take) =>
-        localSearchIds(
-          db,
-          query.q,
-          { ...localFilters(filters), includeAdult: adult },
-          offset,
-          take,
-        ),
+    const local = { ...localFilters(filters), includeAdult: adult };
+    // Spaces, case, punctuation and full-width letters do not make a different search.
+    const word = normaliseQuery(query.q);
+    const key = `search|${word === '' ? query.q.toLowerCase() : word}|${query.format ?? ''}`;
+    const sourcePage = (page: PageRequest) =>
+      gateway.search(query.q, toSourceFilters(adult, filters), page);
+    const localIds = async (offset: number, take: number) =>
+      (await titleIndex.search(query.q, local, offset, take)).map((row) => row.id);
+
+    // The first page comes from Akiba's own copy, at once, when that already holds a few titles
+    // named like the words typed. The source is then asked in the background (once in a while per
+    // search) so that new titles and changes are there for the next search.
+    if (query.cursor === undefined && word !== '') {
+      const perPage = Math.min(query.limit, 50);
+      const cacheKey = `${key}|1|${perPage}|${adult ? 'adult' : 'safe'}`;
+      if (cacheGet(cacheKey) === undefined) {
+        const near = await titleIndex.search(query.q, local, 0, query.limit + 1);
+        const named = near.filter((row) => row.rank <= 2).length;
+        // A few titles named like the words, or one that is named exactly so or begins so.
+        if (named >= Math.min(query.limit, 3) || near.some((row) => row.rank <= 1)) {
+          // One refresh at a time, and not while the reader is still typing: storing a page of
+          // results takes database connections the next search would want.
+          if (refreshing.size === 0) {
+            refreshing.add(cacheKey);
+            void (async () => {
+              try {
+                await new Promise((resolve) => setTimeout(resolve, REFRESH_DELAY_MS));
+                const sourced = await sourcePage({ page: 1, perPage });
+                sourcesDown = false;
+                const ingested = await ingest(sourced.data.items, adult);
+                cacheSet(cacheKey, {
+                  ids: await arrangeSearch(query.q, local, ingested),
+                  hasNextPage: sourced.data.hasNextPage,
+                  source: sourced.source,
+                });
+              } catch (error) {
+                if (error instanceof SourcesUnavailableError) sourcesDown = true;
+                logger.debug({ err: error }, 'background search refresh failed');
+              } finally {
+                refreshing.delete(cacheKey);
+              }
+            })();
+          }
+          const own = await localList(userId, adult, localIds, undefined, query.limit, 0, {
+            stale: sourcesDown,
+            source: 'cache',
+          });
+          if (own.data.length > 0) return own;
+          // The names in memory point at titles that are gone: read them again, ask the source.
+          titleIndex.markDirty();
+        }
+      }
+    }
+    return list(userId, adult, key, query, sourcePage, localIds, (ids) =>
+      arrangeSearch(query.q, local, ids),
     );
+  }
+
+  /** Source results, the ones that match the words by name first and in the order of the match. */
+  async function arrangeSearch(q: string, local: LocalFilters, ids: string[]): Promise<string[]> {
+    const ranked = (
+      await titleIndex.search(q, local, 0, ids.length, { within: ids, fresh: true })
+    ).map((row) => row.id);
+    const seen = new Set(ranked);
+    return [...ranked, ...ids.filter((id) => !seen.has(id))];
   }
 
   async function browse(userId: string, query: BrowseQuery): Promise<TitleListResponse> {

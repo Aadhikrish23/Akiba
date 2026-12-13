@@ -11,7 +11,7 @@ export async function signUp(page: Page, email: string, name = 'Hana'): Promise<
   await page.goto('/register');
   await page.getByLabel('Name').fill(name);
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(PASSWORD);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 }
@@ -19,7 +19,7 @@ export async function signUp(page: Page, email: string, name = 'Hana'): Promise<
 export async function logIn(page: Page, email: string, password = PASSWORD): Promise<void> {
   await page.goto('/login');
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(password);
+  await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Log in' }).click();
 }
 
@@ -53,14 +53,45 @@ export async function setAiringEpisode(episode: number): Promise<void> {
 /** The one title the mock AniList reports as airing. */
 export const SHOW = 'Kusuriya no Hitorigoto 3rd Season';
 
-/** Open the airing show from Discover and add it as Watching. */
+/** The catalogue on the Shelf's "Find more" lens, optionally with a search (`q`) already made. */
+export const findPath = (q?: string): string =>
+  q === undefined ? '/shelf?lens=find' : `/shelf?lens=find&q=${encodeURIComponent(q)}`;
+
+/** Open the airing show from "Find more" and add it as Watching. */
 export async function watchTheShow(page: Page): Promise<void> {
-  await page.goto('/discover?status=releasing');
-  await page.getByRole('link', { name: SHOW, exact: true }).click();
+  await page.goto('/shelf?lens=find&status=releasing');
+  await page
+    .getByRole('list', { name: 'Titles' })
+    .getByRole('link', { name: SHOW, exact: true })
+    .click();
   await expect(page.getByRole('heading', { level: 1, name: SHOW })).toBeVisible();
   await page.getByLabel('Status').selectOption('watching');
-  await page.getByRole('button', { name: 'Add to library' }).click();
+  await page.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(page.getByRole('heading', { name: 'On your shelf' })).toBeVisible();
+}
+
+/**
+ * Mark every episode the mock has ever reported as watched (the user's own total and progress are
+ * lifted far above them). On air also lists aired, unwatched episodes of a Watching show from the
+ * schedule, and the schedule keeps the episodes of earlier tests: without this a fresh account would
+ * also be waiting on those. Call it after `watchTheShow` and the airing sync.
+ */
+export async function catchUpOnEverything(email: string): Promise<void> {
+  const server = await api(email);
+  const list = await server.get('/v1/library');
+  const entryId = ((await list.json()) as { data: { id: string }[] }).data[0]?.id;
+  expect(entryId).toBeDefined();
+  expect((await server.put(`/v1/library/${entryId}/episodes-total`, { total: 100_000 })).ok()).toBe(
+    true,
+  );
+  // Progress may not pass the latest aired episode: ask for far too much and take what it allows.
+  let progress = await server.post(`/v1/library/${entryId}/progress`, { set: 100_000 });
+  if (progress.status() === 422) {
+    const { aired } = (await progress.json()) as { aired: number };
+    progress = await server.post(`/v1/library/${entryId}/progress`, { set: aired });
+  }
+  expect(progress.ok(), await progress.text()).toBe(true);
+  await server.close();
 }
 
 const JOBS_CLI = fileURLToPath(new URL('../../api/dist/jobs/cli.js', import.meta.url));
@@ -141,12 +172,11 @@ export async function openResult(page: Page, name: string): Promise<void> {
   await page.getByRole('link', { name, exact: true }).first().click();
 }
 
-/** The shelf's rating control (a themed listbox, not a native select). */
-export const ratingBox = (page: Page) => page.getByRole('combobox', { name: 'Your rating' });
+/** The rating written beside the slider on the shelf: "8 / 10" or "Not rated". */
+export const ratingBox = (page: Page) => page.locator('.rating__value');
 
-/** Rate the open title from the shelf: open the list and pick "n / 10". */
+/** Rate the open title from the shelf: move the slider to n. */
 export async function rate(page: Page, n: number): Promise<void> {
-  await ratingBox(page).click();
-  await page.getByRole('option', { name: `${n} / 10`, exact: true }).click();
+  await page.getByRole('slider', { name: 'Your rating' }).fill(String(n));
   await expect(ratingBox(page)).toHaveText(`${n} / 10`);
 }

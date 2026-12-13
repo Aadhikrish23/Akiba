@@ -13,6 +13,7 @@ export const cardSelect = (userId: string) =>
     titleNative: true,
     coverUrl: true,
     coverColor: true,
+    bannerUrl: true,
     crunchyrollUrl: true,
     streamingLinks: true,
     format: true,
@@ -81,6 +82,7 @@ export function toCard(row: CardRow): TitleCard {
     titleNative: row.titleNative,
     coverUrl: row.coverUrl,
     coverColor: row.coverColor,
+    bannerUrl: row.bannerUrl,
     crunchyrollUrl: row.crunchyrollUrl,
     streamingLinks: serviceLinks(row.streamingLinks),
     format: row.format,
@@ -162,18 +164,21 @@ export async function loadDetail(
       detailFetchedAt: true,
       genres: { select: { genre: { select: { name: true } } } },
       studios: {
+        // Only animation studios are "Studio": distributors and licensors are not.
+        where: { studio: { isAnimationStudio: true } },
         select: { isMain: true, studio: { select: { id: true, name: true } } },
       },
+      // The newest rows, to tell what has aired from what is still to come (see `nextEpisodeOf`).
       airingEpisodes: {
-        where: { airsAt: { gt: now } },
-        orderBy: { airsAt: 'asc' },
-        take: 1,
+        orderBy: { episodeNumber: 'desc' },
+        // Same window as the shelf's aired count (AIRING_ROWS_FOR_COUNT): one truth for both.
+        take: 40,
         select: { episodeNumber: true, airsAt: true },
       },
     },
   });
   if (row === null) return null;
-  const next = row.airingEpisodes[0];
+  const next = nextEpisodeOf(row.airingEpisodes, now);
   return {
     stale: row.stale,
     fetchedAt: row.fetchedAt,
@@ -201,6 +206,23 @@ export async function loadDetail(
       crunchyrollEpisodes: episodeLinks(row.crunchyrollEpisodes),
     },
   };
+}
+
+/**
+ * The next episode to air: the earliest future row ABOVE the aired count. A future row at or below
+ * what has already aired is stale data (an old announcement), not the next episode.
+ */
+export function nextEpisodeOf(
+  rows: readonly { episodeNumber: number; airsAt: Date }[],
+  now: Date,
+): { episodeNumber: number; airsAt: Date } | undefined {
+  const aired = rows.reduce(
+    (most, row) => (row.airsAt <= now ? Math.max(most, row.episodeNumber) : most),
+    0,
+  );
+  return rows
+    .filter((row) => row.airsAt > now && row.episodeNumber > aired)
+    .sort((a, b) => a.airsAt.getTime() - b.airsAt.getTime())[0];
 }
 
 /** How an answer from a source is merged into the catalog. */
@@ -385,26 +407,109 @@ export interface LocalFilters {
   readonly sort?: 'popularity' | 'score' | 'start_date' | undefined;
 }
 
-/** Cached titles matching a text query (title, English, native, synonyms), best match first. */
+/**
+ * A search word as it is compared: Unicode-compatible (full-width letters become plain ones),
+ * lower case, and without spaces or punctuation, so "Kimetsu no Yaiba", "kimetsunoyaiba" and
+ * "KIMETSU-NO-YAIBA" are one word. Long vowels are folded too (kyoujin = kyojin). The SQL in
+ * `foldSql` does the same to the stored names; keep the two in step.
+ */
+export function normaliseQuery(text: string): string {
+  const folded = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s_.,:;!?'"()[\]{}/\\&+~*#@%^|<>=`’“”·・、。…-]+/gu, '')
+    .replace(/[ōôò]/gu, 'o')
+    .replace(/[ūûù]/gu, 'u')
+    .replace(/[āâà]/gu, 'a')
+    .replace(/[ī]/gu, 'i')
+    .replace(/[ē]/gu, 'e');
+  return folded.replace(/ou/gu, 'o').replace(/oo/gu, 'o').replace(/uu/gu, 'u');
+}
+
+/**
+ * A native title that is a Latin name with its Japanese reading beside it ("NARUTO -ナルト-"): the
+ * reading (group 1) is a name of its own, so typing it is an exact match.
+ */
+export const NATIVE_READING = String.raw`^[A-Za-z0-9 ×:!?.'&]+[-~～(（【]\s*([^-~～()（）【】]+?)\s*[-~～)）】]$`;
+
+// The same, in the database (PostgreSQL regular-expression flavour).
+const PUNCTUATION_SQL =
+  String.raw`[[:space:]_.,:;!?'"()\[\]{}/\\&+~*#@%^|<>=` + '`' + String.raw`’“”·・、。…-]+`;
+const foldSql = (column: Prisma.Sql): Prisma.Sql =>
+  Prisma.sql`replace(replace(replace(translate(regexp_replace(normalize(lower(coalesce(${column}, '')), NFKC), ${PUNCTUATION_SQL}, '', 'g'), 'ōôòūûùāâàīēōô', 'oooouuuaaaieoo'), 'ou', 'o'), 'oo', 'o'), 'uu', 'u')`;
+
+/** Kinds that rank below the main series when names match equally well. */
+const MINOR_KINDS = ['tv_short', 'special', 'music'];
+
+/**
+ * Cached titles matching a text query, best first: a name (romaji, English, native or a synonym)
+ * equal to the words, then one that starts with them, then one that contains them (a loose word match
+ * comes last); main series before shorts and specials among those, then by how well the name
+ * matches, then TV series first, then the more popular (`popularity` counts members).
+ * `rank` is 0 to 3 for those four. With `within`, only those titles are looked at.
+ */
+export async function localSearchRanked(
+  db: DbClient,
+  query: string,
+  filters: LocalFilters,
+  offset: number,
+  limit: number,
+  within?: readonly string[],
+): Promise<{ id: string; rank: number }[]> {
+  const word = normaliseQuery(query);
+  if (word === '') return [];
+  const loose = query.normalize('NFKC').slice(0, 100);
+  const contains = word.length >= 3;
+  const rows = await db.$queryRaw<{ id: string; rank: number }[]>(Prisma.sql`
+    WITH c AS (
+      SELECT id, kind, popularity, search,
+             ${foldSql(Prisma.raw('title_romaji'))} AS r,
+             ${foldSql(Prisma.raw('title_english'))} AS e,
+             ${foldSql(Prisma.raw('title_native'))} AS n,
+             ARRAY(SELECT ${foldSql(Prisma.raw('x'))} FROM unnest(synonyms) AS x) AS s,
+             ${foldSql(Prisma.sql`regexp_replace(title_native, ${NATIVE_READING}, ${String.raw`\1`})`)} AS a
+        FROM title
+       WHERE NOT EXISTS (
+               SELECT 1 FROM title_genre tg JOIN genre g ON g.id = tg.genre_id
+                WHERE tg.title_id = title.id AND lower(g.name) = ANY(${EXPLICIT_GENRES.map((name) => name.toLowerCase())}::text[]))
+         ${filters.includeAdult === true ? Prisma.empty : Prisma.sql`AND NOT is_adult`}
+         ${filters.kind === undefined ? Prisma.empty : Prisma.sql`AND kind = ${filters.kind}::title_kind`}
+         ${within === undefined ? Prisma.empty : Prisma.sql`AND id = ANY(${[...within]}::uuid[])`}
+    ), m AS (
+      SELECT id, kind, popularity,
+             CASE
+               WHEN ${word} IN (r, e, n, a) OR ${word} = ANY(s) THEN 0
+               WHEN left(r, ${word.length}) = ${word} OR left(e, ${word.length}) = ${word}
+                 OR left(n, ${word.length}) = ${word} OR left(a, ${word.length}) = ${word}
+                 OR EXISTS (SELECT 1 FROM unnest(s) z WHERE left(z, ${word.length}) = ${word}) THEN 1
+               WHEN ${contains} AND (strpos(r, ${word}) > 0 OR strpos(e, ${word}) > 0 OR strpos(n, ${word}) > 0
+                 OR EXISTS (SELECT 1 FROM unnest(s) z WHERE strpos(z, ${word}) > 0)) THEN 2
+               WHEN search @@ websearch_to_tsquery('simple', ${loose}) THEN 3
+               ELSE NULL
+             END AS rank
+        FROM c
+    )
+    SELECT id::text, rank FROM m
+     WHERE rank IS NOT NULL
+     ORDER BY CASE WHEN rank = 3 THEN 1 ELSE 0 END,
+              CASE WHEN kind::text = ANY(${MINOR_KINDS}::text[]) THEN 1 ELSE 0 END,
+              rank,
+              CASE WHEN kind::text = 'tv' THEN 0 ELSE 1 END,
+              popularity DESC NULLS LAST, id
+     OFFSET ${offset} LIMIT ${limit}`);
+  return rows;
+}
+
+/** Cached titles matching a text query (see `localSearchRanked`), best match first. */
 export async function localSearchIds(
   db: DbClient,
   query: string,
   filters: LocalFilters,
   offset: number,
   limit: number,
+  within?: readonly string[],
 ): Promise<string[]> {
-  const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
-    SELECT id::text FROM title
-    WHERE search @@ websearch_to_tsquery('simple', ${query})
-      AND NOT EXISTS (
-        SELECT 1 FROM title_genre tg JOIN genre g ON g.id = tg.genre_id
-          WHERE tg.title_id = title.id AND lower(g.name) = ANY(${EXPLICIT_GENRES.map((name) => name.toLowerCase())}::text[]))
-      ${filters.includeAdult === true ? Prisma.empty : Prisma.sql`AND NOT is_adult`}
-      ${filters.kind === undefined ? Prisma.empty : Prisma.sql`AND kind = ${filters.kind}::title_kind`}
-    ORDER BY ts_rank(search, websearch_to_tsquery('simple', ${query})) DESC,
-             popularity ASC NULLS LAST, id
-    OFFSET ${offset} LIMIT ${limit}`);
-  return rows.map((row) => row.id);
+  return (await localSearchRanked(db, query, filters, offset, limit, within)).map((row) => row.id);
 }
 
 export async function localBrowseIds(
@@ -437,7 +542,7 @@ export async function localBrowseIds(
       ? [{ averageScore: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }]
       : filters.sort === 'start_date'
         ? [{ startDate: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }]
-        : [{ popularity: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }];
+        : [{ popularity: { sort: 'desc', nulls: 'last' } }, { id: 'asc' }];
   const rows = await db.title.findMany({
     where,
     orderBy,

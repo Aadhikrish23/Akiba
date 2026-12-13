@@ -272,4 +272,59 @@ describe('inbox API (T23, FR-NOTE-003)', () => {
       expect(await unreadAdult()).toBe(0);
     });
   });
+  describe('clearing a card that has no notification, and putting one back', () => {
+    /** A title on the shelf with episodes 1..n on record but no notification for any. */
+    async function bareShow(n: number) {
+      const { title, ids } = await seed(n);
+      await sql().query('DELETE FROM notification WHERE id = ANY($1::uuid[])', [ids]);
+      await request(t.app)
+        .post('/v1/library')
+        .set('Authorization', auth)
+        .send({ titleId: title, status: 'watching' });
+      return title;
+    }
+    const dismiss = (title: string, episode: number, as = auth) =>
+      request(t.app)
+        .post('/v1/inbox/episodes')
+        .set('Authorization', as)
+        .send({ titleId: title, episode });
+
+    it('records a read notification, the same on every device, and is idempotent', async () => {
+      const title = await bareShow(2);
+      const first = await dismiss(title, 2);
+      expect(first.status).toBe(200);
+      expect(first.body.data).toMatchObject({ episode: { number: 2 }, readAt: expect.any(String) });
+      const again = await dismiss(title, 2);
+      expect(again.body.data.id).toBe(first.body.data.id);
+      expect(again.body.data.readAt).toBe(first.body.data.readAt);
+      expect(items(await call('get', '/inbox')).map((item) => item.episode.number)).toEqual([2]);
+      expect(items(await call('get', '/inbox?unread=true'))).toEqual([]);
+      expect((await call('get', '/inbox/unread-count')).body).toEqual({ data: { count: 0 } });
+    });
+
+    it('marks an unread notification read, and Restore puts it back', async () => {
+      const { title, ids } = await seed(1);
+      await request(t.app)
+        .post('/v1/library')
+        .set('Authorization', auth)
+        .send({ titleId: title, status: 'watching' });
+      expect((await dismiss(title, 1)).body.data.id).toBe(ids[0]);
+      expect((await call('get', '/inbox/unread-count')).body.data.count).toBe(0);
+      const back = await call('post', `/inbox/${ids[0]}/unread`);
+      expect(back.status).toBe(200);
+      expect(back.body.data.readAt).toBeNull();
+      expect((await call('get', '/inbox/unread-count')).body.data.count).toBe(1);
+    });
+
+    it('refuses a title that is not on your shelf, an unknown episode, and another user’s notification', async () => {
+      const { title, ids } = await seed(1);
+      expect((await dismiss(title, 1)).status).toBe(404); // seeded for me, but not on my shelf
+      const other = await t.signIn('someone-else');
+      expect((await dismiss(title, 99, other.auth)).status).toBe(404);
+      expect((await call('post', `/inbox/${ids[0]}/unread`, other.auth)).status).toBe(404);
+      expect(
+        (await call('post', '/inbox/episodes').send({ titleId: 'x', episode: 1 })).status,
+      ).toBe(422);
+    });
+  });
 });

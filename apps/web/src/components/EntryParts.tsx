@@ -1,11 +1,7 @@
 import type { LibraryEntry } from '@akiba/shared';
 import type { ReactElement } from 'react';
-import { Link } from 'react-router';
 import { useRoll } from '../lib/motion';
 import { useEntryProgress } from '../lib/progress';
-import { ENTRY_LABEL, displayTitle, metaLine } from '../lib/titles';
-import { stockFor } from '../lib/stock';
-import { CoverTick } from './CoverTick';
 import { useCountPicker } from './EpisodePicker';
 import { Finished } from './Finished';
 import { Button, Notice } from './ui';
@@ -46,6 +42,10 @@ export const countCeiling = (track: { total: number | null; aired: number | null
       : (track.total ?? '?'),
   );
 
+/** The number after the slash is what has aired, not the season's length. */
+const airedOnly = (track: { total: number | null; aired: number | null }): boolean =>
+  track.aired !== null && (track.total === null || track.aired < track.total);
+
 type Tracked = ReturnType<typeof useEntryProgress>;
 
 /** `16 / 28` in the display face, tabular figures (doc 08 §8); the first number is editable. */
@@ -57,23 +57,8 @@ export function EpisodeCount({ track, input }: { track: Tracked; input: ReactEle
         {input}
       </span>
       <span className="text-mute"> / {countCeiling(track)}</span>
+      {airedOnly(track) && <span className="text-mute font-body text-sm font-medium"> aired</span>}
     </span>
-  );
-}
-
-function Cover({ entry, size }: { entry: LibraryEntry; size: string }) {
-  return entry.title.coverUrl === null ? (
-    <div
-      className={`bg-raised border-rule ${size} shrink-0 rounded-sm border`}
-      aria-hidden="true"
-    />
-  ) : (
-    <img
-      src={entry.title.coverUrl}
-      alt=""
-      loading="lazy"
-      className={`${size} shrink-0 rounded-sm object-cover`}
-    />
   );
 }
 
@@ -81,7 +66,16 @@ function Cover({ entry, size }: { entry: LibraryEntry; size: string }) {
  * The "+1 episode" control and its inline follow-ups: error, and "Mark completed?" at the final
  * episode. Used by Home, the library list and the title page, so it behaves the same everywhere.
  */
-export function PlusOne({ entry, name }: { entry: LibraryEntry; name: string }) {
+export function PlusOne({
+  entry,
+  name,
+  nextNote,
+}: {
+  entry: LibraryEntry;
+  name: string;
+  /** "Ep 12 airs Sun 8:00 PM", shown when the viewer is up to date with what has aired. */
+  nextNote?: string | undefined;
+}) {
   const track = useEntryProgress(entry);
   const edit = useCountPicker(track, name);
   return (
@@ -98,6 +92,11 @@ export function PlusOne({ entry, name }: { entry: LibraryEntry; name: string }) 
           </Button>
         )}
       </div>
+      {track.caughtUp && (
+        <p className="text-mute text-sm">
+          Up to date with what has aired{nextNote === undefined ? '.' : ` · ${nextNote}`}
+        </p>
+      )}
       <ProgressMeter
         progress={track.progress}
         total={entry.effectiveTotal ?? entry.episodesAired}
@@ -120,97 +119,5 @@ export function PlusOne({ entry, name }: { entry: LibraryEntry; name: string }) 
         </div>
       )}
     </div>
-  );
-}
-
-/** Home's "Continue watching" card. */
-export function ContinueCard({ entry }: { entry: LibraryEntry }) {
-  const name = displayTitle(entry.title);
-  return (
-    <article className="border-rule flex gap-4 border-b py-4">
-      <Cover entry={entry} size="h-24 w-16" />
-      <div className="grid min-w-0 flex-1 content-start gap-2">
-        <h3 className="h-item">
-          <Link to={`/title/${entry.title.id}`} className="underline-offset-4 hover:underline">
-            {name}
-          </Link>
-        </h3>
-        <PlusOne entry={entry} name={name} />
-      </div>
-    </article>
-  );
-}
-
-/** One row of the compact list (doc 08 §3). Fixed slots so rows align when +1 is absent. */
-export function LibraryRow({ entry }: { entry: LibraryEntry }) {
-  const name = displayTitle(entry.title);
-  return (
-    <li className="border-rule grid grid-cols-[44px_1fr] items-start gap-x-4 gap-y-2 border-b py-3 min-[880px]:grid-cols-[44px_minmax(0,2fr)_minmax(0,3fr)_5rem]">
-      <Cover entry={entry} size="h-16 w-11" />
-      <div className="min-w-0">
-        <Link to={`/title/${entry.title.id}`} className="h-item underline-offset-4 hover:underline">
-          {name}
-        </Link>
-        <p className="text-mute text-sm">
-          {ENTRY_LABEL[entry.status]} · {metaLine(entry.title)}
-        </p>
-      </div>
-      <div className="col-span-2 min-[880px]:col-span-1">
-        <PlusOne entry={entry} name={name} />
-      </div>
-      <p
-        className="col-span-2 text-sm tabular-nums min-[880px]:col-span-1 min-[880px]:text-right"
-        aria-label={entry.rating === null ? 'Not rated' : `Rated ${entry.rating} out of 10`}
-      >
-        {entry.rating === null ? '—' : `${entry.rating} / 10`}
-      </p>
-    </li>
-  );
-}
-
-/** A poster in the library grid, with progress on the cover's bottom edge. */
-export function LibraryPoster({ entry }: { entry: LibraryEntry }) {
-  const name = displayTitle(entry.title);
-  const stock = stockFor(entry.title);
-  return (
-    <article
-      className="poster has-[:focus-visible]:outline-accent has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-4"
-      style={{ '--stock': stock } as React.CSSProperties}
-    >
-      <div className="poster__cover">
-        {entry.title.coverUrl === null ? (
-          <div
-            className="font-display text-stub-ink grid h-full place-items-center p-3 text-center text-xl leading-none font-extrabold uppercase"
-            style={{ background: stock }}
-          >
-            {name}
-          </div>
-        ) : (
-          <img src={entry.title.coverUrl} alt="" loading="lazy" decoding="async" />
-        )}
-        {entry.status === 'completed' && <CoverTick />}
-        <div className="absolute inset-x-0 bottom-0">
-          <ProgressMeter
-            progress={entry.progress}
-            total={entry.effectiveTotal ?? entry.episodesAired}
-            label={`Progress in ${name}`}
-          />
-        </div>
-      </div>
-      <div className="poster__stub">
-        <h3 className="h-item">
-          <Link
-            to={`/title/${entry.title.id}`}
-            className="focus-visible:outline-none after:absolute after:inset-0"
-          >
-            {name}
-          </Link>
-        </h3>
-        <p className="text-mute text-sm tabular-nums">
-          {entry.status !== 'completed' && `${ENTRY_LABEL[entry.status]} · `}
-          {entry.progress} / {entry.effectiveTotal ?? entry.episodesAired ?? '?'}
-        </p>
-      </div>
-    </article>
   );
 }

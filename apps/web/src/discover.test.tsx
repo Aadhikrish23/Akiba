@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   USER,
   json,
@@ -11,7 +11,7 @@ import {
 } from './test/render';
 
 /**
- * T13: Discover, the seasonal chart and the title page, with the real API client over a fake
+ * T13: the Shelf's Find more lens (the old Discover), the seasonal chart and the title page, with the real API client over a fake
  * network. Requirement IDs: FR-DISC-001 (search), -002 (filters), -003 (season chart), -004/-005
  * (title page, relations), -006 (pagination), -007 (library status), -010 (stale labelling);
  * doc 08 §5 (states) and §6 (accessibility).
@@ -56,6 +56,28 @@ const detailOf = (n: number, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+const FIND = '/shelf?lens=find';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** One pick of "Picked for you": a title and the reason it was picked. */
+const pickOf = (n: number) => ({
+  title: card(n, { titleRomaji: `Pick ${n}` }),
+  reason: `Because of ${n}.`,
+  source: 'engine',
+});
+const recsBody = (items: unknown[]) => ({
+  data: items,
+  meta: {
+    state: 'ok',
+    aiWritten: false,
+    aiUnavailable: null,
+    generatedAt: '2026-12-07T10:00:00.000Z',
+  },
+});
+
 const query = (call: Call): URLSearchParams => new URLSearchParams(call.search);
 
 type App = ReturnType<typeof renderApp>;
@@ -73,18 +95,47 @@ async function tick(app: App, genre: string) {
 
 /** A signed-in server whose catalog endpoints are scripted by `routes`. */
 function server(routes: (call: Call) => Response | undefined) {
-  return signedInHandler({}, (call) => routes(call) ?? problem(404, 'NOT_FOUND'));
+  return signedInHandler({}, (call) => {
+    const answer = routes(call);
+    if (answer !== undefined) return answer;
+    // Find more also shows picks for you; unless a test scripts them, there is one.
+    if (call.path.endsWith('/ai/recommendations')) return json(200, recsBody([pickOf(31)]));
+    return problem(404, 'NOT_FOUND');
+  });
 }
 
-describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
+describe('Shelf, Find more: the catalogue (FR-DISC-002, FR-DISC-006)', () => {
   const catalog = server((call) => {
     if (call.path.endsWith('/genres')) return json(200, { data: ['Action', 'Comedy', 'Drama'] });
     if (call.path.includes('/titles/browse')) return list([card(1), card(2), card(3)]);
     return undefined;
   });
 
+  it('a title with no cover gets a labelled stand-in tile with the name, and a cover that will not load is tried again, then replaced', async () => {
+    const app = renderApp({ route: FIND, handler: catalog });
+    const grid = await screen.findByRole('list', { name: 'Titles' });
+    const articles = await within(grid).findAllByRole('article');
+    // Show 1 has no cover at all.
+    const plain = within(articles[0]!).getByRole('img', { name: 'Show 1, no cover' });
+    expect(plain.textContent).toContain('No cover');
+    // Show 2 has one; make it fail twice (the second ask is after a short pause).
+    const img = articles[1]!.querySelector('img')!;
+    fireEvent.error(img);
+    await waitFor(
+      () => {
+        expect(articles[1]!.querySelector('img')).not.toBe(img);
+      },
+      { timeout: 3000 },
+    );
+    fireEvent.error(articles[1]!.querySelector('img')!);
+    await waitFor(() => {
+      expect(within(articles[1]!).getByRole('img', { name: /no cover/ })).toBeTruthy();
+    });
+    expect(app.to('/titles/browse').length).toBeGreaterThan(0);
+  });
+
   it('shows a skeleton, then poster cards with the name, facts and a typographic stand-in for a missing cover', async () => {
-    const app = renderApp({ route: '/discover', handler: catalog });
+    const app = renderApp({ route: FIND, handler: catalog });
     expect(await screen.findByRole('status', { name: 'Loading titles' })).toBeTruthy();
     const grid = await screen.findByRole('list', { name: 'Titles' });
     const articles = within(grid).getAllByRole('article');
@@ -101,10 +152,10 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
   });
 
   it('sends combined filters to the API (format + status + genre + sort)', async () => {
-    const app = renderApp({ route: '/discover', handler: catalog });
+    const app = renderApp({ route: FIND, handler: catalog });
     await screen.findByRole('list', { name: 'Titles' });
     await pick(app, 'Format', 'TV');
-    await pick(app, 'Status', 'Finished');
+    await pick(app, 'Airing status', 'Finished');
     await tick(app, 'Comedy');
     await pick(app, 'Sort by', 'Highest rated');
     await waitFor(() => {
@@ -121,7 +172,7 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
 
   it('says what to do when nothing matches (one sentence)', async () => {
     renderApp({
-      route: '/discover?genre=Drama',
+      route: `${FIND}&genre=Drama`,
       handler: server((call) =>
         call.path.includes('/titles/browse') ? list([]) : json(200, { data: [] }),
       ),
@@ -132,7 +183,7 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
   });
 
   it('keeps the state in the address: a reload with filters in the URL applies them', async () => {
-    const app = renderApp({ route: '/discover?format=movie&sort=start_date', handler: catalog });
+    const app = renderApp({ route: `${FIND}&format=movie&sort=start_date`, handler: catalog });
     await screen.findByRole('list', { name: 'Titles' });
     expect(Object.fromEntries(query(app.to('/titles/browse')[0]!))).toMatchObject({
       format: 'movie',
@@ -143,7 +194,7 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
   });
 
   it('ignores a filter value it does not know instead of sending it', async () => {
-    const app = renderApp({ route: '/discover?format=film&sort=chaos', handler: catalog });
+    const app = renderApp({ route: `${FIND}&format=film&sort=chaos`, handler: catalog });
     await screen.findByRole('list', { name: 'Titles' });
     const sent = Object.fromEntries(query(app.to('/titles/browse')[0]!));
     expect(sent).not.toHaveProperty('format');
@@ -152,7 +203,7 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
 
   it('pages with "Load more" and never shows a title twice', async () => {
     const app = renderApp({
-      route: '/discover',
+      route: FIND,
       handler: server((call) => {
         if (call.path.endsWith('/genres')) return json(200, { data: [] });
         if (!call.path.includes('/titles/browse')) return undefined;
@@ -174,7 +225,7 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
 
   it('keeps what is shown when "Load more" fails, and says so', async () => {
     const app = renderApp({
-      route: '/discover',
+      route: FIND,
       handler: server((call) => {
         if (call.path.endsWith('/genres')) return json(200, { data: [] });
         if (!call.path.includes('/titles/browse')) return undefined;
@@ -194,7 +245,7 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
 
   it('labels saved results as saved when the catalog is unreachable (FR-DISC-010)', async () => {
     renderApp({
-      route: '/discover',
+      route: FIND,
       handler: server((call) =>
         call.path.includes('/titles/browse')
           ? list([card(1)], { meta: { stale: true, source: 'cache' } })
@@ -204,9 +255,33 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
     expect(await screen.findByText(/Showing saved results/)).toBeTruthy();
   });
 
+  // The first answer to a search is Akiba's own copy, sent before the catalog has been asked.
+  it('labels a search answered from the copy once the catalog turns out unreachable (FR-DISC-010)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let asked = 0;
+    renderApp({
+      route: `${FIND}&q=frieren`,
+      handler: server((call) => {
+        if (!call.path.includes('/titles/search')) return json(200, { data: [] });
+        asked += 1;
+        return list([card(1)], { meta: { stale: asked > 2, source: 'cache' } });
+      }),
+    });
+    await screen.findByRole('list', { name: 'Search results' });
+    expect(screen.queryByText(/Showing saved results/)).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
+    expect(await screen.findByText(/Showing saved results/)).toBeTruthy();
+    expect(asked).toBe(3);
+    // Once it is labelled there is nothing left to find out.
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(asked).toBe(3);
+  });
+
   it("shows the user's own status on the card in words (FR-DISC-007)", async () => {
     renderApp({
-      route: '/discover',
+      route: FIND,
       handler: server((call) =>
         call.path.includes('/titles/browse')
           ? list([card(1, { libraryStatus: 'on_hold' })])
@@ -218,7 +293,7 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
 
   it('marks a completed title with a check on the cover, keeping the word for screen readers', async () => {
     const { container } = renderApp({
-      route: '/discover',
+      route: FIND,
       handler: server((call) =>
         call.path.includes('/titles/browse')
           ? list([card(1, { libraryStatus: 'completed' })])
@@ -233,7 +308,7 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
   it('reports a catalog outage plainly and lets the user retry', async () => {
     let healthy = false;
     const app = renderApp({
-      route: '/discover',
+      route: FIND,
       handler: server((call) => {
         if (call.path.endsWith('/genres')) return json(200, { data: [] });
         if (!call.path.includes('/titles/browse')) return undefined;
@@ -247,13 +322,13 @@ describe('Discover: browse (FR-DISC-002, FR-DISC-006)', () => {
   });
 
   it('is free of automatically detectable accessibility problems', async () => {
-    const app = renderApp({ route: '/discover', handler: catalog });
+    const app = renderApp({ route: FIND, handler: catalog });
     await screen.findByRole('list', { name: 'Titles' });
     expect(await violations(app.container)).toEqual([]);
   });
 });
 
-describe('Discover: the seasons of one show are one tile', () => {
+describe('Shelf, Find more: the seasons of one show are one tile', () => {
   const FRANCHISE = '00000000-0000-4000-8000-0000000000f1';
   const info = {
     id: FRANCHISE,
@@ -272,7 +347,7 @@ describe('Discover: the seasons of one show are one tile', () => {
   const tileName = 'Franchise My Hero Academia 3 seasons · 1 movie, special or spin-off';
 
   it('shows the seasons as one tile named after the first, not one card each', async () => {
-    renderApp({ route: '/discover?q=hero', handler: catalog });
+    renderApp({ route: `${FIND}&q=hero`, handler: catalog });
     const tile = await screen.findByRole('link', { name: tileName });
     expect(tile.getAttribute('href')).toBe(`/franchise/${FRANCHISE}`);
     // The seasons are behind it, not beside it: only the other show is a card of its own.
@@ -281,15 +356,15 @@ describe('Discover: the seasons of one show are one tile', () => {
   });
 
   it('is a plain link: nothing expands, and no season is fetched until the page is opened', async () => {
-    const app = renderApp({ route: '/discover?q=hero', handler: catalog });
+    const app = renderApp({ route: `${FIND}&q=hero`, handler: catalog });
     await screen.findByRole('link', { name: tileName });
     expect(app.to('/franchises/').length).toBe(0);
     expect(screen.queryByRole('button', { name: /My Hero Academia/ })).toBeNull();
   });
 
-  it('says how many of it you have in your library', async () => {
+  it('says how many of it you have on your shelf', async () => {
     renderApp({
-      route: '/discover?q=hero',
+      route: `${FIND}&q=hero`,
       handler: server((call) => {
         if (call.path.endsWith('/genres')) return json(200, { data: [] });
         if (call.path.includes('/titles/search')) {
@@ -305,12 +380,12 @@ describe('Discover: the seasons of one show are one tile', () => {
         return undefined;
       }),
     });
-    expect(await screen.findByRole('link', { name: `${tileName} 1 in your library` })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: `${tileName} 1 on your shelf` })).toBeTruthy();
   });
 
   it('shows a title whose franchise has only itself on the page as the franchise tile all the same', async () => {
     renderApp({
-      route: '/discover?q=hero',
+      route: `${FIND}&q=hero`,
       handler: server((call) => {
         if (call.path.endsWith('/genres')) return json(200, { data: [] });
         if (call.path.includes('/titles/search')) {
@@ -327,7 +402,7 @@ describe('Discover: the seasons of one show are one tile', () => {
   it("stacks the franchise's own covers on the tile, however many of its titles are on the page", async () => {
     const covered = { ...info, covers: ['https://img.example/a.jpg', 'https://img.example/b.jpg'] };
     const { container } = renderApp({
-      route: '/discover?q=hero',
+      route: `${FIND}&q=hero`,
       handler: server((call) => {
         if (call.path.endsWith('/genres')) return json(200, { data: [] });
         if (call.path.includes('/titles/search')) return list([card(10, { franchise: covered })]);
@@ -347,65 +422,48 @@ describe('Discover: the seasons of one show are one tile', () => {
   });
 
   it('has no axe violations', async () => {
-    const app = renderApp({ route: '/discover?q=hero', handler: catalog });
+    const app = renderApp({ route: `${FIND}&q=hero`, handler: catalog });
     await screen.findByRole('link', { name: tileName });
     expect(await violations(app.container)).toEqual([]);
   });
 });
 
-describe('Discover: search (FR-DISC-001)', () => {
+describe('Shelf, Find more: search from the top bar (FR-DISC-001)', () => {
   const catalog = server((call) => {
     if (call.path.endsWith('/genres')) return json(200, { data: ['Action'] });
     if (call.path.includes('/titles/search')) return list([card(1), card(2)]);
     if (call.path.includes('/titles/browse')) return list([card(3)]);
+    if (call.path.includes('/seasons/'))
+      return list([card(4)], { season: 'fall', seasonYear: 2026 });
     return undefined;
   });
 
-  it('searches on submit, shows the query in the heading and puts it in the URL', async () => {
-    const app = renderApp({ route: '/discover', handler: catalog });
-    await screen.findByRole('list', { name: 'Titles' });
-    await app.user.type(screen.getByLabelText('Search by name'), 'attack on titan{enter}');
+  it('shows the results of a q from the address under a heading that names it', async () => {
+    const app = renderApp({ route: `${FIND}&q=attack%20on%20titan`, handler: catalog });
     expect(
       await screen.findByRole('heading', { name: 'Results for “attack on titan”' }),
     ).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Search results' })).toBeTruthy();
     expect(query(app.to('/titles/search')[0]!).get('q')).toBe('attack on titan');
-    expect(await screen.findByRole('list', { name: 'Search results' })).toBeTruthy();
+    expect(app.to('/titles/browse')).toHaveLength(0);
   });
 
-  it('searches as you type: once typing pauses, with no Enter, and not for every letter', async () => {
-    const app = renderApp({ route: '/discover', handler: catalog });
-    await screen.findByRole('list', { name: 'Titles' });
-    await app.user.type(screen.getByLabelText('Search by name'), 'naruto');
-    expect(await screen.findByRole('heading', { name: 'Results for “naruto”' })).toBeTruthy();
-    expect(await screen.findByRole('list', { name: 'Search results' })).toBeTruthy();
-    expect(app.to('/titles/search').map((call) => query(call).get('q'))).toEqual(['naruto']);
-  });
-
-  it('does not take away a space you just typed, so a second word can follow', async () => {
-    const app = renderApp({ route: '/discover', handler: catalog });
-    await screen.findByRole('list', { name: 'Titles' });
-    const box = screen.getByLabelText<HTMLInputElement>('Search by name');
-    await app.user.type(box, 'my hero ');
-    await screen.findByRole('heading', { name: 'Results for “my hero”' });
-    expect(box.value).toBe('my hero ');
-    await app.user.type(box, 'academia');
-    await screen.findByRole('heading', { name: 'Results for “my hero academia”' });
-    expect(box.value).toBe('my hero academia');
-  });
-
-  it('emptying the box returns to browsing', async () => {
-    const app = renderApp({ route: '/discover?q=attack', handler: catalog });
+  it('shows the search as a chip, and removing it returns to the whole catalogue', async () => {
+    const app = renderApp({ route: `${FIND}&q=attack`, handler: catalog });
     await screen.findByRole('list', { name: 'Search results' });
-    await app.user.clear(screen.getByLabelText('Search by name'));
-    expect(await screen.findByRole('heading', { name: 'Browse' })).toBeTruthy();
+    await app.user.click(screen.getByRole('button', { name: 'Remove filter “attack”' }));
+    expect(await screen.findByRole('heading', { name: 'The whole catalogue' })).toBeTruthy();
     expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Active filters' })).toBeNull();
   });
 
   it('turns off the filters search cannot use, and says why', async () => {
-    renderApp({ route: '/discover?q=attack', handler: catalog });
+    renderApp({ route: `${FIND}&q=attack`, handler: catalog });
     await screen.findByRole('list', { name: 'Search results' });
     expect(screen.getByRole<HTMLButtonElement>('button', { name: /^Genre/ }).disabled).toBe(true);
-    expect(screen.getByRole<HTMLButtonElement>('combobox', { name: 'Status' }).disabled).toBe(true);
+    expect(
+      screen.getByRole<HTMLButtonElement>('combobox', { name: 'Airing status' }).disabled,
+    ).toBe(true);
     expect(screen.getByRole<HTMLButtonElement>('combobox', { name: 'Sort by' }).disabled).toBe(
       true,
     );
@@ -415,54 +473,31 @@ describe('Discover: search (FR-DISC-001)', () => {
     expect(screen.getByText(/apply when browsing/)).toBeTruthy();
   });
 
-  it('"Clear search" returns to browsing, empties the box and puts the cursor back in it', async () => {
-    const app = renderApp({ route: '/discover?q=attack', handler: catalog });
+  it('shows neither the picks nor this season while a search is showing', async () => {
+    const app = renderApp({ route: `${FIND}&q=attack`, handler: catalog });
     await screen.findByRole('list', { name: 'Search results' });
-    await app.user.click(screen.getByRole('button', { name: 'Clear search' }));
-    expect(await screen.findByRole('heading', { name: 'Browse' })).toBeTruthy();
-    const box = screen.getByLabelText<HTMLInputElement>('Search by name');
-    expect(box.value).toBe('');
-    expect(document.activeElement).toBe(box);
-    // Nothing left to clear, so the button goes too.
-    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Picked for you' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'This season' })).toBeNull();
+    expect(app.to('/ai/recommendations')).toHaveLength(0);
   });
 
-  it('has exactly one clear control, which appears with the first letter and works by keyboard', async () => {
-    const app = renderApp({ route: '/discover', handler: catalog });
+  it('opens the seasonal chart from a visible link on the This season shelf', async () => {
+    renderApp({ route: FIND, handler: catalog });
     await screen.findByRole('list', { name: 'Titles' });
-    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
-    const box = screen.getByLabelText<HTMLInputElement>('Search by name');
-    await app.user.type(box, 'nar');
-    // Not yet searched (the pause has not passed), but the box already has something to clear.
-    expect(screen.getAllByRole('button', { name: 'Clear search' })).toHaveLength(1);
-    await app.user.tab();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Clear search' }));
-    await app.user.keyboard('{Enter}');
-    expect(box.value).toBe('');
-    expect(document.activeElement).toBe(box);
-    expect(await screen.findByRole('heading', { name: 'Browse' })).toBeTruthy();
-  });
-
-  it('a new search after clearing is not undone by the old one', async () => {
-    const app = renderApp({ route: '/discover?q=attack', handler: catalog });
-    await screen.findByRole('list', { name: 'Search results' });
-    await app.user.click(screen.getByRole('button', { name: 'Clear search' }));
-    await screen.findByRole('heading', { name: 'Browse' });
-    await app.user.type(screen.getByLabelText('Search by name'), 'naruto');
-    expect(await screen.findByRole('heading', { name: 'Results for “naruto”' })).toBeTruthy();
-  });
-
-  it('opens the seasonal chart from a visible link that names the season it opens on', async () => {
-    renderApp({ route: '/discover', handler: catalog });
-    await screen.findByRole('list', { name: 'Titles' });
-    const link = screen.getByRole('link', { name: /^Seasonal chart/ });
+    const link = await screen.findByRole('link', { name: /^Seasonal chart/ });
     expect(link.getAttribute('href')).toBe('/discover/season');
-    expect(link.textContent).toMatch(/Seasonal chart\s*(Winter|Spring|Summer|Fall) \d{4}/);
+    expect(screen.getByRole('list', { name: 'This season' })).toBeTruthy();
+  });
+
+  it('hides This season once any filter is on', async () => {
+    renderApp({ route: `${FIND}&format=tv`, handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    expect(screen.queryByRole('link', { name: /^Seasonal chart/ })).toBeNull();
   });
 
   it('says so when a search finds nothing', async () => {
     renderApp({
-      route: '/discover?q=zzzz',
+      route: `${FIND}&q=zzzz`,
       handler: server((call) =>
         call.path.includes('/titles/search') ? list([]) : json(200, { data: [] }),
       ),
@@ -470,61 +505,81 @@ describe('Discover: search (FR-DISC-001)', () => {
     expect(await screen.findByText(/Nothing matches “zzzz”/)).toBeTruthy();
   });
 
-  it('a slow old search can never overwrite a newer one', async () => {
+  it('a slow old search can never overwrite what is shown after the chip is removed', async () => {
     let releaseSlow: () => void = () => undefined;
     const slow = new Promise<void>((resolve) => {
       releaseSlow = resolve;
     });
     const app = renderApp({
-      route: '/discover?q=old',
+      route: `${FIND}&q=old`,
       handler: async (call) => {
         if (call.path.endsWith('/auth/refresh'))
           return json(200, { accessToken: 'a', tokenType: 'Bearer', expiresIn: 900 });
         if (call.path.endsWith('/me')) return json(200, USER);
         if (call.path.endsWith('/genres')) return json(200, { data: [] });
+        if (call.path.endsWith('/ai/recommendations')) return json(200, recsBody([]));
         if (call.path.includes('/titles/search')) {
-          if (query(call).get('q') === 'old') {
-            await slow;
-            return list([card(7, { titleRomaji: 'Old Result' })]);
-          }
+          await slow;
+          return list([card(7, { titleRomaji: 'Old Result' })]);
+        }
+        if (call.path.includes('/titles/browse')) {
           return list([card(8, { titleRomaji: 'New Result' })]);
         }
         return problem(404, 'NOT_FOUND');
       },
     });
-    const box = await screen.findByLabelText('Search by name');
-    await app.user.clear(box);
-    await app.user.type(box, 'new{enter}');
-    expect(await screen.findByText('New Result')).toBeTruthy();
+    await app.user.click(await screen.findByRole('button', { name: 'Remove filter “old”' }));
+    expect(await screen.findByRole('link', { name: 'New Result' })).toBeTruthy();
     releaseSlow();
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(screen.queryByText('Old Result')).toBeNull();
-    expect(screen.getByText('New Result')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'New Result' })).toBeTruthy();
   });
 });
 
-describe('Discover: results first, chips and the genre checklist (FR-DISC-011)', () => {
-  const GENRES = ['Action', 'Adventure', 'Comedy', 'Drama'];
-  const pickCard = (n: number) => ({
-    title: card(n, { titleRomaji: `Pick ${n}` }),
-    reason: `Because of ${n}.`,
-    source: 'engine',
+describe('Shelf: the lens tabs', () => {
+  const catalog = server((call) => {
+    if (call.path.endsWith('/genres')) return json(200, { data: [] });
+    if (call.path.includes('/titles/browse')) return list([card(1)]);
+    return undefined;
   });
-  const picks = () =>
-    json(200, {
-      data: [pickCard(31), pickCard(32)],
-      meta: {
-        state: 'ok',
-        aiWritten: false,
-        aiUnavailable: null,
-        generatedAt: '2026-12-07T10:00:00.000Z',
-      },
+
+  it('shows Find more as the selected tab when the address says so', async () => {
+    renderApp({ route: FIND, handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    const find = screen.getByRole('tab', { name: 'Find more' });
+    expect(find.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: /^My shelf/ }).getAttribute('aria-selected')).toBe(
+      'false',
+    );
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(find.id);
+    expect(find.getAttribute('tabindex')).toBe('0');
+    expect(screen.getByRole('tab', { name: /^My shelf/ }).getAttribute('tabindex')).toBe('-1');
+  });
+
+  it('moves between the lenses with Left and Right', async () => {
+    const app = renderApp({ route: FIND, handler: catalog });
+    await screen.findByRole('list', { name: 'Titles' });
+    screen.getByRole('tab', { name: 'Find more' }).focus();
+    await app.user.keyboard('{ArrowLeft}');
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /^My shelf/ }).getAttribute('aria-selected')).toBe(
+        'true',
+      );
     });
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: /^My shelf/ }));
+    await app.user.keyboard('{ArrowRight}');
+    expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Find more' }));
+  });
+});
+
+describe('Shelf, Find more: results, chips and the genre checklist (FR-DISC-011)', () => {
+  const GENRES = ['Action', 'Adventure', 'Comedy', 'Drama'];
   const catalog = server((call) => {
     if (call.path.endsWith('/genres')) return json(200, { data: GENRES });
     if (call.path.includes('/titles/search')) return list([card(5)]);
     if (call.path.includes('/titles/browse')) return list([card(1), card(2), card(3)]);
-    if (call.path.endsWith('/ai/recommendations')) return picks();
     return undefined;
   });
   const lastBrowse = (app: App) => query(app.to('/titles/browse').at(-1)!);
@@ -534,26 +589,26 @@ describe('Discover: results first, chips and the genre checklist (FR-DISC-011)',
       .map((button) => button.getAttribute('aria-label'))
       .filter((label) => label !== null);
 
-  it('puts the results right under the filters, chips and tabs: no For you block in front of them', async () => {
-    const app = renderApp({ route: '/discover?format=tv&genre=Action', handler: catalog });
+  it('stacks the filters, the chips, the picks and then the catalogue results', async () => {
+    const app = renderApp({ route: `${FIND}&format=tv&genre=Action`, handler: catalog });
     const grid = await screen.findByRole('list', { name: 'Titles' });
     const before = (a: Element, b: Element) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    const search = screen.getByRole('search', { name: 'Find titles' });
+    const format = screen.getByRole('combobox', { name: 'Format' });
     const chips = screen.getByRole('list', { name: 'Active filters' });
-    const tabs = screen.getByRole('tablist');
-    expect(before(search, chips)).toBe(true);
-    expect(before(chips, tabs)).toBe(true);
-    expect(before(tabs, grid)).toBe(true);
-    // The picks are one tab away, not above the list, and are not even asked for.
-    expect(screen.queryByRole('heading', { name: 'For you' })).toBeNull();
-    expect(app.to('/ai/recommendations')).toHaveLength(0);
+    const picks = screen.getByRole('region', { name: 'Picked for you' });
+    expect(before(format, chips)).toBe(true);
+    expect(before(chips, picks)).toBe(true);
+    expect(before(picks, grid)).toBe(true);
+    expect(screen.getByRole('heading', { name: 'The whole catalogue' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Picks for you' })).toBeTruthy();
+    expect(app.to('/ai/recommendations')).toHaveLength(1);
     expect(screen.getByText('3 titles')).toBeTruthy();
   });
 
   it('shows every active filter as a chip, removes one on click, and clears all with one button', async () => {
     const app = renderApp({
-      route: '/discover?format=tv&status=releasing&genre=Action&genre=Comedy&sort=score',
+      route: `${FIND}&format=tv&status=releasing&genre=Action&genre=Comedy&sort=score`,
       handler: catalog,
     });
     await screen.findByRole('list', { name: 'Titles' });
@@ -587,7 +642,7 @@ describe('Discover: results first, chips and the genre checklist (FR-DISC-011)',
   });
 
   it('keeps every tick when two genres are ticked in quick succession', async () => {
-    const app = renderApp({ route: '/discover', handler: catalog });
+    const app = renderApp({ route: FIND, handler: catalog });
     await screen.findByRole('list', { name: 'Titles' });
     await app.user.click(screen.getByRole('button', { name: /^Genre/ }));
     const drama = await screen.findByRole('option', { name: 'Drama' });
@@ -602,7 +657,7 @@ describe('Discover: results first, chips and the genre checklist (FR-DISC-011)',
   });
 
   it('sends the ticked genres as a repeated parameter and reads them back from the address', async () => {
-    const app = renderApp({ route: '/discover', handler: catalog });
+    const app = renderApp({ route: FIND, handler: catalog });
     await screen.findByRole('list', { name: 'Titles' });
     await app.user.click(screen.getByRole('button', { name: /^Genre/ }));
     await app.user.click(await screen.findByRole('option', { name: 'Drama' }));
@@ -621,7 +676,7 @@ describe('Discover: results first, chips and the genre checklist (FR-DISC-011)',
 
   it('keeps an old link with one genre working, ignores repeats, and caps the list at five', async () => {
     const app = renderApp({
-      route: '/discover?genre=Action&genre=action&genre=B&genre=C&genre=D&genre=E&genre=F',
+      route: `${FIND}&genre=Action&genre=action&genre=B&genre=C&genre=D&genre=E&genre=F`,
       handler: catalog,
     });
     await screen.findByRole('list', { name: 'Titles' });
@@ -630,7 +685,7 @@ describe('Discover: results first, chips and the genre checklist (FR-DISC-011)',
 
   it('says nothing matches, and offers to clear the filters', async () => {
     const app = renderApp({
-      route: '/discover?genre=Drama&genre=Action',
+      route: `${FIND}&genre=Drama&genre=Action`,
       handler: server((call) => {
         if (call.path.endsWith('/genres')) return json(200, { data: GENRES });
         if (call.path.includes('/titles/browse')) {
@@ -642,129 +697,107 @@ describe('Discover: results first, chips and the genre checklist (FR-DISC-011)',
     expect(
       await screen.findByText('No titles match these filters. Remove one to see more.'),
     ).toBeTruthy();
+    // The picks rail has the same button when its picks are filtered away; here it has picks.
     await app.user.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
   });
 
-  it('offers Best match as a sort on the For you tab only', async () => {
-    const app = renderApp({ route: '/discover', handler: catalog });
-    await screen.findByRole('list', { name: 'Titles' });
-    const sortOptions = async () => {
-      await app.user.click(screen.getByRole('combobox', { name: 'Sort by' }));
-      const names = screen.getAllByRole('option').map((option) => option.textContent);
-      await app.user.keyboard('{Escape}');
-      return names;
-    };
-    expect(await sortOptions()).toEqual(['Most popular', 'Highest rated', 'Newest']);
-    await app.user.click(screen.getByRole('tab', { name: 'For you' }));
-    await screen.findByRole('list', { name: 'Picks for you' });
-    expect(screen.getByRole('combobox', { name: 'Sort by' }).textContent).toBe('Best match');
-    expect(await sortOptions()).toEqual(['Best match', 'Highest rated', 'Newest']);
-  });
-
-  it('switches between Browse and For you with the tabs, keeping the filters', async () => {
-    const app = renderApp({ route: '/discover?format=tv&genre=Action', handler: catalog });
-    await screen.findByRole('list', { name: 'Titles' });
-    const browse = screen.getByRole('tab', { name: 'Browse' });
-    const forYou = screen.getByRole('tab', { name: 'For you' });
-    expect(browse.getAttribute('aria-selected')).toBe('true');
-    expect(forYou.getAttribute('aria-selected')).toBe('false');
-    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(browse.id);
-
-    await app.user.click(forYou);
-    expect(await screen.findByRole('list', { name: 'Picks for you' })).toBeTruthy();
-    expect(screen.queryByRole('list', { name: 'Titles' })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'For you' }).getAttribute('aria-selected')).toBe('true');
-    expect(picked()).toEqual(['Remove filter TV', 'Remove filter Action']);
-
-    await app.user.click(screen.getByRole('tab', { name: 'Browse' }));
-    expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'For you' })).toBeNull();
-  });
-
-  it('moves between the tabs with Left and Right, and only the current tab is a tab stop', async () => {
-    const app = renderApp({ route: '/discover', handler: catalog });
-    await screen.findByRole('list', { name: 'Titles' });
-    screen.getByRole('tab', { name: 'Browse' }).focus();
-    expect(screen.getByRole('tab', { name: 'For you' }).getAttribute('tabindex')).toBe('-1');
-    await app.user.keyboard('{ArrowRight}');
-    expect(await screen.findByRole('list', { name: 'Picks for you' })).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'For you' }));
-    await app.user.keyboard('{ArrowLeft}');
-    expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Browse' }));
-  });
-
-  it('opens on For you when the address says so, and the picks follow the same filters', async () => {
+  it('offers Most popular, Highest rated and Newest, and the picks follow the sort chosen', async () => {
+    const scored = (n: number, score: number, year: number) => ({
+      ...pickOf(n),
+      title: { ...card(n), titleRomaji: `Pick ${n}`, averageScore: score, seasonYear: year },
+    });
+    const body = recsBody([scored(31, 70, 2020), scored(32, 90, 2018), scored(33, 90, 2024)]);
     const app = renderApp({
-      route: '/discover?view=for-you&format=tv&status=releasing&genre=Action&genre=Comedy',
+      route: FIND,
+      handler: server((call) => {
+        if (call.path.endsWith('/genres')) return json(200, { data: GENRES });
+        if (call.path.includes('/titles/browse')) return list([card(1)]);
+        if (call.path.endsWith('/ai/recommendations')) return json(200, body);
+        return undefined;
+      }),
+    });
+    const links = () =>
+      within(screen.getByRole('list', { name: 'Picks for you' }))
+        .getAllByRole('link')
+        .map((link) => link.textContent);
+    await screen.findByRole('list', { name: 'Picks for you' });
+    // Without a sort the picks keep the order the server ranked them in (best match).
+    expect(links()).toEqual(['Pick 31', 'Pick 32', 'Pick 33']);
+    await app.user.click(screen.getByRole('combobox', { name: 'Sort by' }));
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Most popular',
+      'Highest rated',
+      'Newest',
+    ]);
+    await app.user.click(screen.getByRole('option', { name: 'Highest rated' }));
+    await waitFor(() => {
+      expect(links()).toEqual(['Pick 32', 'Pick 33', 'Pick 31']);
+    });
+    // The same picks in another order: the server is not asked again for them.
+    expect(app.to('/ai/recommendations')).toHaveLength(1);
+  });
+
+  it('asks for the picks with the same filters as the catalogue below', async () => {
+    const app = renderApp({
+      route: `${FIND}&format=tv&status=releasing&genre=Action&genre=Comedy`,
       handler: catalog,
     });
     await screen.findByRole('list', { name: 'Picks for you' });
-    expect(screen.getByRole('tab', { name: 'For you' }).getAttribute('aria-selected')).toBe('true');
     const asked = query(app.to('/ai/recommendations')[0]!);
     expect(asked.get('format')).toBe('tv');
     expect(asked.get('status')).toBe('releasing');
     expect(asked.getAll('genre')).toEqual(['Action', 'Comedy']);
     expect(asked.get('limit')).toBe('12');
-    // The browse list is not fetched behind the tab.
-    expect(app.to('/titles/browse')).toHaveLength(0);
-    expect(screen.getByText('Picked from your list · TV · Airing · Action, Comedy')).toBeTruthy();
+    expect(screen.getByText('TV · Airing · Action, Comedy')).toBeTruthy();
+    await screen.findByRole('list', { name: 'Titles' });
+    expect(lastBrowse(app).get('format')).toBe('tv');
   });
 
-  it('remembers the last tab you chose, but the address wins', async () => {
-    const first = renderApp({ route: '/discover', handler: catalog });
-    await screen.findByRole('list', { name: 'Titles' });
-    await first.user.click(screen.getByRole('tab', { name: 'For you' }));
-    await screen.findByRole('list', { name: 'Picks for you' });
-    expect(window.localStorage.getItem('akiba.discover.view')).toBe('for-you');
-    cleanup();
-
-    // A later visit with nothing in the address opens where you left off...
-    renderApp({ route: '/discover', handler: catalog });
-    expect(await screen.findByRole('list', { name: 'Picks for you' })).toBeTruthy();
-    cleanup();
-
-    // ...a link that says Browse is Browse...
-    renderApp({ route: '/discover?view=browse', handler: catalog });
+  it('reports a failing picks rail quietly, with a retry, and leaves the catalogue alone', async () => {
+    let healthy = false;
+    const app = renderApp({
+      route: FIND,
+      handler: server((call) => {
+        if (call.path.endsWith('/genres')) return json(200, { data: GENRES });
+        if (call.path.includes('/titles/browse')) return list([card(1)]);
+        if (call.path.endsWith('/ai/recommendations')) {
+          return healthy ? json(200, recsBody([pickOf(31)])) : problem(503, 'SERVICE_UNAVAILABLE');
+        }
+        return undefined;
+      }),
+    });
+    expect(await screen.findByText(/picks could not be loaded/)).toBeTruthy();
     expect(await screen.findByRole('list', { name: 'Titles' })).toBeTruthy();
-    cleanup();
-
-    // ...and choosing Browse is remembered too, and survives a filter change (it is in the address).
-    const again = renderApp({ route: '/discover', handler: catalog });
-    await screen.findByRole('list', { name: 'Picks for you' });
-    await again.user.click(screen.getByRole('tab', { name: 'Browse' }));
-    await screen.findByRole('list', { name: 'Titles' });
-    expect(window.localStorage.getItem('akiba.discover.view')).toBe('browse');
-    await pick(again, 'Format', 'Movie');
-    await waitFor(() => {
-      expect(lastBrowse(again).get('format')).toBe('movie');
-    });
-    expect(screen.queryByRole('list', { name: 'Picks for you' })).toBeNull();
-  });
-
-  it('a search is always the search results: no tabs, whatever tab was remembered', async () => {
-    window.localStorage.setItem('akiba.discover.view', 'for-you');
-    const app = renderApp({ route: '/discover?q=attack&view=for-you', handler: catalog });
-    expect(await screen.findByRole('list', { name: 'Search results' })).toBeTruthy();
-    expect(screen.queryByRole('tablist')).toBeNull();
-    expect(screen.queryByRole('list', { name: 'Active filters' })).toBeNull();
-    expect(app.to('/ai/recommendations')).toHaveLength(0);
-  });
-
-  it('works when the browser will not store the choice', async () => {
-    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    const app = renderApp({ route: '/discover', handler: catalog });
-    await screen.findByRole('list', { name: 'Titles' });
-    await app.user.click(screen.getByRole('tab', { name: 'For you' }));
+    healthy = true;
+    await app.user.click(screen.getByRole('button', { name: 'Reload picks' }));
     expect(await screen.findByRole('list', { name: 'Picks for you' })).toBeTruthy();
-    spy.mockRestore();
   });
 
-  it('has no accessibility violations with chips, tabs and the genre menu open', async () => {
-    const app = renderApp({ route: '/discover?format=tv&genre=Action', handler: catalog });
+  it('redirects an old Discover address to Find more, keeping the filters and dropping the view', async () => {
+    const app = renderApp({
+      route: '/discover?view=for-you&format=tv&genre=Action',
+      handler: catalog,
+    });
+    await screen.findByRole('list', { name: 'Titles' });
+    expect(screen.getByRole('tab', { name: 'Find more' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    expect(picked()).toEqual(['Remove filter TV', 'Remove filter Action']);
+    const sent = lastBrowse(app);
+    expect(sent.get('format')).toBe('tv');
+    expect(sent.getAll('genre')).toEqual(['Action']);
+    expect(sent.has('view')).toBe(false);
+  });
+
+  it('redirects an old Discover search to the Find more results', async () => {
+    renderApp({ route: '/discover?q=attack', handler: catalog });
+    expect(await screen.findByRole('heading', { name: 'Results for “attack”' })).toBeTruthy();
+    expect(await screen.findByRole('list', { name: 'Search results' })).toBeTruthy();
+  });
+
+  it('has no accessibility violations with chips and the genre menu open', async () => {
+    const app = renderApp({ route: `${FIND}&format=tv&genre=Action`, handler: catalog });
     await screen.findByRole('list', { name: 'Titles' });
     await app.user.click(screen.getByRole('button', { name: /^Genre/ }));
     await screen.findByRole('listbox');
@@ -956,7 +989,7 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
   it('says a missing title is missing, and links back', async () => {
     renderApp({ route: `/title/${ID}`, handler: server(() => problem(404, 'NOT_FOUND')) });
     expect(await screen.findByRole('heading', { name: 'Title not found' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Back to Discover' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to Find more' })).toBeTruthy();
   });
 
   it('explains a title that was never saved and cannot be fetched', async () => {
@@ -985,16 +1018,19 @@ describe('Title page (FR-DISC-004, FR-DISC-005, FR-DISC-007)', () => {
 });
 
 describe('navigation', () => {
-  it('lists Discover in the main navigation and marks it when current', async () => {
+  it('lists Home, Shelf and On air in the main navigation and marks Shelf when current', async () => {
     renderApp({
-      route: '/discover',
+      route: FIND,
       handler: server((call) =>
         call.path.includes('/titles/browse') ? list([]) : json(200, { data: [] }),
       ),
     });
     const nav = await screen.findByRole('navigation', { name: 'Main' });
-    expect(within(nav).getByRole('link', { name: 'Discover' }).getAttribute('aria-current')).toBe(
+    expect(within(nav).getByRole('link', { name: 'Shelf' }).getAttribute('aria-current')).toBe(
       'page',
     );
+    expect(within(nav).getByRole('link', { name: 'Home' })).toBeTruthy();
+    expect(within(nav).getByRole('link', { name: 'On air' })).toBeTruthy();
+    expect(within(nav).queryByRole('link', { name: 'Discover' })).toBeNull();
   });
 });

@@ -38,8 +38,13 @@ const iso = (value: Date | null): string | null => (value === null ? null : valu
 export const effectiveTotal = (override: number | null, source: number | null): number | null =>
   override ?? source;
 
-/** How many of a show's newest airing rows are read to count what has aired. */
-export const AIRING_ROWS_FOR_COUNT = 6;
+/**
+ * How many of a show's newest airing rows are read to count what has aired. It must reach back to
+ * the first announced episode of a long schedule: when every row read is still to come, the count
+ * is the episode before the oldest of them, so a window that cuts off earlier rows gives a wrong
+ * count (One Piece: 9 announced rows, none aired yet, the aired count is 1180).
+ */
+export const AIRING_ROWS_FOR_COUNT = 40;
 
 /**
  * How many episodes of a running show have aired, from its newest airing rows (newest first): the

@@ -12,7 +12,7 @@ export function ErrorCard({
     <div
       role="alert"
       aria-live="off"
-      className="border-danger bg-raised ai-rise grid w-full max-w-[65ch] gap-2 rounded-sm border p-4"
+      className="border-danger bg-raised ai-rise grid w-full max-w-[65ch] min-w-0 gap-2 rounded-sm border p-4"
     >
       <h3 className="h-item">{title}</h3>
       <p className="text-sm break-words">

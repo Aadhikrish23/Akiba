@@ -44,3 +44,14 @@ export type NotificationResponse = z.infer<typeof notificationResponseSchema>;
 
 export const readAllResponseSchema = z.object({ data: z.object({ updated: z.number().int() }) });
 export type ReadAllResponse = z.infer<typeof readAllResponseSchema>;
+
+/**
+ * Clearing a card that comes from the schedule rather than from a notification (alerts off, or none
+ * made): the server records it as a read notification for that episode, so it is cleared on every
+ * device. Idempotent.
+ */
+export const dismissEpisodeRequestSchema = z.strictObject({
+  titleId: z.uuid(),
+  episode: z.number().int().min(0).max(100_000),
+});
+export type DismissEpisodeRequest = z.infer<typeof dismissEpisodeRequestSchema>;

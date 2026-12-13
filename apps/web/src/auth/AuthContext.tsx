@@ -2,6 +2,7 @@ import { ApiError, type ApiClient } from '@akiba/api-client';
 import type { AuthUser, Profile, UpdateProfileRequest } from '@akiba/shared';
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -15,6 +16,8 @@ import { setTitleLanguage } from '../lib/titles';
 export type AuthState =
   | { readonly status: 'loading' }
   | { readonly status: 'signed-out' }
+  /** The server could not be asked (no answer, 429, 5xx). Says nothing about the session. */
+  | { readonly status: 'unreachable' }
   | { readonly status: 'signed-in'; readonly user: AuthUser };
 
 interface AuthValue {
@@ -24,6 +27,8 @@ interface AuthValue {
   readonly profile: Profile | null;
   /** Re-read the signed-in user (after verifying an email, say). */
   readonly refresh: () => Promise<void>;
+  /** Ask the server to restore the session again (from the "Can't reach Akiba" screen). */
+  readonly retryRestore: () => void;
   readonly setUser: (user: AuthUser) => void;
   /** True while the user is deleting their account, so the frame does not bounce them to log in. */
   readonly deleting: boolean;
@@ -46,6 +51,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [deleting, setDeleting] = useState(false);
   const restored = useRef(false);
 
+  // A rate-limited renewal (429) says "not now", not "signed out": wait a moment and ask again.
+  // Only a 401 (restoreSession answers undefined) means signed out; anything else is "unreachable".
+  const runRestore = useCallback(() => {
+    const restore = async (attempt = 0): Promise<Profile | undefined> => {
+      try {
+        return await client.restoreSession();
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 429 && attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
+          return restore(attempt + 1);
+        }
+        throw error;
+      }
+    };
+    restore()
+      .then((user) => {
+        if (user === undefined) setState({ status: 'signed-out' });
+        else {
+          setProfile(user);
+          setState({ status: 'signed-in', user });
+        }
+      })
+      .catch(() => {
+        setState({ status: 'unreachable' });
+      });
+  }, [client]);
+
   useEffect(() => {
     const off = client.onAuthChange((event) => {
       if (event === 'signed-out') {
@@ -55,33 +87,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (!restored.current) {
       restored.current = true;
-      // A rate-limited renewal (429) says "not now", not "signed out": wait a moment and ask again.
-      const restore = async (attempt = 0): Promise<Profile | undefined> => {
-        try {
-          return await client.restoreSession();
-        } catch (error) {
-          if (error instanceof ApiError && error.status === 429 && attempt < 2) {
-            await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
-            return restore(attempt + 1);
-          }
-          throw error;
-        }
-      };
-      restore()
-        .then((user) => {
-          if (user === undefined) setState({ status: 'signed-out' });
-          else {
-            setProfile(user);
-            setState({ status: 'signed-in', user });
-          }
-        })
-        .catch(() => {
-          // The server could not be asked; the sign-in screen will say so if it matters.
-          setState({ status: 'signed-out' });
-        });
+      runRestore();
     }
     return off;
-  }, [client]);
+  }, [client, runRestore]);
 
   // The title-language setting changes how every title is named. It is set while rendering, before
   // any screen below reads a name, so a page that loads with the account (or right after the
@@ -116,6 +125,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser: (user) => {
         setState({ status: 'signed-in', user });
       },
+      retryRestore: () => {
+        setState({ status: 'loading' });
+        runRestore();
+      },
       refresh: async () => {
         const user = await client.me();
         setProfile(user);
@@ -124,10 +137,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       updateProfile: async (changes) => {
         const next = await client.account.updateProfile(changes);
         setProfile(next);
+        // The badge and the greeting read the name from the signed-in user, so keep it in step.
+        setState((current) =>
+          current.status === 'signed-in'
+            ? {
+                status: 'signed-in',
+                user: { ...current.user, displayName: next.displayName },
+              }
+            : current,
+        );
         return next;
       },
     }),
-    [state, client, profile, deleting],
+    [state, client, profile, deleting, runRestore],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

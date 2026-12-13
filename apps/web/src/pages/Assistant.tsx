@@ -1,13 +1,14 @@
 import { ApiError, NetworkError } from '@akiba/api-client';
 import type { AssistantAction, AssistantMessage } from '@akiba/shared';
 import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { ChatHeader } from '../components/assistant/ChatHeader';
 import { EmptyState } from '../components/assistant/EmptyState';
 import { ErrorCard } from '../components/assistant/ErrorCard';
 import { EntryFrame, LogEntry } from '../components/assistant/LogEntry';
 import { PromptInput } from '../components/assistant/PromptInput';
+import { TurnOn } from '../components/assistant/TurnOn';
 import { TypingIndicator } from '../components/assistant/TypingIndicator';
 import { Notice } from '../components/ui';
 import { useAiAccess } from '../lib/aiAccess';
@@ -38,7 +39,7 @@ function storeDraft(draft: string): void {
 function failureText(error: unknown): string {
   if (error instanceof ApiError && error.status === 429) {
     return error.code === 'AI_QUOTA_EXCEEDED'
-      ? 'You have used today’s AI allowance. It starts again tomorrow. Your list and “For you” picks still work.'
+      ? 'You have used today’s AI allowance. It starts again tomorrow. Your shelf and “For you” picks still work.'
       : 'Too many requests just now. Wait a moment and try again.';
   }
   return describeError(error).message;
@@ -125,7 +126,8 @@ export function AssistantPage() {
   usePageTitle('Assistant');
   const heading = useHeadingFocus<HTMLHeadingElement>();
   const { client, profile } = useAuth();
-  const { access } = useAiAccess();
+  const { access, refresh } = useAiAccess();
+  const turnedOff = useRef(false);
   const location = useLocation();
   const language = profile?.titleLanguage ?? 'romaji';
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -133,11 +135,13 @@ export function AssistantPage() {
     readStored(CONVERSATION_KEY),
   );
   const [restoring, setRestoring] = useState(() => readStored(CONVERSATION_KEY) !== null);
-  const [draft, setDraft] = useState(() => {
+  const [draft, setDraft] = useState(() => readStored(DRAFT_KEY) ?? '');
+  // The Ask button on Home and Shelf suggests a question: it shows as the box's placeholder, never
+  // as text the visitor has to clear.
+  const suggestion = (() => {
     const state = location.state as { prompt?: unknown } | null;
-    if (typeof state?.prompt === 'string') return state.prompt;
-    return readStored(DRAFT_KEY) ?? '';
-  });
+    return typeof state?.prompt === 'string' ? state.prompt : undefined;
+  })();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -151,29 +155,40 @@ export function AssistantPage() {
   const startId = useRef(conversationId);
   const latest = useRef({ draft, conversationId });
   latest.current = { draft, conversationId };
-  // A prefilled question (from the Ask button) is selected, so the first typing replaces it.
-  const prefilled = useRef(
-    typeof (location.state as { prompt?: unknown } | null)?.prompt === 'string' && draft.length > 0,
-  );
-
   // Keep the newest message in view: when one is added or the wait starts or ends, not when a
   // card inside an old message only changes its state.
   const hasFailure = failure !== null;
+  const lastIsReply = entries.length > 0 && entries[entries.length - 1]?.message.role !== 'user';
   useEffect(() => {
     const el = log.current;
     if (el === null || typeof el.scrollTo !== 'function') return;
     const toEnd = (): void => {
       el.scrollTo({ top: el.scrollHeight });
     };
-    toEnd();
+    // A new reply is read from its first line: its top goes to the top of the log, so a long
+    // answer never starts out of sight. Everything else (your message, the wait) follows the end.
+    const toReplyStart = (): void => {
+      const articles = el.querySelectorAll(':scope > article');
+      const last = articles[articles.length - 1];
+      if (last === undefined) return toEnd();
+      const top = last.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+      el.scrollTo({ top: Math.max(0, top - 8) });
+    };
+    const follow = lastIsReply && !pending && !hasFailure ? toReplyStart : toEnd;
+    follow();
     // Cards and covers settle a moment after the text: follow the growth once more.
-    const frame = requestAnimationFrame(toEnd);
-    const later = window.setTimeout(toEnd, 250);
+    const frame = requestAnimationFrame(follow);
+    const later = window.setTimeout(follow, 250);
     return () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(later);
     };
-  }, [entries.length, pending, hasFailure]);
+  }, [entries.length, pending, hasFailure, lastIsReply]);
+
+  // Arriving from another page keeps that page's scroll: start at the top so the title shows.
+  useEffect(() => {
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+  }, []);
 
   // An unsent message survives a reload; it is cleared once it is sent.
   // Saved 300 ms after the last keystroke (and once more on leaving), not on every key.
@@ -192,12 +207,20 @@ export function AssistantPage() {
     [],
   );
 
+  // After Turn off the header is gone: the keyboard goes to the page title.
+  useEffect(() => {
+    if (access !== 'off' || !turnedOff.current) return;
+    turnedOff.current = false;
+    heading.current?.focus();
+  }, [access, heading]);
+
   useEffect(() => {
     if (!hasFinePointer()) return;
     const el = input.current;
     if (el === null) return;
-    el.focus();
-    if (prefilled.current) el.select();
+    // preventScroll: focusing must not scroll the page past the title.
+    el.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
   }, [access]);
 
   // The current chat survives leaving the page and a reload: only its id is kept here, the
@@ -414,6 +437,24 @@ export function AssistantPage() {
       });
   };
 
+  // Turning it off deletes the chats on the server, so nothing of them stays on this page either.
+  const turnOff = async () => {
+    const consent = await client.ai.consent();
+    await client.ai.setConsent({
+      recommendations: consent.features.recommendations,
+      assistant: false,
+      policyVersion: consent.policy.version,
+    });
+    startId.current = null;
+    setConversationId(null);
+    setEntries([]);
+    setFailure(null);
+    setNotice(null);
+    setRestoring(false);
+    turnedOff.current = true;
+    refresh();
+  };
+
   const fillDraft = useCallback((text: string) => {
     setDraft(text);
     input.current?.focus();
@@ -433,25 +474,19 @@ export function AssistantPage() {
 
   if (access !== 'on') {
     return (
-      <div className="grid max-w-[60ch] gap-4">
+      <div className="grid max-w-[860px] gap-6">
         <h1
           ref={heading}
           tabIndex={-1}
-          className="h-page focus-visible:outline-accent focus-visible:outline-2 focus-visible:outline-offset-4"
+          className="shelf-head__title focus-visible:outline-(--ring) focus-visible:outline-2 focus-visible:outline-offset-4"
         >
           Assistant
         </h1>
         {access === 'off' ? (
-          <Notice>
-            The assistant is off. Nothing is sent anywhere until you turn it on.{' '}
-            <Link to="/settings" className="underline underline-offset-4">
-              Turn on AI features in Settings
-            </Link>
-            .
-          </Notice>
+          <TurnOn />
         ) : (
           <Notice>
-            The assistant is not set up on this server. Your list and “For you” picks still work.
+            The assistant is not set up on this server. Your shelf and “For you” picks still work.
           </Notice>
         )}
       </div>
@@ -461,73 +496,87 @@ export function AssistantPage() {
   const empty = entries.length === 0 && !restoring && !pending && failure === null;
 
   return (
-    <div className="border-rule bg-paper mx-auto flex w-full max-w-[860px] flex-col overflow-hidden rounded-sm border">
-      <ChatHeader
-        busy={pending}
-        canClear={entries.length > 0}
-        onClear={clear}
-        headingRef={heading}
-      />
-      <div
-        ref={log}
-        role="log"
-        aria-live="polite"
-        aria-relevant="additions"
-        aria-label="Conversation"
-        tabIndex={0}
-        // On a phone the page also holds the top bar and the fixed tab bar: size the log from the
-        // dynamic viewport so the input stays on screen, with a floor for the on-screen keyboard.
-        className="focus-visible:outline-accent grid h-[clamp(160px,calc(100dvh-360px),620px)] min-h-[160px] content-start gap-6 overflow-y-auto px-4 py-5 focus-visible:outline-2 focus-visible:-outline-offset-2 sm:px-5 min-[880px]:h-[min(62dvh,620px)] min-[880px]:min-h-[260px]"
-      >
-        {empty ? (
-          <EmptyState onSend={send} onDraft={fillDraft} />
-        ) : (
-          <h2 className="sr-only">Conversation</h2>
-        )}
-        {entries.map(({ message, local }, index) => (
-          <Row
-            key={message.id}
-            settled={index < entries.length - 1}
-            message={message}
-            local={local}
-            language={language}
-            onPick={send}
-            onAnswered={focusInput}
-            onReport={reportReply}
-            onAction={replaceAction}
-          />
-        ))}
-        {failure !== null && (
-          <EntryFrame mine={false} time="">
-            <ErrorCard
-              text={failure.text}
-              {...(failure.title === undefined ? {} : { title: failure.title })}
-              {...(failure.retry
-                ? {
-                    onRetry: () => {
-                      const last = lastRetry.current;
-                      if (last !== null) send(last.text, last.id);
-                    },
-                  }
-                : {})}
-            />
-          </EntryFrame>
-        )}
-        {pending && <TypingIndicator />}
-      </div>
-      {notice !== null && (
-        <div className="px-4 pb-3 sm:px-5">
-          <Notice>{notice}</Notice>
+    <div className="assistant-screen mx-auto grid w-full max-w-[860px] min-w-0 gap-6">
+      <header className="shelf-head">
+        <div>
+          <h1
+            ref={heading}
+            tabIndex={-1}
+            className="shelf-head__title max-[879px]:text-[2.75rem]! focus-visible:outline-(--ring) focus-visible:outline-2 focus-visible:outline-offset-4"
+          >
+            Assistant
+          </h1>
         </div>
-      )}
-      <PromptInput
-        value={draft}
-        onChange={setDraft}
-        onSend={sendDraft}
-        busy={pending}
-        inputRef={input}
-        inputId={inputId}
-      />
+      </header>
+      <div className="border-rule bg-paper flex w-full min-w-0 flex-col overflow-clip rounded-sm border">
+        <ChatHeader
+          busy={pending}
+          canClear={entries.length > 0}
+          onClear={clear}
+          onTurnOff={turnOff}
+        />
+        <div
+          ref={log}
+          role="log"
+          aria-live="polite"
+          aria-relevant="additions"
+          aria-label="Conversation"
+          tabIndex={0}
+          // On a phone the log takes the height left between the top bar (and banner) and the tab
+          // bar (.assistant-screen in index.css).
+          className="focus-visible:outline-(--ring) grid grid-cols-[minmax(0,1fr)] min-h-[160px] content-start gap-6 overflow-y-auto px-4 py-5 focus-visible:outline-2 focus-visible:-outline-offset-2 sm:px-5 min-[880px]:h-[clamp(260px,calc(100dvh-520px),620px)] min-[880px]:min-h-[260px]"
+        >
+          {empty ? (
+            <EmptyState onSend={send} onDraft={fillDraft} />
+          ) : (
+            <h2 className="sr-only">Conversation</h2>
+          )}
+          {entries.map(({ message, local }, index) => (
+            <Row
+              key={message.id}
+              settled={index < entries.length - 1}
+              message={message}
+              local={local}
+              language={language}
+              onPick={send}
+              onAnswered={focusInput}
+              onReport={reportReply}
+              onAction={replaceAction}
+            />
+          ))}
+          {failure !== null && (
+            <EntryFrame mine={false} time="">
+              <ErrorCard
+                text={failure.text}
+                {...(failure.title === undefined ? {} : { title: failure.title })}
+                {...(failure.retry
+                  ? {
+                      onRetry: () => {
+                        const last = lastRetry.current;
+                        if (last !== null) send(last.text, last.id);
+                      },
+                    }
+                  : {})}
+              />
+            </EntryFrame>
+          )}
+          {pending && <TypingIndicator />}
+        </div>
+        {notice !== null && (
+          <div className="px-4 pb-3 sm:px-5">
+            <Notice>{notice}</Notice>
+          </div>
+        )}
+        <PromptInput
+          value={draft}
+          onChange={setDraft}
+          onSend={sendDraft}
+          busy={pending}
+          inputRef={input}
+          inputId={inputId}
+          {...(suggestion === undefined ? {} : { suggestion })}
+        />
+      </div>
     </div>
   );
 }

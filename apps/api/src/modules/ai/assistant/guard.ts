@@ -163,7 +163,7 @@ type Mood = 'chill' | 'hype' | 'emotional' | 'funny' | 'scary';
 const MOOD_WORDS: readonly [Mood, RegExp][] = [
   [
     'chill',
-    /\b(?:chill|chilled|chilling|relax\w*|cozy|cosy|calm|laid[- ]back|wholesome|slice of life|relajad\w*|tranquil\w*|tranquill\w*)\b/i,
+    /\b(?:tired|exhausted|sleepy|drained|long day|chill|chilled|chilling|relax\w*|cozy|cosy|calm|laid[- ]back|wholesome|slice of life|relajad\w*|tranquil\w*|tranquill\w*)\b/i,
   ],
   [
     'hype',
@@ -261,12 +261,18 @@ export function groundPlan(message: string, input: Plan, grounding: Grounding = 
   plan = fixLongAsk(message, plan);
   plan = fixTonightLimits(message, plan);
   plan = fixLike(message, plan);
+  plan = fixNewPicks(message, plan);
+  plan = fixAdd(message, plan, grounding);
+  plan = fixSuperlatives(message, plan);
   plan = fixNamedOpinion(message, plan);
   plan = dedupeReads(plan);
   if (plan.calls.length === 0 && plan.say !== '' && looksLikeGibberish(message))
     return { say: '', calls: [] };
   if (!isShelfCount(message)) return plan;
-  if (grounding.followUp === true) return aboutOneTitle(plan, grounding);
+  // "mark frieren completed, and how many shows have I completed": the title is named, but the
+  // count is about the whole shelf, so it is answered from the shelf as well.
+  const both = grounding.namesTitle === true && WHOLE_SHELF.test(message);
+  if (grounding.followUp === true && !both) return aboutOneTitle(plan, grounding);
   const foci = statsFoci(message);
   const others = plan.calls.filter((call) => call.tool !== 'stats');
   const stats: Plan['calls'] =
@@ -417,6 +423,9 @@ function fixBacklogList(message: string, plan: Plan): Plan {
 
 const LIKE =
   /(?:^|\b(?:something|anything|shows?|anime|more|stuff|titles?|recommend\w*|suggest\w*|watch)\b[^?.!]*?)\b(?:like|similar to|reminds? me of)\s+(?<t>[^?.!,]+)/i;
+/** "what should I watch after steins gate": picks that follow on from that title. */
+const AFTER =
+  /\b(?:watch|something|anything|recommend\w*|suggest\w*|next)\b[^?.!]{0,30}\bafter\s+(?<t>[^?.!,]+?)(?=\s+(?:i|but|and|what|something|please)\b|[?.!,]|$)/i;
 const NOT_SIMILARITY =
   /\b(?:i|we|you|id|i'd|would|do|did|feel|looks?|look|sounds?|really|dont|don't) (?:would |really |also |kind of )?like\b/i;
 
@@ -427,9 +436,14 @@ function fixLike(message: string, plan: Plan): Plan {
     ?.groups?.['t']?.replace(/\s+(?:please|pls|plz|thanks|thx|now|tonight)\b.*$/i, '')
     .replace(/\s+/g, ' ')
     .trim();
-  if (title === undefined || title === '' || /^(?:it|that|this|them)$/i.test(title)) return plan;
+  const similar =
+    title ??
+    /\bsimilar to\s+(?<t>[^?.!,]+)/i.exec(message)?.groups?.['t']?.trim() ??
+    AFTER.exec(message)?.groups?.['t']?.trim();
+  if (similar === undefined || similar === '' || /^(?:it|that|this|them)$/i.test(similar))
+    return plan;
   if (plan.calls.some((call) => !isRead(call))) return plan;
-  return { say: '', calls: [{ tool: 'recommendations', like: title.slice(0, 100) }] };
+  return { say: '', calls: [{ tool: 'recommendations', like: similar.slice(0, 100) }] };
 }
 
 const NAMED_OPINION =
@@ -459,9 +473,10 @@ function dedupeReads(plan: Plan): Plan {
 }
 
 const NON_ENGLISH =
-  /[^ -~\n\t]|\b(?:hola|quiero|algo|para|esta noche|recomi[a-z]*|yaar|kuch|dikhao|aaj|bonjour|je veux|ich|bitte|por favor)\b/i;
+  /[^ -~\n\t]|\b(?:hola|quiero|algo|para|esta noche|recomi[a-z]*|yaar|kuch|dikhao|aaj|bonjour|je veux|ich|bitte|por favor|que|qué|cual|cuál|cuantos|cuántos|dame|muestrame|noche|hoy|mis|tengo|veo|episodios|capitulos|estoy|donde|cuando|cómo|quoi|regarder|soir|mes|quelle|welche|meine|heute|abend)\b/i;
 /** A message in another language keeps the model's sentence, which is written in that language. */
-const looksNonEnglish = (message: string): boolean => NON_ENGLISH.test(message);
+export const looksNonEnglish = (message: string): boolean =>
+  NON_ENGLISH.test(message.replace(/[‘’“”–—…]/g, "'"));
 
 const PICK_INTENT =
   /\b(?:what (?:should|do) i (?:watch|start|binge)|something to (?:watch|binge)|recommend|suggest|tonight|start with|binge)\b/i;
@@ -516,14 +531,13 @@ export function avoidGenres(message: string): string[] {
 /** "under 15 episodes", "something short", "nothing still airing": limits on tonight's picks. */
 function fixTonightLimits(message: string, plan: Plan): Plan {
   if (!plan.calls.some((call) => call.tool === 'tonight')) return plan;
-  const under =
-    /(?:under|below|less than|fewer than|max(?:imum)?|at most|up to|within)\s+(\d{1,4})\s*(?:episodes?|eps?)/i.exec(
-      message,
-    );
+  const under = underEpisodes(message);
   const strict = under !== null && /^(?:under|below|less than|fewer than)/i.test(under[0]);
   const short = /\b(?:short|quick|bite[- ]sized|one[- ]cour)\b/i.test(message);
   const maxEpisodes =
-    under?.[1] !== undefined ? Number(under[1]) - (strict ? 1 : 0) : short ? 13 : undefined;
+    under?.[1] !== undefined
+      ? Number(under[1]) - (strict ? 1 : 0)
+      : (episodesFor(message) ?? (short ? 13 : undefined));
   const avoid = avoidGenres(message);
   const noWeekly =
     /\b(?:no|not|without|avoid|skip|nothing|don'?t want|dont want)\b[^.!?]{0,30}\b(?:weekly|airing|ongoing|currently airing|still airing)\b/i.test(
@@ -548,11 +562,205 @@ function fixTonightLimits(message: string, plan: Plan): Plan {
   };
 }
 
+/** "under 13 episodes", "13 episodes or less": the number is the match group 1. */
+function underEpisodes(message: string): RegExpExecArray | null {
+  return (
+    /(?:under|below|less than|fewer than|max(?:imum)?|at most|up to|within)\s+(\d{1,4})\s*(?:episodes?|eps?)/i.exec(
+      message,
+    ) ??
+    /(\d{1,4})\s*(?:episodes?|eps?)\s*(?:or (?:less|fewer|under|below)|max(?:imum)?|tops)/i.exec(
+      message,
+    )
+  );
+}
+
+/** "I have 1 hour": about that many 24-minute episodes (a film or a short series fits too). */
+function episodesFor(message: string): number | undefined {
+  const h = hoursIn(message);
+  return h === undefined ? undefined : Math.max(1, Math.ceil((h * 60) / 22));
+}
+
+/** The time the user says they have, in hours. */
+function hoursIn(message: string): number | undefined {
+  const hours = /\b(\d(?:\.\d)?|an?|one|two)\s*(?:hours?|hrs?)\b/i
+    .exec(message)?.[1]
+    ?.toLowerCase();
+  if (hours === undefined) return undefined;
+  const h =
+    hours === 'a' || hours === 'an' || hours === 'one' ? 1 : hours === 'two' ? 2 : Number(hours);
+  return Number.isFinite(h) && h > 0 && h <= 6 ? h : undefined;
+}
+
 /** The message limits the picks: short, under N episodes, nothing still airing. */
 function hasLimits(message: string): boolean {
   return (
     /\b(?:short|quick|bite[- ]sized|one[- ]cour)\b/i.test(message) ||
-    /(?:under|below|less than|fewer than|at most)\s+\d{1,4}\s*(?:episodes?|eps?)/i.test(message) ||
+    underEpisodes(message) !== null ||
+    episodesFor(message) !== undefined ||
     /\b(?:no|not|without|avoid|nothing)\b[^.!?]{0,30}\b(?:weekly|airing|ongoing)\b/i.test(message)
   );
+}
+
+// ── Recommendation limits: genres, length and "not on my list" are read from the words ───────────
+
+const GENRE_WORDS: readonly [RegExp, string][] = [
+  [/\bslice[- ]of[- ]life\b/i, 'Slice of Life'],
+  [/\b(?:emotional|sad|tearjerker|heartfelt|touching|moving|cry|crying|feels)\b/i, 'Drama'],
+  [/\bdrama\b/i, 'Drama'],
+  [/\b(?:comedy|funny|comedic)\b/i, 'Comedy'],
+  [/\bromance|romantic\b/i, 'Romance'],
+  [/\bfantasy\b/i, 'Fantasy'],
+  [/\baction\b/i, 'Action'],
+  [/\badventure\b/i, 'Adventure'],
+  [/\b(?:sci-?fi|science fiction)\b/i, 'Sci-Fi'],
+  [/\bmystery\b/i, 'Mystery'],
+  [/\bhorror\b/i, 'Horror'],
+  [/\bsports?\b/i, 'Sports'],
+  [/\bmusic(?:al)?\b/i, 'Music'],
+  [/\bsupernatural\b/i, 'Supernatural'],
+  [/\bpsychological\b/i, 'Psychological'],
+  [/\bthriller\b/i, 'Thriller'],
+  [/\bmecha\b/i, 'Mecha'],
+];
+
+/** Themes that are not genres: found by words in a title's synopsis. */
+const THEMES: readonly [RegExp, readonly string[]][] = [
+  [
+    /\btime[- ]?(?:travel\w*|loop|leap)\b/i,
+    [
+      'time travel',
+      'time machine',
+      'time loop',
+      'back in time',
+      'time leap',
+      'to the past',
+      'through time',
+    ],
+  ],
+  [/\bmind games?\b/i, ['psychological', 'mind game']],
+  [/\bisekai\b/i, ['another world', 'isekai', 'reincarnat']],
+  [/\bvampires?\b/i, ['vampire']],
+  [/\bschool\b/i, ['high school', 'school']],
+];
+
+/** What a recommendation request limits: genres asked for, a length cap, "shorter than that one". */
+export function recWants(message: string): {
+  genres?: string[];
+  maxEpisodes?: number;
+  shorterThanSeed?: boolean;
+  themes?: string[];
+  /** "I have 1 hour": films longer than this do not fit. */
+  maxMinutes?: number;
+} {
+  const avoided = avoidGenres(message).map((g) => g.toLowerCase());
+  const genres = [
+    ...new Set(GENRE_WORDS.filter(([pattern]) => pattern.test(message)).map(([, genre]) => genre)),
+  ].filter((genre) => !avoided.includes(genre.toLowerCase()));
+  const under = underEpisodes(message);
+  const strict = under !== null && /^(?:under|below|less than|fewer than)/i.test(under[0]);
+  const maxEpisodes =
+    under?.[1] !== undefined
+      ? Number(under[1]) - (strict ? 1 : 0)
+      : (episodesFor(message) ??
+        (/\b(?:short|quick|bite[- ]sized|one[- ]cour)\b/i.test(message) ? 13 : undefined));
+  const shorterThanSeed = /\b(?:shorter|not as long|less long)\b/i.test(message);
+  const hours = under === null ? hoursIn(message) : undefined;
+  const themes = THEMES.filter(([pattern]) => pattern.test(message)).flatMap(([, words]) => words);
+  return {
+    ...(themes.length === 0 ? {} : { themes }),
+    ...(genres.length === 0 ? {} : { genres }),
+    ...(maxEpisodes === undefined ? {} : { maxEpisodes }),
+    ...(shorterThanSeed ? { shorterThanSeed } : {}),
+    ...(hours === undefined ? {} : { maxMinutes: Math.round(hours * 60) }),
+  };
+}
+
+const NEW_ONLY =
+  /\b(?:not|nothing|none|no|n't)\b[^.!?]{0,25}\b(?:already )?(?:on|in) my (?:list|shelf|library|watchlist)\b|\b(?:new to me|haven'?t (?:seen|watched)|not (?:seen|watched) yet)\b/i;
+
+/**
+ * "something like Frieren, slice of life, shorter, nothing already on my list": a request for new
+ * picks with limits. Tonight's list (what is already on the shelf) cannot answer it.
+ */
+function fixNewPicks(message: string, plan: Plan): Plan {
+  if (!NEW_ONLY.test(message)) return plan;
+  if (plan.calls.some((call) => !isRead(call))) return plan;
+  if (isShelfCount(message) || !ASKS_PICK.test(message)) return plan;
+  if (plan.calls.some((call) => call.tool === 'recommendations')) return plan;
+  return { say: '', calls: [{ tool: 'recommendations' }] };
+}
+
+/** A rating typed outside 1 to 10 ("rate it 15 out of 10"): the number the user said. */
+export function ratingSaid(message: string): number | undefined {
+  const text = message.toLowerCase();
+  const found =
+    /\b(\d{2,4})\s*(?:\/|out of)\s*10\b/.exec(text)?.[1] ??
+    /\b(?:rate|rating|score|give|make)\b[^.!?\d]{0,40}?\b(\d{2,4})\b/.exec(text)?.[1];
+  const n = found === undefined ? undefined : Number(found);
+  return n !== undefined && n > 10 ? n : undefined;
+}
+
+// ── "add frieren mahou to my list": an add, never a bare search ──────────────────────────────
+
+const ADD_VERB =
+  /^\s*(?:hey |ok(?:ay)? |please |pls )?(?:add|put|track|save|queue|throw)\s+(?<t>.+)$/i;
+
+/** A search where the message says "add X": it becomes an add, so it asks which one or proposes it. */
+function fixAdd(message: string, plan: Plan, grounding: Grounding = {}): Plan {
+  const raw = ADD_VERB.exec(message.trim().replace(/[?!.]+$/g, ''))?.groups?.['t'];
+  if (raw === undefined) return plan;
+  if (plan.calls.some((call) => call.tool !== 'search' && call.tool !== 'add_to_library'))
+    return plan;
+  const status = /\b(?:completed?|finished|done)\b/i.test(raw)
+    ? 'completed'
+    : /\bwatching\b/i.test(raw)
+      ? 'watching'
+      : 'planned';
+  const title = raw
+    .replace(
+      /\b(?:to|on|in|into)\s+(?:my\s+)?(?:list|shelf|library|watchlist|plan(?:ned)?(?: to watch)?)\b.*$/i,
+      '',
+    )
+    .replace(/\b(?:as|to)\s+(?:completed?|finished|planned|watching)\b.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (
+    title === '' ||
+    title.length > 100 ||
+    /^(?:it|that|this|them|that one|this one)$/i.test(title)
+  )
+    return plan;
+  const adds = plan.calls.filter((call) => call.tool === 'add_to_library');
+  if (adds.length === 0) {
+    if (plan.calls.some((call) => call.tool !== 'search')) return plan;
+    return { say: '', calls: [{ tool: 'add_to_library', title, status }] };
+  }
+  // The model shortened "frieren mahou" to a shelf title: the user's own words decide the title,
+  // when they say more than the name the model picked.
+  if (adds.length !== 1) return plan;
+  const only = adds[0];
+  if (only?.tool !== 'add_to_library') return plan;
+  const picked = (grounding.nameOf?.(only.title) ?? only.title).toLowerCase();
+  const extra = (title.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? []).filter(
+    (word) =>
+      !STOP_WORDS.has(word) &&
+      !['the', 'thing', 'one', 'spinoff', 'movie', 'ova', 'ona'].includes(word) &&
+      !picked.includes(word),
+  );
+  if (extra.length === 0) return plan;
+  return { say: '', calls: [{ tool: 'add_to_library', title, status: only.status }] };
+}
+
+const MOST_LEFT =
+  /\b(?:most|more|longest)\s+(?:eps|episodes)\b[^.?!]{0,20}\b(?:left|remaining|to go)\b|\b(?:eps|episodes)\s+(?:left|remaining)\b[^.?!]{0,30}\b(?:most|highest)\b/i;
+const TOP_RATED =
+  /\b(?:highest|best|top)[- ]rated\b|\brated (?:the )?(?:highest|best)\b|\bhighest (?:rating|score)\b/i;
+
+/** "which show has the most eps left and what's my highest rated": each part named directly. */
+function fixSuperlatives(message: string, plan: Plan): Plan {
+  const calls: ToolCallPlan[] = [];
+  if (MOST_LEFT.test(message)) calls.push({ tool: 'stats', focus: 'mostLeft' });
+  if (TOP_RATED.test(message)) calls.push({ tool: 'stats', focus: 'topRated' });
+  if (calls.length === 0 || plan.calls.some((call) => !isRead(call))) return plan;
+  return { say: '', calls };
 }

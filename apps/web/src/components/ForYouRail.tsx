@@ -22,7 +22,7 @@ interface Hidden {
   readonly shownIndex: number;
 }
 
-/** The Discover filters the picks are narrowed by (every genre must match). */
+/** The Find more filters the picks are narrowed by (every genre must match). */
 export interface ForYouFilters {
   readonly format?: TitleKind | undefined;
   readonly status?: TitleStatus | undefined;
@@ -48,14 +48,27 @@ export function sortPicks(
   return [...items].sort((a, b) => rank(b) - rank(a));
 }
 
+/**
+ * A reason in short: what it is like (`lead`, shown once per run of cards that share it) and the
+ * genres it shares (`tags`, different on most cards). Reasons that do not fit these shapes are
+ * shown as written. The full sentence stays for screen readers.
+ */
+export function shortReason(reason: string): { lead: string; tags: string[] } {
+  const sequel = /^Sequel to (.+?), which you (?:rated (\d+)|favourited|finished)\.$/.exec(reason);
+  if (sequel) return { lead: `Sequel to ${sequel[1]}`, tags: [] };
+  const genres =
+    /^Because you (?:rated|favourited|finished) (.+?)(?: \d+)?, same genres: (.+?)\.$/.exec(reason);
+  if (genres) return { lead: `Like ${genres[1]}`, tags: (genres[2] ?? '').split(', ') };
+  return { lead: reason, tags: [] };
+}
+
 /** Wait this long after the last filter change before asking again (each tick is a new request). */
 const FILTER_DELAY_MS = 250;
 
 /**
- * "For you" on Discover: picks from the user's own list, each with the reason it was picked
- * (FR-AI-001..005). Titles come from the catalog; the reason says who wrote it. Words about AI
- * appear only on a card whose reason a model wrote, so a server (or a user) without AI never
- * sees them. "Not interested" removes a pick for good and can be undone.
+ * "Picked for you" on the Shelf's Find more: picks from the user's own shelf, each with the reason it was picked
+ * (FR-AI-001..005). Titles come from the catalog and the reasons from fixed rules; no AI model is
+ * involved. "Not interested" removes a pick for good and can be undone.
  */
 export function ForYouRail({
   filters = {},
@@ -181,8 +194,6 @@ export function ForYouRail({
     });
   };
 
-  const aiWritten = state.phase === 'ready' && state.items.some((item) => item.source === 'ai');
-
   return (
     <section aria-labelledby="for-you-heading" className="grid gap-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
@@ -190,15 +201,12 @@ export function ForYouRail({
           id="for-you-heading"
           ref={heading}
           tabIndex={-1}
-          className="h-section focus-visible:outline-accent focus-visible:outline-2 focus-visible:outline-offset-2"
+          className="h-section focus-visible:outline-(--ring) focus-visible:outline-2 focus-visible:outline-offset-2"
         >
           For you
         </h2>
-        {aiWritten && <p className="text-mute text-sm">Some reasons are written by an AI.</p>}
       </div>
-      <p className="text-mute text-sm">
-        Picked from your list{summary === undefined || summary === '' ? '' : ` · ${summary}`}
-      </p>
+      {summary !== undefined && summary !== '' && <p className="text-mute text-sm">{summary}</p>}
 
       {state.phase === 'loading' && (
         <div
@@ -213,6 +221,8 @@ export function ForYouRail({
               <div className="bg-rule/50 aspect-[2/3] rounded-sm" />
               <div className="bg-rule/50 h-4 w-4/5 rounded-sm" />
               <div className="bg-rule/50 h-3 w-full rounded-sm" />
+              {/* The reason rows and "Not interested" of a real card, so nothing below jumps. */}
+              <div className="h-[132px]" />
             </div>
           ))}
         </div>
@@ -239,7 +249,7 @@ export function ForYouRail({
               ? 'Add or rate a few shows, and picks that fit your taste will show up here.'
               : filtered
                 ? 'None of your picks match these filters. Loosen one to see more.'
-                : 'Nothing new to suggest right now. Picks come back as your list grows.'}
+                : 'Nothing new to suggest right now. Picks come back as your shelf grows.'}
           </p>
           {state.state === 'ok' && filtered && onClearFilters !== undefined && (
             <Button onClick={onClearFilters}>Clear filters</Button>
@@ -254,27 +264,46 @@ export function ForYouRail({
           className="grid list-none gap-x-5 gap-y-8 p-0"
           style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}
         >
-          {shown.map((item, index) => (
-            <li key={item.title.id} className="grid content-start gap-2">
-              <PosterCard title={item.title} />
-              <p className="text-sm">
-                <span className="sr-only">Why: </span>
-                {item.reason}
-              </p>
-              {item.source === 'ai' && <p className="text-mute text-xs">AI-written reason</p>}
-              <button
-                type="button"
-                data-dismiss=""
-                aria-label={`Not interested in ${displayTitle(item.title)}`}
-                onClick={() => {
-                  dismiss(item, index);
-                }}
-                className="text-mute inline-flex min-h-6 items-center justify-self-start text-sm underline underline-offset-4"
-              >
-                Not interested
-              </button>
-            </li>
-          ))}
+          {shown.map((item, index) => {
+            const { lead, tags } = shortReason(item.reason);
+            const sameLead = index > 0 && shortReason(shown[index - 1]!.reason).lead === lead;
+            return (
+              <li key={item.title.id} className="foryou__item">
+                <PosterCard title={item.title} />
+                <p className="sr-only">Why: {item.reason}</p>
+                <div className="foryou__why" aria-hidden="true">
+                  {tags.length > 0 && (
+                    <p className="foryou__tags">
+                      {tags.map((tag) => (
+                        <span key={tag}>{tag}</span>
+                      ))}
+                    </p>
+                  )}
+                  {!sameLead && <p className="foryou__lead">{lead}</p>}
+                </div>
+                <button
+                  type="button"
+                  data-dismiss=""
+                  aria-label={`Not interested in ${displayTitle(item.title)}`}
+                  onClick={() => {
+                    dismiss(item, index);
+                  }}
+                  className="foryou__dismiss"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    className="size-3.5 fill-none stroke-current"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  >
+                    <path d="m7 7 10 10M17 7 7 17" />
+                  </svg>
+                  Not interested
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
 

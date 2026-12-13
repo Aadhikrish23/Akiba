@@ -18,6 +18,8 @@ function useFormState() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Described | null>(null);
   const notice = useRef<HTMLDivElement>(null);
+  // A second click or Enter while the first is still being answered is ignored, not sent again.
+  const inFlight = useRef(false);
 
   useEffect(() => {
     // A failed submit moves focus to the message, so it is read out and the fields are one Tab away.
@@ -33,6 +35,8 @@ function useFormState() {
       setProblem({ message, fields });
     },
     run: async (action: () => Promise<void>) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
       setBusy(true);
       setProblem(null);
       try {
@@ -40,6 +44,7 @@ function useFormState() {
       } catch (error) {
         setProblem(describeError(error));
       } finally {
+        inFlight.current = false;
         setBusy(false);
       }
     },
@@ -55,6 +60,22 @@ function ProblemNotice({ form }: { form: ReturnType<typeof useFormState> }) {
   );
 }
 
+/** The browser's IANA time zone, if it will say. */
+function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where to go after logging in: the page that was asked for, but only if it is a path inside Akiba. */
+function inAppPath(value: string | undefined): string {
+  if (value === undefined || !value.startsWith('/') || value.startsWith('//')) return '/';
+  if (value.includes('\\') || /^\/(login|register)(\/|\?|#|$)/.test(value)) return '/';
+  return value;
+}
+
 /** A signed-in visitor has nothing to do on these screens. */
 function useGate(): 'loading' | 'redirect' | 'ready' {
   const { state } = useAuth();
@@ -62,9 +83,13 @@ function useGate(): 'loading' | 'redirect' | 'ready' {
   return state.status === 'signed-in' ? 'redirect' : 'ready';
 }
 
-function Waiting({ title }: { title: string }) {
+/**
+ * The same frame while the session is being checked. Called as a function, not rendered as its own
+ * component, so that the frame (and the pictures moving in it) carries over to the form.
+ */
+function waiting(title: string, heading: string) {
   return (
-    <AuthLayout title={title}>
+    <AuthLayout title={title} heading={heading}>
       <p aria-busy="true" className="text-mute">
         Loading…
       </p>
@@ -73,9 +98,15 @@ function Waiting({ title }: { title: string }) {
 }
 
 /** Emailed links carry their token in the URL fragment so it never reaches a server log (T5). */
-function tokenFromHash(hash: string): string | null {
-  const match = /^#token=([^&\s]+)/.exec(hash);
-  return match?.[1] === undefined ? null : decodeURIComponent(match[1]);
+function tokenFromHash(hash: string, search = ''): string | null {
+  // `?token=` is accepted too, for a link that was copied or rewritten along the way.
+  const match = /^#token=([^&\s]+)/.exec(hash) ?? /[?&]token=([^&\s#]+)/.exec(search);
+  if (match?.[1] === undefined) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
 }
 
 export function LoginPage() {
@@ -87,10 +118,10 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
-  if (gate === 'loading') return <Waiting title="Log in" />;
-  if (gate === 'redirect') return <Navigate to="/" replace />;
+  if (gate === 'loading') return waiting('Log in', 'Welcome back');
+  const from = inAppPath((location.state as { from?: string } | null)?.from);
+  if (gate === 'redirect') return <Navigate to={from} replace />;
 
-  const from = (location.state as { from?: string } | null)?.from ?? '/';
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const parsed = loginRequestSchema.safeParse({ email, password });
@@ -108,6 +139,8 @@ export function LoginPage() {
   return (
     <AuthLayout
       title="Log in"
+      heading="Welcome back"
+      intro="Everything on your shelf is here."
       footer={
         <>
           <p>
@@ -149,7 +182,7 @@ export function LoginPage() {
           }}
           error={form.fields['password']}
         />
-        <div className="flex items-center justify-between gap-4">
+        <div className="grid justify-items-start gap-4">
           <Button type="submit" variant="primary" busy={form.busy}>
             Log in
           </Button>
@@ -171,7 +204,7 @@ export function RegisterPage() {
   const [password, setPassword] = useState('');
   const [sentTo, setSentTo] = useState<string | null>(null);
 
-  if (gate === 'loading') return <Waiting title="Create an account" />;
+  if (gate === 'loading') return waiting('Create an account', 'Episode one');
   if (gate === 'redirect') return <Navigate to="/" replace />;
 
   if (sentTo !== null) {
@@ -192,7 +225,12 @@ export function RegisterPage() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const parsed = registerRequestSchema.safeParse({ email, password, displayName });
+    const parsed = registerRequestSchema.safeParse({
+      email,
+      password,
+      displayName,
+      ...(browserTimeZone() === undefined ? {} : { timeZone: browserTimeZone() }),
+    });
     if (!parsed.success) {
       form.fail(describeIssues(parsed.error.issues));
       return;
@@ -206,7 +244,8 @@ export function RegisterPage() {
   return (
     <AuthLayout
       title="Create an account"
-      intro="Akiba is free. Your library is private unless you share it."
+      heading="Episode one"
+      intro="Your story starts here."
       footer={
         <p>
           Already have an account?{' '}
@@ -248,7 +287,7 @@ export function RegisterPage() {
           onChange={(e) => {
             setPassword(e.target.value);
           }}
-          hint="At least 10 characters. A few random words work well."
+          hint="At least 10 characters."
           error={form.fields['password']}
         />
         <div>
@@ -274,7 +313,7 @@ export function VerifyEmailPage() {
     // The link is single-use: never spend it twice (StrictMode runs effects twice in development).
     if (started.current) return;
     started.current = true;
-    const token = tokenFromHash(location.hash);
+    const token = tokenFromHash(location.hash, location.search);
     if (token === null) {
       setResult('no-token');
       return;
@@ -291,7 +330,7 @@ export function VerifyEmailPage() {
         setProblem(describeError(error));
         setResult('failed');
       });
-  }, [client, location.hash, location.pathname, refresh]);
+  }, [client, location.hash, location.search, location.pathname, refresh]);
 
   const home = state.status === 'signed-in';
   return (
@@ -364,7 +403,7 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AuthLayout title="Reset your password" intro="Enter your email and we will send you a link.">
+    <AuthLayout title="Reset your password">
       <form onSubmit={submit} noValidate className="grid gap-5">
         <ProblemNotice form={form} />
         <Field
@@ -396,7 +435,7 @@ export function ResetPasswordPage() {
   const location = useLocation();
   const form = useFormState();
   // Read once and kept in state: the fragment is removed from the address bar below.
-  const [token] = useState(() => tokenFromHash(location.hash));
+  const [token] = useState(() => tokenFromHash(location.hash, location.search));
   const [newPassword, setNewPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [done, setDone] = useState(false);

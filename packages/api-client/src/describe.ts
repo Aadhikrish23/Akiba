@@ -1,4 +1,4 @@
-import { ApiError, NetworkError } from './errors.js';
+import { ApiError, NetworkError, NotSignedInError } from './errors.js';
 
 /**
  * Plain-language wording for failed requests, shared by every client (doc 08 §8).
@@ -18,6 +18,9 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   currentPassword: 'Current password',
 };
 
+/** The wording for a session that could not be renewed. */
+export const SESSION_ENDED = 'Your session ended. Log in again to continue.';
+
 export function fieldLabel(path: string): string {
   return FIELD_LABELS[path] ?? path;
 }
@@ -33,6 +36,10 @@ export function describeError(error: unknown): Described {
       for (const item of error.errors)
         fields[item.path] ??= `${fieldLabel(item.path)} ${item.message}`;
       return { message: 'Check the highlighted fields.', fields };
+    }
+    // The request itself was too big for the server to read (a huge address or header, a big body).
+    if (error.status === 431 || error.status === 414 || error.status === 413) {
+      return { message: 'That is too long. Shorten it and try again.', fields: {} };
     }
     switch (error.code) {
       case 'INVALID_CREDENTIALS':
@@ -55,6 +62,7 @@ export function describeError(error: unknown): Described {
         };
       }
       default:
+        if (error.status === 401) return { message: SESSION_ENDED, fields: {} };
         if (error.status >= 500) {
           return {
             message: 'Something went wrong on our side. Try again in a moment.',
@@ -64,6 +72,7 @@ export function describeError(error: unknown): Described {
         return { message: 'That did not work. Check what you entered and try again.', fields: {} };
     }
   }
+  if (error instanceof NotSignedInError) return { message: SESSION_ENDED, fields: {} };
   if (error instanceof NetworkError) {
     return {
       message: 'Cannot reach the server. Check your connection and try again.',

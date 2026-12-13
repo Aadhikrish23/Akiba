@@ -117,3 +117,30 @@ export async function loadCandidates(
     sequelOf: [...(sequelOf.get(row.id) ?? [])].sort(),
   }));
 }
+
+/** Of these titles, the ones that follow on from a show the user has not finished. */
+export async function unstartedSequels(
+  db: DbClient,
+  titleIds: readonly string[],
+  finishedIds: readonly string[],
+): Promise<Set<string>> {
+  const [after, before] = await Promise.all([
+    db.titleRelation.findMany({
+      where: {
+        toTitleId: { in: [...titleIds] },
+        relationType: 'sequel',
+        fromTitleId: { notIn: [...finishedIds] },
+      },
+      select: { toTitleId: true },
+    }),
+    db.titleRelation.findMany({
+      where: {
+        fromTitleId: { in: [...titleIds] },
+        relationType: 'prequel',
+        toTitleId: { notIn: [...finishedIds] },
+      },
+      select: { fromTitleId: true },
+    }),
+  ]);
+  return new Set([...after.map((r) => r.toTitleId), ...before.map((r) => r.fromTitleId)]);
+}

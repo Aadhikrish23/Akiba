@@ -1,4 +1,5 @@
 import type {
+  DismissEpisodeRequest,
   InboxListResponse,
   InboxQuery,
   Notification,
@@ -17,6 +18,8 @@ export interface InboxService {
   list(userId: string, query: InboxQuery): Promise<InboxListResponse>;
   unreadCount(userId: string): Promise<UnreadCountResponse>;
   markRead(userId: string, notificationId: string): Promise<NotificationResponse>;
+  markUnread(userId: string, notificationId: string): Promise<NotificationResponse>;
+  dismissEpisode(userId: string, request: DismissEpisodeRequest): Promise<NotificationResponse>;
   markAllRead(userId: string): Promise<ReadAllResponse>;
   remove(userId: string, notificationId: string): Promise<void>;
 }
@@ -123,6 +126,62 @@ export function createInboxService(options: {
     return { data: toNotification(await own(userId, id)) };
   }
 
+  async function markUnread(userId: string, id: string): Promise<NotificationResponse> {
+    const row = await own(userId, id);
+    if (row.readAt !== null) {
+      await db.notification.updateMany({
+        where: { id: row.id, userId, readAt: { not: null } },
+        data: { readAt: null },
+      });
+    }
+    return { data: toNotification(await own(userId, id)) };
+  }
+
+  /**
+   * Clears an aired episode for a title on the caller's shelf: the notification for it is made
+   * (read) if the alert never was, or marked read if it was waiting. The same row every device
+   * lists, so the card, the badge and "Show read" agree everywhere.
+   */
+  async function dismissEpisode(
+    userId: string,
+    request: DismissEpisodeRequest,
+  ): Promise<NotificationResponse> {
+    const adult = await adultFor(userId);
+    const episode = await db.airingEpisode.findFirst({
+      where: {
+        titleId: request.titleId,
+        episodeNumber: request.episode,
+        ...(adult ? {} : { title: { isAdult: false } }),
+      },
+      select: { id: true, airsAt: true },
+    });
+    const followed = await db.libraryEntry.findFirst({
+      where: { userId, titleId: request.titleId, removedAt: null },
+      select: { id: true },
+    });
+    // One answer for an unknown episode and for a title that is not the caller's.
+    if (episode === null || followed === null) throw notFound();
+    const stamp = now();
+    const row = await db.notification.upsert({
+      where: { userId_episodeId: { userId, episodeId: episode.id } },
+      create: {
+        userId,
+        kind: 'episode_aired',
+        titleId: request.titleId,
+        episodeId: episode.id,
+        createdAt: episode.airsAt,
+        readAt: stamp,
+      },
+      update: {},
+      select: { id: true },
+    });
+    await db.notification.updateMany({
+      where: { id: row.id, userId, readAt: null },
+      data: { readAt: stamp },
+    });
+    return { data: toNotification(await own(userId, row.id)) };
+  }
+
   async function markAllRead(userId: string): Promise<ReadAllResponse> {
     // Only what the list and the count show: hidden adult notifications stay unread.
     const adult = await adultFor(userId);
@@ -139,5 +198,5 @@ export function createInboxService(options: {
     if (result.count === 0) throw notFound();
   }
 
-  return { list, unreadCount, markRead, markAllRead, remove };
+  return { list, unreadCount, markRead, markUnread, dismissEpisode, markAllRead, remove };
 }

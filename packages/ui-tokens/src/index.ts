@@ -98,8 +98,8 @@ export const fontFamily = {
   hand: '"Yomogi", "Zen Kaku Gothic New", cursive',
 } as const;
 
-/** Type scale in px (doc 08 §2: 11 / 13 / 15 / 18 / 24 / 32), rem-based on the web. */
-export const typeScalePx = { xs: 11, sm: 13, base: 15, lg: 18, xl: 24, '2xl': 32 } as const;
+/** Type scale in px (doc 08 §2: 13 / 14 / 15 / 18 / 24 / 32), rem-based on the web. */
+export const typeScalePx = { xs: 13, sm: 14, base: 15, lg: 18, xl: 24, '2xl': 32 } as const;
 
 export type TypeStep = keyof typeof typeScalePx;
 

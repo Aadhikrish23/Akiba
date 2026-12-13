@@ -5,6 +5,7 @@ import {
   NetworkError,
   NotSignedInError,
   createApiClient,
+  describeError,
   type ApiClientOptions,
   type AuthEvent,
   type RefreshTokenStorage,
@@ -385,14 +386,35 @@ describe('@akiba/api-client: web session', () => {
     expect(events).toEqual(['signed-in']);
   });
 
-  it('clears the local session on logout even when the server cannot be reached', async () => {
-    const { client, events } = setup((request) => {
-      if (request.url.endsWith('/auth/login'))
-        return json(200, { ...tokens('access-1'), user: USER });
-      throw new TypeError('offline');
-    });
+  it('keeps the session, and says so, when logout cannot reach the server', async () => {
+    const { client, events } = setup(
+      (request) => {
+        if (request.url.endsWith('/auth/login'))
+          return json(200, { ...tokens('access-1'), user: USER });
+        throw new TypeError('offline');
+      },
+      { logoutRetryDelayMs: 0 },
+    );
     await client.auth.login({ email: USER.email, password: 'correct horse battery' });
     await expect(client.auth.logout()).rejects.toBeInstanceOf(NetworkError);
+    expect(client.isSignedIn()).toBe(true);
+    expect(events).toEqual(['signed-in']);
+  });
+
+  it('retries logout after a 429 and then signs out', async () => {
+    let tries = 0;
+    const { client, events } = setup(
+      (request) => {
+        if (request.url.endsWith('/auth/login'))
+          return json(200, { ...tokens('access-1'), user: USER });
+        tries += 1;
+        return tries < 3 ? problem(429, 'RATE_LIMITED') : new Response(null, { status: 204 });
+      },
+      { logoutRetryDelayMs: 0 },
+    );
+    await client.auth.login({ email: USER.email, password: 'correct horse battery' });
+    await client.auth.logout();
+    expect(tries).toBe(3);
     expect(client.isSignedIn()).toBe(false);
     expect(events).toEqual(['signed-in', 'signed-out']);
   });
@@ -1204,5 +1226,17 @@ describe('@akiba/api-client: AI (consent, status, For you)', () => {
     await expect(client.ai.deleteConversation(CONVERSATION_ID)).resolves.toBeUndefined();
     expect(calls.at(-1)).toMatchObject({ method: 'DELETE' });
     expect(calls.at(-1)?.url).toContain(`/ai/conversations/${CONVERSATION_ID}`);
+  });
+});
+
+describe('@akiba/api-client: describeError', () => {
+  it('says a request that was too big for the server is too long', () => {
+    const error = new ApiError({
+      status: 431,
+      code: 'UNEXPECTED_RESPONSE',
+      title: 'Request Header Fields Too Large',
+      detail: '',
+    });
+    expect(describeError(error).message).toBe('That is too long. Shorten it and try again.');
   });
 });

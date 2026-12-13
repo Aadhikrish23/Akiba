@@ -3,13 +3,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { api, setAniList, signedIn } from './helpers';
 
 /**
- * Home's arrangeable tickets, in real Chrome against the built app, the built API and a real
- * database: a drag with the pointer (the part jsdom cannot do), "Make featured" from the keyboard,
- * and that the arrangement is the account's, not the page's.
+ * Home's cinema board, in real Chrome against the built app, the built API and a real database:
+ * choosing the big ticket from the rail by mouse or keyboard, the wheel scrolling the rail sideways,
+ * dragging a number on the ticket, and that all of it is the account's, not the page's.
  */
 
-// Tall enough for the big ticket and the small ones at once: the pointer must reach both.
-test.use({ viewport: { width: 1280, height: 1500 } });
+test.use({ viewport: { width: 1280, height: 1000 } });
 
 test.beforeEach(async () => {
   await setAniList('ok');
@@ -33,32 +32,13 @@ async function watching(page: Page, label: string, count: number): Promise<strin
   return names.reverse();
 }
 
-/** The titles on Home in board order. */
-const board = (page: Page) => page.locator('article h3');
+/** The titles on Home in board order: the rail, whose first ticket is the big one. */
+const board = (page: Page) => page.locator('.cine-rail .mini__name');
 const titles = async (page: Page): Promise<string[]> =>
   (await board(page).allTextContents()).map((text) => text.trim());
-
-const grip = (page: Page, name: string) =>
-  page.getByRole('button', { name: `Drag ${name} to rearrange` });
-
-/** Drag by the grip with a real pointer, in steps so the sensors and collisions see a drag. */
-async function drag(
-  page: Page,
-  from: string,
-  to: { x: number; y: number },
-  options: { hold?: () => Promise<void> } = {},
-): Promise<void> {
-  await grip(page, from).scrollIntoViewIfNeeded();
-  const box = await grip(page, from).boundingBox();
-  expect(box, `the grip of ${from} is on screen`).not.toBeNull();
-  const start = { x: box!.x + box!.width / 2, y: box!.y + box!.height / 2 };
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(start.x + 12, start.y - 12, { steps: 4 });
-  await page.mouse.move(to.x, to.y, { steps: 18 });
-  if (options.hold !== undefined) await options.hold();
-  await page.mouse.up();
-}
+const featured = (page: Page) => page.locator('article[aria-label^="Now showing:"] h3');
+const mini = (page: Page, name: string) =>
+  page.locator('.cine-rail li', { has: page.locator('.mini__name', { hasText: name }) });
 
 const centre = async (page: Page, locator: ReturnType<Page['locator']>) => {
   const box = await locator.boundingBox();
@@ -79,66 +59,48 @@ const orderRequests = (page: Page) => {
   return seen;
 };
 
-test('dragging a small ticket onto the big one makes it the featured ticket, and the account remembers', async ({
+test('clicking a small ticket makes it the big ticket, and the account remembers', async ({
   page,
 }) => {
-  const names = await watching(page, 'home-drag', 4);
+  const names = await watching(page, 'home-click', 4);
   const requests = orderRequests(page);
   await page.goto('/');
   await expect(board(page)).toHaveCount(4);
   expect(await titles(page)).toEqual(names);
-  const [first, second, , fourth] = names as [string, string, string, string];
-
-  const hero = page.locator('[data-featured="true"]');
-  await drag(page, fourth, await centre(page, hero), {
-    hold: async () => {
-      // Over the featured spot the dashed target says what dropping does.
-      await expect(page.getByTestId('feature-drop')).toBeVisible();
-      await expect(page.getByTestId('feature-drop')).toHaveText(
-        'Drop here to make it the featured ticket',
-      );
-    },
-  });
-
-  await expect(page.locator('[data-featured="true"] h3')).toHaveText(fourth);
-  // The old featured one takes the first small spot.
-  expect(await titles(page)).toEqual([fourth, first, second, names[2]!]);
-  await expect(
-    page.getByRole('status').filter({ hasText: 'is now the featured ticket' }),
-  ).toHaveText(`${fourth} is now the featured ticket.`);
-  await expect(page.getByTestId('feature-drop')).toHaveCount(0);
-
-  // One request for the whole drag, and it is on the server: another visit shows the same board.
-  await expect.poll(() => requests.length).toBe(1);
-  expect(requests[0]?.method).toBe('PUT');
-  expect(requests[0]?.body.entryIds).toHaveLength(4);
-  await page.reload();
-  await expect(board(page)).toHaveCount(4);
-  expect(await titles(page)).toEqual([fourth, first, second, names[2]!]);
-  expect(requests).toHaveLength(1);
-});
-
-test('dragging among the small tickets reorders them and leaves the featured one alone', async ({
-  page,
-}) => {
-  const names = await watching(page, 'home-reorder', 4);
-  const requests = orderRequests(page);
-  await page.goto('/');
-  await expect(board(page)).toHaveCount(4);
   const [first, second, third, fourth] = names as [string, string, string, string];
 
-  // The last small ticket onto the first small one.
-  const target = page.locator('article', { has: page.getByRole('heading', { name: second }) });
-  await drag(page, fourth, await centre(page, target));
+  await mini(page, fourth).locator('[data-mini]').click();
 
-  await expect.poll(() => titles(page)).toEqual([first, fourth, second, third]);
-  await expect(page.locator('[data-featured="true"] h3')).toHaveText(first);
+  await expect(featured(page)).toHaveText(fourth);
+  await expect.poll(() => titles(page)).toEqual([fourth, first, second, third]);
   await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0]?.method).toBe('PUT');
   await page.reload();
-  await expect.poll(() => titles(page)).toEqual([first, fourth, second, third]);
+  await expect(board(page)).toHaveCount(4);
+  expect(await titles(page)).toEqual([fourth, first, second, third]);
 });
 
-test('Make featured works from the keyboard alone, announces itself and is remembered', async ({
+test('the mouse wheel over the rail scrolls it sideways, not the page', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 1000 });
+  await watching(page, 'home-wheel', 4);
+  await page.goto('/');
+  await expect(board(page)).toHaveCount(4);
+  const rail = page.locator('.cine-rail');
+  // The rail starts low on the first screen, under the tab bar: bring it to the middle first.
+  await rail.evaluate((el) => {
+    el.scrollIntoView({ block: 'center' });
+  });
+  const at = await centre(page, rail);
+  await page.mouse.move(at.x, at.y);
+  const pageBefore = await page.evaluate(() => window.scrollY);
+  await page.mouse.wheel(0, 300);
+  await expect.poll(() => rail.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
+  expect(await page.evaluate(() => window.scrollY)).toBe(pageBefore);
+  // No drag grips, and the rail does not move by itself.
+  await expect(page.getByRole('button', { name: /^Drag / })).toHaveCount(0);
+});
+
+test('pressing a small ticket from the keyboard makes it the big one, says so and is remembered', async ({
   page,
 }) => {
   const names = await watching(page, 'home-keys', 3);
@@ -147,20 +109,19 @@ test('Make featured works from the keyboard alone, announces itself and is remem
   await expect(board(page)).toHaveCount(3);
   const [first, second, third] = names as [string, string, string];
 
-  const button = page.getByRole('button', { name: `Make featured: ${third}` });
-  await button.focus();
+  await page.getByRole('button', { name: `Make featured: ${third}` }).focus();
   await page.keyboard.press('Enter');
 
   await expect.poll(() => titles(page)).toEqual([third, first, second]);
+  await expect(featured(page)).toHaveText(third);
   await expect(page.getByRole('status').filter({ hasText: 'featured ticket' }).last()).toHaveText(
     `${third} is now the featured ticket.`,
   );
-  // The keyboard user's place is kept: focus is on the new big ticket's grip.
-  await expect(grip(page, third)).toBeFocused();
-  // It is the big ticket now, so it has no Make featured button.
-  await expect(page.getByRole('button', { name: `Make featured: ${third}` })).toHaveCount(0);
+  // The keyboard user's place is kept: focus stays on that small ticket, now the one showing.
+  await expect(
+    page.getByRole('button', { name: new RegExp(`${third}\\s*, now showing`) }),
+  ).toBeFocused();
 
-  // The save goes out a moment after the change; a reload before it would lose it.
   await expect.poll(() => requests.length).toBe(1);
   await expect
     .poll(async () => {
@@ -171,25 +132,29 @@ test('Make featured works from the keyboard alone, announces itself and is remem
     .toEqual([third, first, second]);
 });
 
-test('a keyboard drag moves a small ticket, with a spoken position', async ({ page }) => {
-  const names = await watching(page, 'home-kbd-drag', 4);
+test('dragging the Watched number up sets the count in one save, and it stays', async ({
+  page,
+}) => {
+  const names = await watching(page, 'home-dial', 1);
+  const saves: unknown[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/progress')) saves.push(request.postDataJSON());
+  });
   await page.goto('/');
-  await expect(board(page)).toHaveCount(4);
-  const [first, second, third, fourth] = names as [string, string, string, string];
-
-  await grip(page, third).focus();
-  await page.keyboard.press('Space');
-  // The keyboard sensor starts listening for the arrow keys a moment after it picks the ticket up.
-  await expect(page.getByText(`Picked up ${third}`)).toBeAttached();
-  await page.waitForTimeout(200);
-  await page.keyboard.press('ArrowLeft');
-  await page.waitForTimeout(250);
-  await page.keyboard.press('Space');
-
-  await expect.poll(() => titles(page)).toEqual([first, third, second, fourth]);
+  const dial = page.getByRole('spinbutton', { name: `Episodes watched of ${names[0]!}` });
+  await expect(dial).toHaveAttribute('aria-valuenow', '0');
+  const at = await centre(page, dial);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  // Three steps of 14 px up.
+  await page.mouse.move(at.x, at.y - 44, { steps: 12 });
+  await page.mouse.up();
+  await expect(dial).toHaveAttribute('aria-valuenow', '3');
+  await expect.poll(() => saves).toEqual([{ set: 3 }]);
+  await page.reload();
   await expect(
-    page.getByRole('status').filter({ hasText: `Moved ${third} to position 2 of 4` }),
-  ).toHaveCount(1);
+    page.getByRole('spinbutton', { name: `Episodes watched of ${names[0]!}` }),
+  ).toHaveAttribute('aria-valuenow', '3');
 });
 
 test('an arrangement that cannot be saved springs back with a calm message', async ({ page }) => {
@@ -216,11 +181,9 @@ test('an arrangement that cannot be saved springs back with a calm message', asy
 });
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`accessibility (WCAG 2.2 AA, ${scheme}): Home with the arrangement controls, and mid-drag`, async ({
-    page,
-  }) => {
+  test(`accessibility (WCAG 2.2 AA, ${scheme}): Home, and the account panel`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    const names = await watching(page, `home-axe-${scheme}`, 3);
+    await watching(page, `home-axe-${scheme}`, 3);
     await page.goto('/');
     await expect(board(page)).toHaveCount(3);
 
@@ -238,17 +201,10 @@ for (const scheme of ['light', 'dark'] as const) {
         ),
       ).toEqual([]);
     };
-    await check('/ (home, arrangeable)');
+    await check('/ (home)');
 
-    // And in the middle of a drag, with the dashed target showing.
-    const box = await grip(page, names[2]!).boundingBox();
-    const hero = await centre(page, page.locator('[data-featured="true"]'));
-    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(hero.x, hero.y, { steps: 20 });
-    await expect(page.getByTestId('feature-drop')).toBeVisible();
-    await check('/ (home, dragging)');
-    await page.keyboard.press('Escape');
-    await page.mouse.up();
+    await page.getByRole('button', { name: /^Account: / }).click();
+    await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
+    await check('/ (home, account panel open)');
   });
 }
