@@ -213,6 +213,45 @@ describe('Home: the cinema board', () => {
     expect(board()).toEqual(['Show 1', 'Show 2', 'Show 3']);
   });
 
+  it('swapping tickets still saves after the big show was completed from its ticket', async () => {
+    const app = renderApp({
+      route: '/',
+      handler: async (call) => {
+        if (call.path.endsWith('/progress'))
+          return json(200, {
+            data: {
+              ...entry(1, { homeRank: 0, progress: 12, status: 'completed' }),
+              review: null,
+              notes: null,
+              runs: [],
+            },
+            suggestComplete: false,
+          });
+        // The real server refuses a pin on anything that is not Watching.
+        return serve(
+          [entry(1, { homeRank: 0, progress: 11 }), entry(2, { homeRank: 1 }), entry(3)],
+          (order) =>
+            (order.body as { entryIds: string[] }).entryIds.includes(id(1))
+              ? problem(422, 'VALIDATION_ERROR')
+              : json(200, { data: { entryIds: (order.body as { entryIds: string[] }).entryIds } }),
+        )(call);
+      },
+    });
+    await ready();
+    await app.user.click(screen.getByRole('button', { name: '+1 episode of Show 1' }));
+    await waitFor(() => {
+      expect(app.to('/progress')).toHaveLength(1);
+    });
+    await app.user.click(screen.getByRole('button', { name: /^Make featured: ?Show 2\b/ }));
+    await waitFor(() => {
+      expect(app.to('/home-order')).toHaveLength(1);
+    });
+    expect(app.to('/home-order')[0]?.body).toEqual({ entryIds: [id(2)] });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(featuredTitle()).toBe('Show 2');
+  });
+
   it('a +1 still on its way when you switch shows lands on that show’s small ticket', async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
