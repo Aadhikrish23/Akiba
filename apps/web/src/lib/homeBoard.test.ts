@@ -2,7 +2,8 @@ import { HOME_MAX_PINS, HOME_RECENT, type LibraryEntry } from '@akiba/shared';
 import { describe, expect, it } from 'vitest';
 import { boardFrom, makeFeatured, moveItem, pinsAfter, placeMessage, withRanks } from './homeBoard';
 
-const e = (id: string, homeRank: number | null = null) => ({ id, homeRank }) as LibraryEntry;
+const e = (id: string, homeRank: number | null = null, status = 'watching') =>
+  ({ id, homeRank, status }) as LibraryEntry;
 const ids = (list: readonly LibraryEntry[]) => list.map((entry) => entry.id);
 
 describe('Home board arithmetic', () => {
@@ -38,6 +39,19 @@ describe('Home board arithmetic', () => {
     expect(pinsAfter(before, moveItem(before, 1, 0))).toEqual(['b', 'a', 'c']);
     const many = Array.from({ length: HOME_MAX_PINS + 6 }, (_, i) => e(`s${i}`));
     expect(pinsAfter(many, makeFeatured(many, `s${many.length - 1}`))).toHaveLength(HOME_MAX_PINS);
+  });
+
+  it('never pins a show that is no longer Watching, though it stays on the board', () => {
+    // "a" was completed from its ticket and is still the featured one on screen.
+    const before = [e('a', 0, 'completed'), e('b', 1), e('c', 2), e('d')];
+    const pins = pinsAfter(before, makeFeatured(before, 'b'));
+    expect(pins).toEqual(['b', 'c']);
+    expect(withRanks(makeFeatured(before, 'b'), pins).map((entry) => entry.homeRank)).toEqual([
+      0,
+      null,
+      1,
+      null,
+    ]);
   });
 
   it('withRanks numbers the pins and clears the rest', () => {

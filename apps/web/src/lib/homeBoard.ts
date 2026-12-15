@@ -35,7 +35,9 @@ export function makeFeatured(order: readonly LibraryEntry[], entryId: string): L
 /**
  * The order to store for a rearranged board: a prefix of it. Shows after the last place that
  * changed keep following recent activity, as they did before, unless they were already pinned.
- * Never more than `HOME_MAX_PINS`. Empty when nothing moved.
+ * Never more than `HOME_MAX_PINS`. Empty when nothing moved. A show that is no longer Watching (just
+ * completed from its ticket, say) can stay on screen but is never pinned: the server only accepts
+ * Watching shows, and one stray entry would make it refuse the whole arrangement.
  */
 export function pinsAfter(
   before: readonly LibraryEntry[],
@@ -47,7 +49,10 @@ export function pinsAfter(
   });
   if (changedTo === 0) return [];
   const pinned = before.filter((entry) => entry.homeRank !== null).length;
-  return after.slice(0, Math.min(HOME_MAX_PINS, Math.max(changedTo, pinned))).map((e) => e.id);
+  return after
+    .slice(0, Math.min(HOME_MAX_PINS, Math.max(changedTo, pinned)))
+    .filter((entry) => entry.status === 'watching')
+    .map((entry) => entry.id);
 }
 
 /** The board as it will stand once `pins` are saved: ranks follow the pin list, the rest are null. */
