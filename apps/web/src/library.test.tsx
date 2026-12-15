@@ -178,7 +178,10 @@ describe('Home: continue watching (doc 08 key flow 1)', () => {
       await typeIn(app, '9{Escape}');
       expect(watched().ariaValueNow).toBe('3');
       expect(app.to('/progress')).toHaveLength(0);
-      expect(document.activeElement).toBe(watched());
+      // Focus returns on the next animation frame, so wait for it.
+      await waitFor(() => {
+        expect(document.activeElement).toBe(watched());
+      });
     });
 
     it('only digits go in the box', async () => {
