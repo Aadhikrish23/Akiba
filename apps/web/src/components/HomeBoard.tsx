@@ -75,10 +75,13 @@ function MiniTicket({
 export function HomeBoard({
   entries,
   greeting,
+  onEntrySaved,
 }: {
   entries: readonly LibraryEntry[];
   /** "Welcome back, Aya": the line above the ticket. */
   greeting: string;
+  /** Told after every change that was saved from the big ticket, for the rest of Home to follow. */
+  onEntrySaved?: (updated: LibraryEntryDetail) => void;
 }) {
   const { client } = useAuth();
   const reduced = useMediaQuery('(prefers-reduced-motion: reduce)');
@@ -222,22 +225,26 @@ export function HomeBoard({
   };
 
   /** A change saved from the big ticket (+1, a typed count, a new episode total) shows on the rail too. */
-  const onSaved = useCallback((updated: LibraryEntryDetail) => {
-    const merge = (list: LibraryEntry[]) =>
-      list.map((entry) =>
-        entry.id === updated.id
-          ? {
-              ...entry,
-              progress: updated.progress,
-              status: updated.status,
-              effectiveTotal: updated.effectiveTotal,
-              totalOverridden: updated.totalOverridden,
-            }
-          : entry,
-      );
-    confirmed.current = merge(confirmed.current);
-    setOrder(merge);
-  }, []);
+  const onSaved = useCallback(
+    (updated: LibraryEntryDetail) => {
+      const merge = (list: LibraryEntry[]) =>
+        list.map((entry) =>
+          entry.id === updated.id
+            ? {
+                ...entry,
+                progress: updated.progress,
+                status: updated.status,
+                effectiveTotal: updated.effectiveTotal,
+                totalOverridden: updated.totalOverridden,
+              }
+            : entry,
+        );
+      confirmed.current = merge(confirmed.current);
+      setOrder(merge);
+      onEntrySaved?.(updated);
+    },
+    [onEntrySaved],
+  );
 
   useWheelSideways(grid, reduced);
 

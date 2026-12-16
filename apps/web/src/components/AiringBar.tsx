@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import {
   DAY_NAMES,
@@ -31,13 +31,23 @@ function AiringRail({ children }: { children: ReactNode }) {
   );
 }
 
+/** A show's count as just saved elsewhere on the page; each save is a new object. */
+export interface SavedProgress {
+  readonly entryId: string;
+  readonly progress: number;
+}
+
 /**
  * Home's one line of "what airs for me this week": every episode of your shows this week that you
  * have not watched yet, in airing order. One that has aired and is your next episode has a +1; the
  * full week is the Schedule screen and aired notices live in the Inbox.
  */
-export function AiringBar() {
+export function AiringBar({ saved = null }: { saved?: SavedProgress | null }) {
   const { load, monday, zone, progressOf, setEntryProgress, retry } = useWeekSchedule(0);
+  // A count changed elsewhere on Home (the big ticket) is the count here too.
+  useEffect(() => {
+    if (saved !== null) setEntryProgress(saved.entryId, saved.progress);
+  }, [saved, setEntryProgress]);
   const { log, error, announce } = useLogEpisode((slot) => progressOf(slot), setEntryProgress);
   // While it loads its room is kept, so the sections under it do not jump when it arrives.
   if (load.phase === 'loading') return <div className="airbar airbar--wait" aria-hidden="true" />;
