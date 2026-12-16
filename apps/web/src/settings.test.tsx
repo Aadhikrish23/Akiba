@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   USER,
   json,
@@ -19,6 +19,21 @@ const echoProfile = (call: Call) =>
     : json(404, {});
 
 const tab = (name: string) => screen.findByRole('tab', { name });
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** Pretends the browser runs in `zone`, so the tests do not depend on the machine's own. */
+const browserIn = (zone: string) => {
+  // eslint-disable-next-line @typescript-eslint/unbound-method
+  const real = Intl.DateTimeFormat.prototype.resolvedOptions;
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+    this: Intl.DateTimeFormat,
+  ) {
+    return { ...real.call(this), timeZone: zone };
+  });
+};
 const pass = () => screen.getByRole('complementary', { name: 'Your pass' });
 
 describe('Settings: tabs', () => {
@@ -69,6 +84,7 @@ describe('Settings: tabs', () => {
 
 describe('Settings: pass', () => {
   it('shows the settings as they are, and follows them as they change', async () => {
+    browserIn('UTC');
     const app = renderApp({ route: '/settings', handler: signedInHandler({}, echoProfile) });
     const name = await screen.findByLabelText('Name');
     const card = pass();
@@ -150,6 +166,15 @@ describe('Settings: pass', () => {
 });
 
 describe('Settings: log out', () => {
+  it('has Log out as a secondary button in a Session row', async () => {
+    renderApp({ route: '/settings', handler: signedInHandler() });
+    const panel = await screen.findByRole('tabpanel', { name: 'You' });
+    const button = within(panel).getByRole('button', { name: 'Log out' });
+    expect(button.closest('.set-row')?.textContent).toContain('Session');
+    expect(button.className).toContain('rounded-full');
+    expect(button.className).toContain('border-rule');
+  });
+
   it('logs out from the You tab', async () => {
     const app = renderApp({
       route: '/settings',
@@ -243,6 +268,30 @@ describe('Settings: time zone', () => {
     renderApp({ route: '/settings', handler: signedInHandler({ timeZone: 'Mars/Olympus' }) });
     const select = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Time zone' });
     expect(select.value).toBe('Mars/Olympus');
+  });
+});
+
+describe('Settings: the zone in use', () => {
+  it('names the browser’s zone while the account is on the default', async () => {
+    browserIn('Asia/Calcutta');
+    renderApp({ route: '/settings', handler: signedInHandler({ timeZone: 'UTC' }) });
+    const select = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Time zone' });
+    const note = document.getElementById(select.getAttribute('aria-describedby') ?? '');
+    expect(note?.textContent).toBe(
+      'Using your browser’s zone, Asia/Calcutta. On air times follow it.',
+    );
+    expect(within(pass()).getByText('Asia/Calcutta')).toBeTruthy();
+    expect(within(pass()).queryByText('UTC')).toBeNull();
+    expect(select.value).toBe('UTC');
+  });
+
+  it('names the account’s zone once one is picked', async () => {
+    browserIn('Asia/Calcutta');
+    renderApp({ route: '/settings', handler: signedInHandler({ timeZone: 'Asia/Tokyo' }) });
+    const select = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Time zone' });
+    const note = document.getElementById(select.getAttribute('aria-describedby') ?? '');
+    expect(note?.textContent).toBe('Using Asia/Tokyo. On air times follow it.');
+    expect(within(pass()).getByText('Asia/Tokyo')).toBeTruthy();
   });
 });
 

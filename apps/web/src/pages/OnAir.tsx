@@ -921,6 +921,7 @@ function Waiting({
                       {!(read && keepsRecord) && (
                         <button
                           type="button"
+                          className="ep__remove"
                           aria-label={`Remove episode ${item.episode.number} of ${name} from Waiting`}
                           onClick={() => {
                             remove(item);

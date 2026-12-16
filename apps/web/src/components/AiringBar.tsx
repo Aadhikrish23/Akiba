@@ -77,9 +77,9 @@ export function AiringBar({ saved = null }: { saved?: SavedProgress | null }) {
     .slice(0, 10);
   if (open.length === 0) return null;
 
-  const when = (slot: PlacedSlot) => {
-    if (stateOf(slot, progressOf(slot), now) === 'aired') return 'Aired';
-    return `${slot.dayIndex === today ? 'Today' : DAY(slot.dayIndex)} ${clock(slot)}`;
+  const when = (slot: PlacedSlot): readonly string[] => {
+    if (stateOf(slot, progressOf(slot), now) === 'aired') return ['Aired'];
+    return [slot.dayIndex === today ? 'Today' : DAY(slot.dayIndex), clock(slot)];
   };
 
   return (
@@ -101,6 +101,7 @@ export function AiringBar({ saved = null }: { saved?: SavedProgress | null }) {
           const state = stateOf(slot, progress, now);
           const next = state === 'aired' && slot.episode === progress + 1;
           const name = displayTitle(slot.title);
+          const [day, time] = when(slot);
           return (
             <li
               key={`${slot.entryId}-${slot.episode}`}
@@ -117,21 +118,32 @@ export function AiringBar({ saved = null }: { saved?: SavedProgress | null }) {
                 <Link to={`/title/${slot.title.id}`} className="airbar__name" title={name}>
                   {name}
                 </Link>
-                <small>
-                  Ep {slot.episode} · {when(slot)}
-                </small>
               </span>
-              {next && (
-                <button
-                  type="button"
-                  className="airbar__plus"
-                  aria-label={`+1 episode of ${name}`}
-                  title={`Logs episode ${slot.episode}`}
-                  onClick={() => void log(slot)}
-                >
-                  +1
-                </button>
-              )}
+              {/* The stub reads "Ep 12 · Fri 19:30"; on screen the parts are stacked. */}
+              <span className="airbar__stub">
+                <small className="airbar__when">
+                  <b>Ep {slot.episode}</b>
+                  <span className="sr-only"> · </span>
+                  <span>{day}</span>
+                  {time !== undefined && (
+                    <>
+                      {' '}
+                      <span>{time}</span>
+                    </>
+                  )}
+                </small>
+                {next && (
+                  <button
+                    type="button"
+                    className="airbar__plus"
+                    aria-label={`+1 episode of ${name}`}
+                    title={`Logs episode ${slot.episode}`}
+                    onClick={() => void log(slot)}
+                  >
+                    +1
+                  </button>
+                )}
+              </span>
             </li>
           );
         })}

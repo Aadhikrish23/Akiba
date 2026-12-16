@@ -87,6 +87,14 @@ export function ShelfPanel({
     title.status === 'releasing' ? 'watching' : 'planned',
   );
   const [review, setReview] = useState('');
+  // The review the server last gave us. A draft that differs from it is the user's, and is kept.
+  const savedReview = useRef('');
+  const adoptReview = useCallback((value: LibraryEntryDetail | null) => {
+    const before = savedReview.current;
+    const next = value?.review ?? '';
+    savedReview.current = next;
+    setReview((draft) => (value === null || draft === before ? next : draft));
+  }, []);
   const [totalDraft, setTotalDraft] = useState('');
   const [editingTotal, setEditingTotal] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -133,7 +141,7 @@ export function ShelfPanel({
         .get(id)
         .then((value) => {
           setEntry(value);
-          setReview(value.review ?? '');
+          adoptReview(value);
         })
         .catch((caught: unknown) => {
           setError(describeError(caught).message);
@@ -142,7 +150,7 @@ export function ShelfPanel({
           setLoading(false);
         });
     },
-    [client],
+    [client, adoptReview],
   );
   useEffect(() => {
     if (title.libraryEntryId !== null) load(title.libraryEntryId);
@@ -155,7 +163,7 @@ export function ShelfPanel({
     try {
       const next = await action();
       setEntry(next);
-      if (next !== null) setReview(next.review ?? '');
+      adoptReview(next);
       return true;
     } catch (caught) {
       setError(describeError(caught).message);
@@ -248,19 +256,25 @@ export function ShelfPanel({
         <h2 id="shelf-heading" className="h-sub">
           On your shelf
         </h2>
-        {/* Below 960px everything but status, rating, favourite and progress folds away. */}
-        <button
+        {/* Everything but status, favourite, rating and progress folds away. */}
+        <Button
           type="button"
+          className="group"
           aria-expanded={moreOpen}
           aria-controls={moreId}
           onClick={() => {
             setMoreOpen((open) => !open);
           }}
-          className="group border-rule text-ink hover:bg-raised-2 focus-visible:outline-(--ring) inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 min-[960px]:hidden"
         >
-          More<span className="sr-only"> shelf options: review, alerts, episode count</span>
+          <span>
+            More
+            <span className="sr-only">
+              {' '}
+              shelf options: alerts, episode count, review, viewings, remove
+            </span>
+          </span>
           {CHEVRON}
-        </button>
+        </Button>
       </div>
       {error !== null && <Notice tone="error">{error}</Notice>}
 
@@ -272,7 +286,7 @@ export function ShelfPanel({
           options={ENTRY_STATUSES.map((value) => ({ value, label: ENTRY_LABEL[value] }))}
           onChange={(event) => void change({ status: event.target.value as EntryStatus })}
         />
-        <label className="border-rule hover:border-ink has-[:checked]:border-ink has-[:focus-visible]:outline-(--ring) relative inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-md border px-2.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 min-[560px]:px-3">
+        <label className="border-rule hover:border-ink has-[:checked]:border-ink has-[:focus-visible]:outline-(--ring) relative inline-flex h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-full border-[1.5px] px-2.5 font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 min-[560px]:px-4">
           <input
             type="checkbox"
             checked={favorite ?? entry.isFavorite}
@@ -330,7 +344,8 @@ export function ShelfPanel({
         </div>
       )}
 
-      <div id={moreId} className={`${moreOpen ? 'grid' : 'hidden'} gap-5 min-[960px]:grid`}>
+      {/* Stays mounted while folded, so a half-written review or episode count is still there. */}
+      <div id={moreId} hidden={!moreOpen} className="grid gap-5">
         {entry.status === 'watching' && (
           <Select
             label="Episode alerts for this title"
@@ -366,7 +381,6 @@ export function ShelfPanel({
           {!editingTotal ? (
             <div ref={editRow}>
               <Button
-                variant="subtle"
                 onClick={() => {
                   setTotalDraft(String(entry.effectiveTotal ?? ''));
                   setTotalProblem(null);
@@ -491,7 +505,7 @@ export function ShelfPanel({
           {!confirmRemove ? (
             <Button
               data-safe
-              variant="link"
+              variant="danger"
               onClick={() => {
                 setConfirmRemove(true);
               }}
@@ -511,7 +525,7 @@ export function ShelfPanel({
             >
               Remove this title? Your viewings are kept.
               <Button
-                variant="link"
+                variant="danger"
                 onClick={() =>
                   void run(async () => {
                     await client.library.remove(entry.id);

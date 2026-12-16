@@ -49,6 +49,7 @@ async function accountWithShelf(page: Page, label: string): Promise<string> {
   await page.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(page.getByRole('heading', { name: 'On your shelf' })).toBeVisible();
   await rate(page, 9);
+  await page.getByRole('button', { name: /^More/ }).click();
   await page.getByLabel('Your review (private)').fill('A private opinion nobody should see');
   await page.getByRole('button', { name: 'Save review' }).click();
   await expect(page.getByLabel('Your review (private)')).toHaveValue(

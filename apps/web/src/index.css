@@ -23,6 +23,22 @@
     background: var(--accent);
     color: var(--on-accent);
   }
+  /* The boundary of a form control: 3:1 or better on paper and on raised, in both schemes.
+     --rule is for decorative dividers only. */
+  :root {
+    --field-edge: oklch(62% 0.03 265);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --field-edge: oklch(55% 0.04 265);
+    }
+  }
+  :root[data-theme='light'] {
+    --field-edge: oklch(62% 0.03 265);
+  }
+  :root[data-theme='dark'] {
+    --field-edge: oklch(55% 0.04 265);
+  }
   /* One focus ring everywhere: --ring is the accent on paper and mint on the dark screens. */
   :root {
     --ring: var(--accent);
@@ -59,6 +75,14 @@
   }
 }
 
+@layer utilities {
+  /* Every input, select, textarea and select-like trigger that asks for the hairline gets the field
+     edge instead. No specificity beyond the utility it replaces, so hover and invalid still win. */
+  :where(input, select, textarea, .ui-field).border-rule {
+    border-color: var(--field-edge);
+  }
+}
+
 @layer components {
   /* ── Headings: Big Shoulders Display, upper case (doc 08 §2) ─────────────────────────── */
   .h-page,
@@ -72,10 +96,14 @@
     text-wrap: balance;
   }
   .h-page {
-    font-size: clamp(2.5rem, 7vw + 0.5rem, 5.25rem);
+    font-size: clamp(2.25rem, 4vw, 3.5rem);
     line-height: 0.92;
     letter-spacing: -0.005em;
     font-weight: 900;
+  }
+  /* Home keeps the big welcome; working pages take the smaller title above. */
+  .h-page--home {
+    font-size: clamp(2.5rem, 7vw + 0.5rem, 5.25rem);
   }
   .h-title {
     font-size: clamp(2.25rem, 5vw + 0.5rem, 3.5rem);
@@ -484,7 +512,7 @@
     width: 5.5rem;
     height: 44px;
     border-radius: 10px;
-    border: 1.5px solid var(--rule);
+    border: 1.5px solid var(--field-edge);
     background: var(--raised);
     color: var(--ink);
     font: 700 1.125rem var(--sans);
@@ -1500,238 +1528,6 @@
     font-size: 0.9375rem;
   }
 
-  /* ---- Schedule, month view: a calendar of small chips, and the chosen day beside it ---- */
-  .mgrid {
-    width: 100%;
-    table-layout: fixed;
-    border-collapse: separate;
-    border-spacing: 0;
-    border: 1.5px solid var(--rule);
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-  }
-  .mgrid th {
-    background: var(--raised);
-    color: var(--mute);
-    padding: 9px 10px;
-    text-align: left;
-    font-size: 0.8125rem;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    border-bottom: 1px solid var(--rule);
-    border-right: 1px solid var(--rule);
-  }
-  .mgrid td {
-    padding: 0;
-    vertical-align: top;
-    border-right: 1px solid var(--rule);
-    border-bottom: 1px solid var(--rule);
-  }
-  .mgrid tr > *:last-child {
-    border-right: 0;
-  }
-  .mgrid tbody tr:last-child > td {
-    border-bottom: 0;
-  }
-  .mday {
-    appearance: none;
-    display: grid;
-    align-content: start;
-    gap: 5px;
-    width: 100%;
-    min-height: 128px;
-    padding: 8px 8px 9px;
-    margin: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-  }
-  .mday:hover {
-    background: var(--raised);
-  }
-  .mday:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -2px;
-  }
-  .mday[aria-pressed='true'] {
-    background: var(--raised-2);
-    box-shadow: inset 0 0 0 2px var(--ink);
-  }
-  /* Days of the neighbouring months: quieter, but never faded (fading breaks text contrast). */
-  .mday--out .mday__num {
-    color: var(--mute);
-  }
-  .mday--out .mchip {
-    filter: grayscale(0.55);
-  }
-  .mday__num {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font: 800 1.375rem/1 var(--display);
-  }
-  .mday--today .mday__num span {
-    background: var(--ink);
-    color: var(--paper);
-    border-radius: 999px;
-    padding: 1px 9px 0;
-  }
-  .mday__wait {
-    width: 9px;
-    height: 9px;
-    border-radius: 50%;
-    background: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 25%, transparent);
-  }
-  .mday__chips {
-    display: grid;
-    gap: 4px;
-  }
-  .mchip {
-    --stock: #e4a128;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding-right: 7px;
-    overflow: hidden;
-    white-space: nowrap;
-    border-radius: 6px;
-    background: var(--stock);
-    color: var(--stub-ink);
-    font: 700 0.8125rem/1 var(--sans);
-  }
-  .mchip img {
-    width: 18px;
-    height: 24px;
-    flex: none;
-    object-fit: cover;
-    display: block;
-  }
-  .mchip em {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-style: normal;
-  }
-  .mchip--aired {
-    outline: 2px solid var(--ring);
-    outline-offset: 1px;
-  }
-  .mchip--seen {
-    background: color-mix(in oklab, var(--stock) 36%, var(--raised-2));
-    color: var(--ink);
-  }
-  .mchip--seen img {
-    filter: saturate(0.5) brightness(0.6);
-  }
-  .mchip--soon {
-    background: transparent;
-    color: var(--ink);
-    box-shadow: inset 0 0 0 1.5px var(--stock);
-  }
-  .mchip--soon img {
-    opacity: 0.55;
-  }
-  .mday__more {
-    padding-left: 2px;
-    color: var(--mute);
-    font-size: 0.8125rem;
-    font-weight: 700;
-  }
-  .mpanel {
-    position: sticky;
-    /* Clear of the fixed top bar (64 px) on wide screens. */
-    top: 82px;
-    background: var(--raised);
-    border: 1.5px solid var(--rule);
-    border-radius: var(--radius-lg);
-    padding: 18px 18px 20px;
-  }
-  @media (max-width: 1180px) {
-    .mpanel {
-      position: static;
-    }
-  }
-  /* On a phone the cells shrink to dots; the day opens below the grid. */
-  @media (max-width: 879px) {
-    .mgrid th {
-      padding: 7px 2px;
-      text-align: center;
-      font-size: 0.8125rem;
-      letter-spacing: 0.04em;
-    }
-    .mday {
-      min-height: 62px;
-      padding: 5px 3px 6px;
-      justify-items: center;
-      gap: 4px;
-    }
-    .mday__num {
-      font-size: 1.125rem;
-    }
-    .mday__wait {
-      display: none;
-    }
-    .mday__chips {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 3px;
-    }
-    .mchip {
-      width: 9px;
-      height: 9px;
-      padding: 0;
-      border-radius: 50%;
-    }
-    .mchip img,
-    .mchip em,
-    .mday__more {
-      display: none;
-    }
-    .mchip--aired {
-      outline-width: 1.5px;
-    }
-  }
-
-  /* Schedule: the weekday row stays put while the grid scrolls (overflow: clip keeps the rounded
-     corners without making the table a scroll container, which would break sticky), and today's
-     number pill takes no extra height, so today's chips sit level with the other days. */
-  .mgrid {
-    overflow: clip;
-  }
-  .mgrid th {
-    position: sticky;
-    top: 0;
-  }
-  @media (min-width: 880px) {
-    .mgrid th {
-      top: 64px;
-    }
-  }
-  .mgrid th {
-    z-index: 1;
-  }
-  .mday {
-    transition: background-color 150ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  .mday__num {
-    min-height: 25px;
-  }
-  .mday--today .mday__num span {
-    padding: 2px 9px 1px;
-  }
-  @media (max-width: 879px) {
-    .mday__num {
-      min-height: 21px;
-    }
-    .mday--today .mday__num span {
-      padding: 1px 7px 1px;
-    }
-  }
   .sched-swap {
     animation: ui-rise 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
@@ -2937,15 +2733,12 @@
     border-left: 2px dashed oklch(21% 0.045 265 / 0.35);
     font: 900 1.875rem/1 var(--display);
   }
-  /* What airs for you this week: the heading and its link in one row, the shows in one rail. */
+  /* What airs for you this week: the heading and its link on the page, then one rail of small cream
+     tickets (cover | show | stub), the same stock and perforation as the tickets above them. */
   .airbar {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
-    padding: 12px 16px 10px;
-    border-radius: 16px;
-    background: var(--raised);
-    box-shadow: inset 0 0 0 1px var(--rule);
   }
   .airbar__fail {
     margin: 0;
@@ -2955,7 +2748,7 @@
     justify-self: start;
   }
   .airbar--wait {
-    min-height: 152px;
+    min-height: 164px;
     visibility: hidden;
   }
   .airbar__head {
@@ -2967,9 +2760,10 @@
   .airbar__h {
     min-width: 0;
     margin: 0;
-    font: 900 1.375rem/1 var(--display);
+    font: 800 1.75rem/1 var(--display);
     text-transform: uppercase;
     letter-spacing: 0.02em;
+    text-wrap: balance;
   }
   .airbar__all {
     flex: none;
@@ -2980,81 +2774,141 @@
     text-decoration: underline;
     text-underline-offset: 4px;
   }
-  /* Bleeds to the panel's edges, so a cut-off card says there is more. Cards share the row while
-     they fit and keep their width once they do not. */
+  /* Bleeds into the page gutter, so a cut-off ticket says there is more. Tickets share the row
+     while they fit and keep their width once they do not. */
   .airbar__list {
     display: flex;
-    gap: 10px;
+    gap: 12px;
     min-width: 0;
-    margin: 0 -16px;
-    padding: 3px 16px 8px;
+    margin: 0 calc(-1 * var(--gutter));
+    padding: 4px var(--gutter) 12px;
     list-style: none;
     overflow-x: auto;
-    scroll-padding-inline: 16px;
+    scroll-padding-inline: var(--gutter);
     scroll-snap-type: x proximity;
     scrollbar-width: thin;
   }
   .airbar__ep {
+    /* A light surface in both schemes, so what is printed on it takes the light tokens. */
+    --ticket: oklch(95.5% 0.022 90);
+    --ticket-stub: var(--ticket);
+    --stub: 92px;
+    --ink: var(--ink-l);
+    --accent: var(--accent-l);
+    --on-accent: var(--on-accent-l);
+    --ring: var(--accent-l);
+    --ring-gap: var(--ticket);
     position: relative;
-    flex: 1 0 min(272px, 94%);
+    isolation: isolate;
+    flex: 1 0 min(304px, 94%);
     max-width: 360px;
     min-width: 0;
-    min-height: 76px;
+    min-height: 96px;
     display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 10px 8px 8px;
-    border-radius: 12px;
-    background: var(--raised-2);
+    align-items: stretch;
+    color: var(--ink);
+    filter: drop-shadow(0 1px 1px oklch(20% 0.04 265 / 0.18))
+      drop-shadow(0 4px 6px oklch(20% 0.04 265 / 0.14));
     scroll-snap-align: start;
+  }
+  /* The paper, with a notch punched at each end of the perforation. */
+  .airbar__ep::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 12px;
+    background: linear-gradient(
+      90deg,
+      var(--ticket) calc(100% - var(--stub)),
+      var(--ticket-stub) 0
+    );
+    mask:
+      radial-gradient(circle 8px at calc(100% - var(--stub)) 0, #0000 98%, #000) 0 0 / 100% 51%
+        no-repeat,
+      radial-gradient(circle 8px at calc(100% - var(--stub)) 100%, #0000 98%, #000) 0 100% / 100%
+        51% no-repeat;
+  }
+  /* Today's stub is printed on gold (and says "Today"). */
+  .airbar__ep[data-today='true'] {
+    --ticket-stub: oklch(91% 0.1 90);
   }
   .airbar__ep img,
   .airbar__dot {
     flex: none;
-    width: 44px;
-    height: 60px;
-    border-radius: 7px;
+    width: 64px;
+    height: auto;
+    min-height: 96px;
+    max-height: 104px;
+    border-radius: 12px 0 0 12px;
     object-fit: cover;
-    background: var(--rule);
+    background: oklch(21% 0.045 265);
+  }
+  .airbar__ep img {
+    height: 96px;
+    align-self: center;
   }
   .airbar__text {
     flex: 1;
     min-width: 0;
-    display: grid;
-    gap: 3px;
+    display: flex;
+    align-items: center;
+    padding: 10px 12px;
   }
   .airbar__name {
     font-weight: 700;
-    line-height: 1.2;
+    line-height: 1.25;
     overflow-wrap: anywhere;
     display: -webkit-box;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-  /* The whole card opens the show; +1 sits above that. */
+  /* The whole ticket opens the show; +1 sits above that. */
   .airbar__name::after {
     content: '';
     position: absolute;
     inset: 0;
+    z-index: 1;
     border-radius: 12px;
   }
   .airbar__name:hover {
     text-decoration: underline;
   }
-  .airbar__ep small {
-    color: var(--mute);
-    font-size: 0.875rem;
+  .airbar__stub {
+    position: relative;
+    flex: none;
+    width: var(--stub);
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 4px;
+    padding: 5px 8px;
+    text-align: center;
   }
-  .airbar__ep[data-today='true'] {
-    box-shadow: 0 0 0 2px var(--accent);
+  .airbar__stub::before {
+    content: '';
+    position: absolute;
+    left: -1px;
+    top: 12px;
+    bottom: 12px;
+    border-left: 2px dashed oklch(21% 0.045 265 / 0.35);
   }
-  .airbar__ep[data-aired='true'] small {
-    color: var(--ink);
+  .airbar__when {
+    display: grid;
+    justify-items: center;
+    line-height: 1.15;
+  }
+  .airbar__when b {
+    font: 900 1.25rem/1 var(--display);
+    text-transform: uppercase;
+  }
+  .airbar__ep[data-aired='true'] .airbar__when {
     font-weight: 700;
   }
   .airbar__plus {
     position: relative;
+    z-index: 2;
     flex: none;
     min-width: 44px;
     height: 44px;
@@ -3201,6 +3055,14 @@
       background: none;
       color: var(--ink);
       font-weight: 800;
+    }
+    /* A text decoration, so it takes no room. --ring is the accent, and mint over Home's screen. */
+    .shell-link[aria-current='page'] {
+      text-decoration-line: underline;
+      text-decoration-color: var(--ring);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 4px;
+      text-decoration-skip-ink: none;
     }
     /* Over Home's screen: no panel, a shade from the top, light text in both themes. */
     .shell-top[data-over='true'] {
@@ -3505,7 +3367,7 @@
   .seek-open {
     width: clamp(280px, 30vw, 460px);
     min-height: 46px;
-    border-color: color-mix(in oklab, var(--ink) 30%, var(--rule));
+    border-color: var(--field-edge);
     background: var(--raised);
     box-shadow: inset 0 1px 3px oklch(0% 0 0 / 0.12);
     cursor: text;
@@ -3997,7 +3859,7 @@
     display: flex;
     align-items: center;
     gap: 0.2em;
-    font: 900 clamp(3.5rem, 9vw, 7.5rem) / 0.85 var(--display);
+    font: 900 clamp(2.25rem, 4vw, 3.5rem) / 0.92 var(--display);
     text-transform: uppercase;
   }
   .onair__lamp {
@@ -5026,7 +4888,7 @@
     padding: 12px 0 4px;
   }
   .shelf-head__title {
-    font: 900 clamp(3.5rem, 9vw, 7.5rem) / 0.85 var(--display);
+    font: 900 clamp(2.25rem, 4vw, 3.5rem) / 0.92 var(--display);
     text-transform: uppercase;
   }
   .lens {
@@ -5840,7 +5702,7 @@
     width: min(300px, 100%);
     min-height: 44px;
     padding: 8px 12px;
-    border: 1px solid var(--rule);
+    border: 1px solid var(--field-edge);
     border-radius: 12px;
     background: var(--raised);
     color: var(--ink);
@@ -6111,50 +5973,6 @@
   }
 }
 
-/* The chat on a phone is exactly one screen: top bar and banner above, tab bar below, and the log
-   takes what is left, so the message box is always in view. Unlayered on purpose: it has to win over
-   the shell's own spacing utilities. */
-@media (max-width: 879px) {
-  .min-h-dvh:has(.assistant-screen) {
-    display: flex;
-    flex-direction: column;
-    height: 100dvh;
-  }
-  .min-h-dvh > div:has(.assistant-screen) {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-    padding-bottom: calc(74px + env(safe-area-inset-bottom));
-  }
-  #main:has(.assistant-screen),
-  #main > div:has(> .assistant-screen) {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-  }
-  #main:has(.assistant-screen) {
-    padding-block: 12px 10px !important;
-  }
-  .assistant-screen {
-    flex: 1;
-    grid-template-rows: auto minmax(0, 1fr);
-    min-height: 0;
-    gap: 12px;
-  }
-  .assistant-screen > header {
-    padding-block: 0;
-  }
-  .assistant-screen > div {
-    min-height: 0;
-  }
-  .assistant-screen [role='log'] {
-    flex: 1 1 0;
-    min-height: 96px;
-  }
-}
-
 /* ── The assistant side panel (AssistantPanel, FloatingAsk, ChatHeader) ───────────────────────
    A panel on the right over the page (below the 64 px top bar), and a full-screen sheet under
    900 px. Unlayered so it wins over utilities. The slide is 240 ms on the shared ease; no motion
@@ -6313,7 +6131,8 @@
 }
 .auth-split .ui-field {
   border-color: transparent;
-  border-bottom: 2px solid var(--rule);
+  /* The underline is the field's only edge here, so it is mixed up to 3:1 from this palette. */
+  border-bottom: 2px solid color-mix(in srgb, var(--mute) 70%, var(--paper));
 }
 .auth-split .ui-field:focus {
   border-bottom-color: var(--accent);
@@ -6627,5 +6446,64 @@
   .auth-title-card {
     bottom: 8%;
     font-size: 2.25rem;
+  }
+}
+
+/* ── One button language (UI audit #2) for the controls that are not the shared Button: "Today" is
+   a secondary pill (the arrows stay square icon buttons), and the text links on On air are 44px
+   tall, with the danger colour on the destructive one. ─────────────────────────────────────── */
+@layer components {
+  .board-today {
+    height: 44px;
+    padding: 0 20px;
+    border-width: 1.5px;
+    border-radius: 9999px;
+    background: transparent;
+    font-size: 1rem;
+    font-weight: 500;
+    transition: border-color 150ms;
+  }
+  .board-today:hover {
+    border-color: var(--ink);
+  }
+  .ep__acts {
+    margin-top: 0;
+    row-gap: 0;
+  }
+  .ep__acts button,
+  .dep__next {
+    min-height: 44px;
+  }
+  .dep__next {
+    margin-top: 0;
+  }
+  /* The waiting card is paper in both themes, so its red is fixed like the rest of its ink. */
+  .ep__acts button.ep__remove {
+    color: oklch(46% 0.17 28);
+  }
+}
+
+/* ── Settings (UI audit #12): tabs and form share one narrow column, the zone in use is named
+   under its picker, and Delete my account is a tertiary (text link) action. ──────────────────── */
+@layer components {
+  .set {
+    max-width: 1014px;
+  }
+  .set-col {
+    min-width: 0;
+    max-width: 640px;
+  }
+  .set-row__note {
+    width: 100%;
+    color: var(--mute);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+  .set-row--last {
+    border-bottom: 0;
+  }
+  .set-quiet--danger button {
+    text-decoration: underline;
+    text-underline-offset: 4px;
   }
 }
