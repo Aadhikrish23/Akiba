@@ -1,12 +1,12 @@
 import type { CSSProperties } from 'react';
 import { Link } from 'react-router';
 import { franchiseSummary, type FranchiseInfo } from '../lib/franchise';
-import { stockFor } from '../lib/stock';
 import { displayTitle } from '../lib/titles';
+import { CoverImage } from './CoverImage';
 
 interface TileProps {
   readonly franchise: FranchiseInfo;
-  /** Covers for the stack (the first three are used) and a colour to print the placeholder on. */
+  /** Covers for the stack (the first three are used). */
   readonly covers: readonly { readonly id: string; readonly coverUrl: string | null }[];
   /** After the counts: how you stand ("2 in your library, 1 completed"). */
   readonly standing?: string | undefined;
@@ -39,9 +39,10 @@ export function FranchiseTile({
   const base = own.length > 0 ? own : covers;
   // Always a stack of three: a franchise with one or two covers known repeats them, so every tile
   // has the same shape.
+  // With none known there is still one tile, so the show is never a blank.
   const shown =
     base.length === 0
-      ? []
+      ? [{ id: franchise.id, coverUrl: null }]
       : Array.from({ length: 3 }, (_, index) => ({
           ...base[index % base.length]!,
           id: `${base[index % base.length]!.id}-${index}`,
@@ -53,17 +54,17 @@ export function FranchiseTile({
     >
       <span className="sr-only">Franchise</span>{' '}
       <span className="ftile__art" aria-hidden="true">
-        {shown.map((cover) =>
-          cover.coverUrl === null ? (
-            <span
-              key={cover.id}
-              className="ftile__ph"
-              style={{ background: stockFor({ id: cover.id }) }}
+        {shown.map((cover) => (
+          <span key={cover.id} className="ftile__card">
+            <CoverImage
+              url={cover.coverUrl}
+              name={name}
+              plain="ftile__ph"
+              note={false}
+              decorative
             />
-          ) : (
-            <img key={cover.id} src={cover.coverUrl} alt="" loading="lazy" decoding="async" />
-          ),
-        )}
+          </span>
+        ))}
       </span>
       {progress !== undefined && progress.length > 0 && (
         <span className="ftile__bar" aria-hidden="true">

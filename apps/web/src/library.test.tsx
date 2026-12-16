@@ -367,9 +367,10 @@ describe('Shelf: my shelf (FR-LIB-003…005)', () => {
     expect(
       aisle('Seen it all').getByRole('link', { name: /^Show 3, Completed.*rated 9$/ }),
     ).toBeTruthy();
-    // No total beside the tab's name, and no count beside each shelf's name.
+    // No total beside the tab's name, and the count sits in the eyebrow, not in the heading.
     expect(screen.getByRole('tab', { name: 'My shelf' }).textContent).toBe('My shelf');
-    expect(document.querySelector('.aisle__sign')?.textContent).not.toMatch(/\d/);
+    expect(document.querySelector('.aisle__sign h2')?.textContent).not.toMatch(/\d/);
+    expect(document.querySelector('.aisle__eyebrow')?.textContent).toMatch(/^視聴中 · 2/);
     expect(screen.getByRole('tab', { name: 'Find more' })).toBeTruthy();
   });
 
@@ -547,7 +548,7 @@ describe('Shelf: my shelf (FR-LIB-003…005)', () => {
           : undefined,
       ),
     });
-    expect(await screen.findByText('Nothing here yet.')).toBeTruthy();
+    expect(await screen.findByText('Nothing planned yet.')).toBeTruthy();
     cleanup();
     renderApp({
       route: '/shelf?genre=Comedy',

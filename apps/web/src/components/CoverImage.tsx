@@ -1,9 +1,11 @@
-import { initialsOf, revealCover, settleCover, useCover } from '../lib/cover';
+import { revealCover, settleCover, useCover } from '../lib/cover';
+import { CoverPlaceholder } from './CoverPlaceholder';
 
 /**
- * A cover over its own stand-in tile. The tile (the title, or initials where the space is small) is
- * there from the first paint; the image sits on top, invisible until it has loaded, then fades in.
- * With no cover, or one that will not load (after one more try), the tile stays and says "No cover".
+ * A cover over its own stand-in tile (`CoverPlaceholder`, the one placeholder: the title on a tile
+ * tinted from its hash, or initials where the space is small). The tile is there from the first
+ * paint; the image sits on top, invisible until it has loaded, then fades in. With no cover, or one
+ * that will not load (after one more try), the tile stays and says "No cover".
  * The parent is `position: relative` with a fixed size or aspect ratio, so nothing shifts when the
  * image arrives. `plain` is the stand-in's class; its text and note use `${plain}-name` and `-note`.
  * The image is decorative: the name is next to it or on the tile.
@@ -30,15 +32,13 @@ export function CoverImage({
   const missing = cover.failed || url === null;
   return (
     <>
-      <span
-        className={plain}
-        {...(missing && note && !decorative
-          ? { role: 'img', 'aria-label': `${name}, no cover` }
-          : { 'aria-hidden': true })}
-      >
-        <span className={`${plain}-name`}>{initials ? initialsOf(name) : name}</span>
-        {missing && note && <span className={`${plain}-note`}>No cover</span>}
-      </span>
+      <CoverPlaceholder
+        name={name}
+        plain={plain}
+        initials={initials}
+        note={missing && note}
+        announce={missing && note && !decorative}
+      />
       {!missing && (
         <img
           key={cover.attempt}

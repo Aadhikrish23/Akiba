@@ -1757,16 +1757,14 @@
     /* Side room for the covers fanned out behind the front one, so they stay inside the tile and never reach the next one. */
     margin: 0 22px 14px;
   }
-  .ftile__art > img,
-  .ftile__ph {
+  /* Each cover of the stack sits on the shared stand-in tile (see "One cover placeholder"). */
+  .ftile__card {
     position: absolute;
     inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+    display: block;
+    overflow: hidden;
     border-radius: var(--radius-md);
-    /* The same dark tile as every cover stand-in, while the art loads. */
-    background: linear-gradient(170deg, oklch(30% 0.04 265), oklch(19% 0.035 265));
+    background: var(--raised-2);
     border: 2px solid var(--paper);
     box-shadow: 0 10px 22px -12px oklch(0% 0 0 / 0.8);
     transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
@@ -4560,6 +4558,441 @@
   }
 }
 
+/* ── On air, month view: a calendar of cover dots, the chosen day beside or below it ── */
+@layer components {
+  .view-toggle {
+    display: inline-flex;
+    gap: 2px;
+    margin-left: auto;
+    padding: 4px;
+    border-radius: 999px;
+    border: 1px solid var(--rule);
+    background: var(--raised);
+  }
+  .view-toggle button {
+    min-height: 36px;
+    padding: 0 18px;
+    border-radius: 999px;
+    color: var(--mute);
+    font-weight: 800;
+    cursor: pointer;
+    transition:
+      background 0.16s,
+      color 0.16s;
+  }
+  .view-toggle button:hover {
+    color: var(--ink);
+  }
+  .view-toggle button[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  /* In the week head the day buttons take the right-hand end; the switch stays by the arrows. */
+  .view-toggle:has(+ .days) {
+    margin-left: 0;
+  }
+  /* The link from a quiet day to the next day that has something airing. */
+  .dep__next {
+    min-height: 32px;
+    margin-top: 6px;
+    color: oklch(84% 0.15 80);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .opanel__quiet .dep__next {
+    color: var(--accent);
+  }
+
+  .omonth {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 420px;
+    gap: 24px;
+    align-items: start;
+    animation: ui-rise 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .omonth__main {
+    min-width: 0;
+  }
+  .omonth__grid {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--raised);
+    overflow: clip;
+  }
+  .omonth__grid th {
+    padding: 9px 10px;
+    border-right: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    background: var(--raised-2);
+    color: var(--mute);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-align: left;
+  }
+  .omonth__grid td {
+    padding: 0;
+    border-right: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  .omonth__grid tr > *:last-child {
+    border-right: 0;
+  }
+  .omonth__grid tbody tr:last-child > td {
+    border-bottom: 0;
+  }
+  /* A day of the month before or after: a number and nothing else, quieter. */
+  .omonth__out {
+    height: 112px;
+    padding: 8px !important;
+    background: color-mix(in oklab, var(--raised-2) 45%, var(--raised));
+    color: var(--mute);
+    font: 600 1.25rem/1 var(--display);
+  }
+  .oday {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    width: 100%;
+    min-height: 112px;
+    padding: 8px 8px 9px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 150ms;
+  }
+  .oday:hover {
+    background: var(--raised-2);
+  }
+  .oday:focus-visible {
+    outline-offset: -3px;
+    box-shadow: none;
+    border-radius: 0;
+  }
+  .oday[aria-pressed='true'] {
+    background: color-mix(in oklab, var(--accent) 12%, var(--raised));
+    box-shadow: inset 0 0 0 2px var(--ink);
+  }
+  .oday__num {
+    display: flex;
+    align-items: center;
+    min-height: 26px;
+    font: 800 1.375rem/1 var(--display);
+  }
+  .oday--quiet .oday__num {
+    color: var(--mute);
+    font-weight: 700;
+  }
+  .oday--today .oday__num span {
+    padding: 2px 9px 1px;
+    border-radius: 999px;
+    background: var(--ink);
+    color: var(--paper);
+  }
+  .oday__dots {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .oday__sum {
+    color: var(--mute);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  .oday__sum b {
+    color: var(--accent);
+    font-weight: 800;
+  }
+  /* A cover as a dot. Watched has a check, aired and waiting a solid ring, scheduled a dashed one,
+     so the state never rests on colour alone. */
+  .odot {
+    --stock: #e4a128;
+    position: relative;
+    display: block;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--stock);
+  }
+  .odot img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+  .odot--seen img {
+    filter: saturate(0.45) brightness(0.82);
+  }
+  .odot--seen::after {
+    content: '';
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: var(--ink);
+    box-shadow: 0 0 0 2px var(--raised);
+  }
+  .odot--seen::before {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 1px;
+    z-index: 1;
+    width: 3px;
+    height: 6px;
+    border: solid var(--paper);
+    border-width: 0 1.5px 1.5px 0;
+    rotate: 45deg;
+  }
+  .odot--aired {
+    box-shadow: 0 0 0 2.5px var(--accent);
+  }
+  .odot--soon {
+    outline: 2px dashed var(--mute);
+    outline-offset: 2px;
+  }
+  .odot--soon img {
+    opacity: 0.85;
+  }
+  .odot--more {
+    display: grid;
+    place-items: center;
+    width: auto;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 6px;
+    background: var(--raised-2);
+    color: var(--ink);
+    font-size: 0.8125rem;
+    font-weight: 800;
+  }
+  .omonth__legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 22px;
+    margin: 14px 2px 0;
+    padding: 0;
+    color: var(--mute);
+    font-size: 0.8125rem;
+    list-style: none;
+  }
+  .omonth__legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .omonth__legend .odot {
+    width: 18px;
+    height: 18px;
+  }
+  .omonth__legend .odot--seen::after {
+    width: 10px;
+    height: 10px;
+    right: -3px;
+    bottom: -3px;
+  }
+  .omonth__legend .odot--seen::before {
+    right: 0;
+    bottom: 1px;
+    width: 2px;
+    height: 4px;
+  }
+
+  .opanel {
+    position: sticky;
+    top: 82px;
+    padding: 18px 16px 16px;
+    border: 1.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--raised);
+  }
+  .opanel__k {
+    margin: 0 0 4px;
+    color: var(--mute);
+    font-size: 0.8125rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  .opanel__s {
+    margin: 6px 0 14px;
+    color: var(--mute);
+    font-size: 0.875rem;
+  }
+  .opanel__quiet {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 24px 18px;
+    border: 1.5px dashed var(--rule);
+    border-radius: var(--radius-md);
+    color: var(--mute);
+    text-align: center;
+  }
+  .opanel__quiet p {
+    margin: 0;
+  }
+  /* The same departures rows, in a column narrow enough for a side panel (and a phone). */
+  .dep--c th.dep__ep,
+  .dep--c td.dep__ep {
+    display: none;
+  }
+  .dep--c .dep__ep-inline {
+    display: inline;
+  }
+  .dep--c td,
+  .dep--c th {
+    padding: 10px 8px;
+  }
+  .dep--c td:first-child,
+  .dep--c th:first-child {
+    padding-left: 12px;
+  }
+  .dep--c td:last-child,
+  .dep--c th:last-child {
+    padding-right: 12px;
+  }
+  .dep--c .dep__time {
+    font-size: 0.9375rem;
+  }
+  .dep--c .dep__cover {
+    width: 30px;
+    height: 42px;
+  }
+  .dep--c .dep__show {
+    gap: 10px;
+  }
+  .dep--c tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .omonth__empty {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    padding: 56px 24px;
+    border: 2px dashed var(--mute);
+    border-radius: var(--radius-lg);
+    text-align: center;
+    animation: ui-rise 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .omonth__empty > * {
+    margin: 0;
+  }
+  .omonth__empty p {
+    max-width: 46ch;
+    color: var(--mute);
+  }
+  .omonth__stub {
+    width: 64px;
+    height: 92px;
+    margin-bottom: 8px;
+    border: 2px dashed var(--mute);
+    border-radius: 8px;
+  }
+  .omonth__acts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 20px;
+    margin-top: 8px !important;
+  }
+  .omonth__ghost {
+    height: 420px;
+    border: 1.5px solid var(--rule);
+    border-radius: var(--radius-lg);
+    background: var(--raised);
+  }
+
+  @media (max-width: 1179px) {
+    .omonth {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .opanel {
+      position: static;
+    }
+  }
+  /* A phone: the cells shrink to dots, and the day opens below the grid. */
+  @media (max-width: 719px) {
+    .omonth__grid th {
+      padding: 7px 2px;
+      font-size: 0.75rem;
+      letter-spacing: 0.02em;
+      text-align: center;
+    }
+    .oday,
+    .omonth__out {
+      min-height: 64px;
+      height: auto;
+      padding: 5px 2px 6px;
+    }
+    .omonth__out {
+      text-align: center;
+      font-size: 1.125rem;
+    }
+    .oday {
+      justify-items: center;
+      gap: 4px;
+    }
+    .oday__num {
+      min-height: 22px;
+      font-size: 1.125rem;
+    }
+    .oday--today .oday__num span {
+      padding: 1px 6px 0;
+    }
+    .oday__dots {
+      justify-content: center;
+      gap: 3px;
+    }
+    .odot {
+      width: 14px;
+      height: 14px;
+    }
+    .odot--aired {
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+    .odot--soon {
+      outline-width: 1.5px;
+      outline-offset: 1px;
+    }
+    .odot--seen::after {
+      width: 8px;
+      height: 8px;
+      right: -2px;
+      bottom: -2px;
+      box-shadow: 0 0 0 1.5px var(--raised);
+    }
+    .odot--seen::before {
+      right: 0;
+      bottom: 1px;
+      width: 2px;
+      height: 3px;
+      border-width: 0 1px 1px 0;
+    }
+    .odot--more,
+    .oday__sum {
+      display: none;
+    }
+    .view-toggle {
+      margin-left: 0;
+    }
+  }
+}
+
 /* ── Shelf: a video-store wall of your shows, and the catalogue ───────────── */
 @layer components {
   /* Only a rail scrolls sideways, never the page: every box between the page and a rail may shrink. */
@@ -4658,12 +5091,12 @@
     color: var(--mute);
     font-weight: 700;
   }
-  .aisle__jp {
-    margin-left: auto;
+  /* The Japanese name of a row and its count, a small eyebrow beside the heading ("視聴中 · 7"). */
+  .aisle__eyebrow {
     color: var(--mute);
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     font-weight: 700;
-    letter-spacing: 0.2em;
+    letter-spacing: 0.12em;
   }
   .aisle__link {
     margin-left: auto;
@@ -4679,13 +5112,12 @@
   .board::after {
     content: '';
     position: absolute;
-    inset: auto 0 8px;
-    height: 16px;
+    /* The shelf board: a thin ink bar the covers stand on (they end 26px above the row's foot). */
+    inset: auto 0 20px;
+    height: 6px;
     border-radius: 3px;
-    background: linear-gradient(oklch(36% 0.03 265), oklch(22% 0.03 265) 60%, oklch(14% 0.02 265));
-    box-shadow:
-      0 14px 24px oklch(0% 0 0 / 0.35),
-      inset 0 1px 0 oklch(100% 0 0 / 0.15);
+    background: oklch(18% 0.035 265 / 0.85);
+    box-shadow: 0 3px 6px oklch(0% 0 0 / 0.2);
     pointer-events: none;
   }
   .shelf-rail {
@@ -5012,6 +5444,130 @@
     background: var(--accent);
     color: var(--on-accent);
     font-weight: 800;
+  }
+  /* ── Shelf: the two modes, filters on a phone, empty states ─────────────────────────────── */
+  .shelf-hint {
+    margin: -14px 0 0;
+    color: var(--mute);
+  }
+  @media (max-width: 639px) {
+    .shelf-head {
+      align-items: stretch;
+    }
+    .lens {
+      width: 100%;
+    }
+    .lens button {
+      flex: 1 1 0;
+      padding: 0 12px;
+    }
+  }
+  .filterbar {
+    display: grid;
+    gap: 10px;
+  }
+  .filterbar__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+  .filterbar__toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 18px;
+    border: 1.5px solid var(--rule);
+    border-radius: 999px;
+    background: var(--raised);
+    color: var(--ink);
+    font-weight: 800;
+    cursor: pointer;
+  }
+  .filterbar__toggle[aria-expanded='true'] {
+    border-color: var(--ink);
+  }
+  .filterbar__toggle svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+  }
+  .filterbar__panel {
+    display: grid;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius-md);
+    background: var(--raised);
+  }
+  .filterbar__panel.shelf-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* A line that says what a quiet row or an empty result is for, with the next step beside it. */
+  .empty-note {
+    display: grid;
+    justify-items: start;
+    gap: 10px;
+    max-width: 46rem;
+    padding: 16px 18px;
+    border: 1.5px dashed var(--rule);
+    border-radius: var(--radius-md);
+    color: var(--mute);
+  }
+  .empty-note p {
+    margin: 0;
+  }
+  .empty-note__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+  }
+  /* ── One cover placeholder ──────────────────────────────────────────────────────────────────
+     Wherever a cover can be missing (Shelf rows, For you, the catalogue grid, franchise stacks) the
+     stand-in is the same tile: dark, tinted from a hash of the title (--tile-hue, set by
+     CoverPlaceholder), the title in the display face. The size and type come from the place's own
+     class (poster__plain, tape__plain, ftile__ph); this block only sets the colour. */
+  .cover-tile {
+    color: oklch(96% 0.01 90);
+    background:
+      radial-gradient(120% 70% at 50% 0%, oklch(52% 0.12 var(--tile-hue) / 0.5), transparent 70%),
+      linear-gradient(170deg, oklch(30% 0.06 var(--tile-hue)), oklch(18% 0.035 var(--tile-hue)));
+    box-shadow: inset 0 0 0 1.5px oklch(62% 0.12 var(--tile-hue) / 0.55);
+  }
+  .cover-tile__note {
+    border-color: oklch(70% 0.12 var(--tile-hue) / 0.7);
+    color: oklch(88% 0.08 var(--tile-hue));
+  }
+  .seek__cover .cover-tile {
+    box-shadow: none;
+  }
+  .ftile__ph {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 8px;
+    text-align: center;
+  }
+  .ftile__ph-name {
+    display: -webkit-box;
+    overflow: hidden;
+    font: 800 1.05rem/1.05 var(--display);
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+    -webkit-line-clamp: 5;
+    -webkit-box-orient: vertical;
+  }
+  /* In a stack only the front cover carries the name; the small row cover has the words beside it. */
+  .ftile__art > :not(:last-child) .ftile__ph-name,
+  .ftile--row .ftile__ph-name {
+    display: none;
   }
   @media (max-width: 559px) {
     .tape {
@@ -5596,6 +6152,108 @@
   .assistant-screen [role='log'] {
     flex: 1 1 0;
     min-height: 96px;
+  }
+}
+
+/* ── The assistant side panel (AssistantPanel, FloatingAsk, ChatHeader) ───────────────────────
+   A panel on the right over the page (below the 64 px top bar), and a full-screen sheet under
+   900 px. Unlayered so it wins over utilities. The slide is 240 ms on the shared ease; no motion
+   under prefers-reduced-motion. Pinned (data-assistant-docked) it gives the page room instead. */
+.assistant-panel {
+  position: fixed;
+  z-index: 60;
+  top: 64px;
+  right: 0;
+  bottom: 0;
+  width: min(440px, 100vw);
+  border-left: 1px solid var(--rule);
+  box-shadow: -24px 0 48px -24px rgb(0 0 0 / 0.4);
+  animation: assistant-in 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.assistant-panel[data-state='closing'] {
+  pointer-events: none;
+  animation: assistant-out 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.assistant-panel:focus {
+  outline: none;
+}
+@keyframes assistant-in {
+  from {
+    transform: translateX(104%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes assistant-out {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(104%);
+  }
+}
+@media (max-width: 899px) {
+  .assistant-panel {
+    z-index: 70;
+    top: 0;
+    bottom: auto;
+    width: 100%;
+    height: 100dvh;
+    border-left: 0;
+    box-shadow: none;
+  }
+  .assistant-panel form {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+}
+/* The Ask button steps aside while the panel is open (it is back, and focused, once it closes). */
+.ai-fab[data-open='true'] {
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(24px);
+  pointer-events: none;
+  transition:
+    opacity 180ms,
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0s 180ms;
+}
+/* Pinning needs room beside the page: wide screens only. */
+.assistant-dock {
+  display: none;
+}
+@media (min-width: 1280px) {
+  .assistant-dock {
+    display: inline-grid;
+  }
+  [data-assistant-docked] {
+    transition: padding-right 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  [data-assistant-docked='true'] {
+    padding-right: 440px;
+  }
+  .shell-top {
+    transition:
+      background-color 0.25s,
+      border-color 0.25s,
+      right 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  [data-assistant-docked='true'] .shell-top {
+    right: 440px;
+  }
+  [data-assistant-docked='true'] .assistant-panel {
+    box-shadow: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-panel,
+  .assistant-panel[data-state='closing'] {
+    animation: none;
+  }
+  [data-assistant-docked],
+  .shell-top,
+  .ai-fab[data-open='true'] {
+    transition: none;
   }
 }
 

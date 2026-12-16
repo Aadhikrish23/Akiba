@@ -1,5 +1,6 @@
 import type { ApiClient } from '@akiba/api-client';
 import { useEffect } from 'react';
+import { useAssistant } from './components/assistant/AssistantProvider';
 import {
   BrowserRouter,
   Link,
@@ -21,7 +22,6 @@ import {
   ResetPasswordPage,
   VerifyEmailPage,
 } from './pages/auth';
-import { AssistantPage } from './pages/Assistant';
 import { CharacterPage, StudioPage } from './pages/Explore';
 import { FranchisePage } from './pages/Franchise';
 import { HomePage } from './pages/Home';
@@ -62,6 +62,18 @@ function Moved({ to, find = false }: { to: string; find?: boolean }) {
 }
 
 /**
+ * The old assistant address (`/assistant`) goes Home with the assistant panel open: the assistant
+ * is a panel now, not a page, so old links and bookmarks still lead to it.
+ */
+function AssistantRedirect() {
+  const { openPanel } = useAssistant();
+  useEffect(() => {
+    openPanel();
+  }, [openPanel]);
+  return <Navigate to="/" replace />;
+}
+
+/**
  * A new page opens at its top. Back and Forward keep the browser's own restored position, and a
  * change of only the query (a filter) stays where it is.
  */
@@ -97,7 +109,7 @@ export function AppRoutes() {
           <Route index element={<HomePage />} />
           <Route path="shelf" element={<ShelfPage />} />
           <Route path="on-air" element={<OnAirPage />} />
-          <Route path="assistant" element={<AssistantPage />} />
+          <Route path="assistant" element={<AssistantRedirect />} />
           <Route path="library" element={<Moved to="/shelf" />} />
           <Route path="discover" element={<Moved to="/shelf" find />} />
           <Route path="schedule" element={<Moved to="/on-air" />} />

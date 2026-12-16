@@ -8,7 +8,7 @@ export const QUESTION_PROMPTS = [
 
 export const CHANGE_PROMPTS = ['Add Frieren to my shelf', 'Rate Attack on Titan 9'] as const;
 
-/** The empty log: one heading and a ruled list of prompt lines. */
+/** The empty log: one heading and a ruled list of prompt lines. It starts at the top of the log, never centred, so a short panel cannot clip it. */
 export function EmptyState({
   onSend,
   onDraft,
@@ -21,10 +21,10 @@ export function EmptyState({
     ...CHANGE_PROMPTS.map((text) => ({ text, send: false })),
   ];
   return (
-    <section aria-labelledby="assistant-empty" className="grid content-center py-6">
-      <h2 id="assistant-empty" className="h-title mb-5">
+    <section aria-labelledby="assistant-empty" className="grid content-start py-2">
+      <h3 id="assistant-empty" className="h-section mb-4">
         What’s the move?
-      </h2>
+      </h3>
       <ul className="border-rule m-0 list-none border-t p-0">
         {lines.map(({ text, send }) => (
           <li key={text}>

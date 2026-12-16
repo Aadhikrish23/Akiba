@@ -123,6 +123,89 @@ export function monthGrid(date: CalendarDate): { start: CalendarDate; weeks: num
   return { start, weeks: Math.ceil((daysBetween(start, first) + inMonth) / 7) };
 }
 
+export const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+/** "December 2026". */
+export const monthLabel = (date: CalendarDate): string =>
+  `${MONTH_NAMES[date.m - 1] ?? ''} ${date.y}`;
+
+/** The month in the address bar: "2026-12". */
+export const monthParam = (date: CalendarDate): string =>
+  `${date.y}-${String(date.m).padStart(2, '0')}`;
+
+/** The first of the month an address names ("2026-12"), or null for anything that is not one. */
+export function parseMonthParam(value: string | null): CalendarDate | null {
+  const found = /^(\d{4})-(\d{2})$/.exec(value ?? '');
+  if (found === null) return null;
+  const y = Number(found[1]);
+  const m = Number(found[2]);
+  if (y < 2000 || y > 2100 || m < 1 || m > 12) return null;
+  return { y, m, d: 1 };
+}
+
+export interface MonthCell {
+  readonly date: CalendarDate;
+  /** Days from the grid's first Monday: the `dayIndex` a slot on this day has. */
+  readonly index: number;
+  /** False for the days of the neighbouring months that fill the first and last week. */
+  readonly inMonth: boolean;
+}
+
+/** Every day of a month's calendar grid, Monday first, whole weeks. */
+export function monthCells(month: CalendarDate): MonthCell[] {
+  const { start, weeks } = monthGrid(month);
+  return Array.from({ length: weeks * 7 }, (_, index) => {
+    const date = addDays(start, index);
+    return { date, index, inMonth: date.y === month.y && date.m === month.m };
+  });
+}
+
+/** What airs on each day (by day index), in broadcast order within a day. */
+export function slotsByDay(slots: readonly PlacedSlot[]): Map<number, PlacedSlot[]> {
+  const byDay = new Map<number, PlacedSlot[]>();
+  for (const slot of slots) {
+    const day = byDay.get(slot.dayIndex);
+    if (day === undefined) byDay.set(slot.dayIndex, [slot]);
+    else day.push(slot);
+  }
+  for (const day of byDay.values())
+    day.sort((a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute));
+  return byDay;
+}
+
+/** The first day after `after` (up to and including `last`) with something airing, and how many. */
+export function nextAiringDay(
+  byDay: ReadonlyMap<number, readonly unknown[]>,
+  after: number,
+  last: number,
+): { index: number; count: number } | null {
+  for (let index = after + 1; index <= last; index += 1) {
+    const count = byDay.get(index)?.length ?? 0;
+    if (count > 0) return { index, count };
+  }
+  return null;
+}
+
+/** "in 4 h 31 m", or "in 25 m". */
+export function untilText(iso: string, now: Date): string {
+  const minutes = Math.max(1, Math.round((Date.parse(iso) - now.getTime()) / 60_000));
+  const h = Math.floor(minutes / 60);
+  return h === 0 ? `in ${minutes} m` : `in ${h} h ${minutes % 60} m`;
+}
+
 export interface PlacedSlot extends ScheduleSlot {
   /** 0 = Monday … 6 = Sunday, counted from the week's Monday; outside 0 to 6 is another week. */
   readonly dayIndex: number;

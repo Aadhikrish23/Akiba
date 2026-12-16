@@ -100,6 +100,15 @@ function server(
   return signedInHandler({}, (call) => {
     if (call.path.endsWith('/ai/status'))
       return json(200, status(options.assistant ?? true, options.available ?? true));
+    if (call.path.endsWith('/me/ai-consent') && call.method === 'GET')
+      return json(200, {
+        data: {
+          features: { recommendations: false, assistant: options.assistant ?? true },
+          acceptedPolicyVersion: 2,
+          policy: { version: 2, items: ['What is never sent: reviews and notes.'] },
+          available: options.available ?? true,
+        },
+      });
     if (call.path.endsWith('/ai/chat') && call.method === 'POST')
       return options.chat?.(call) ?? problem(404, 'NOT_FOUND');
     if (call.path.endsWith('/ai/conversations') && call.method === 'GET')
@@ -128,9 +137,24 @@ const proposalReply = (status = 'proposed', extra: Record<string, unknown> = {})
     actions: [action(status, extra)],
   });
 
+/** The old address: it goes Home and opens the panel, so this is also the quickest way to a chat. */
 async function openAssistant(handler: ReturnType<typeof server>) {
   const app = renderApp({ route: '/assistant', handler });
   await screen.findByRole('heading', { name: 'Assistant' });
+  return app;
+}
+
+const panel = (): HTMLElement => screen.getByRole('complementary', { name: 'Assistant' });
+/** Accessibility violations inside the panel only (the page behind it has its own tests). */
+const panelViolations = () => violations(panel());
+
+/** Open the panel the way a visitor does: from the Ask button on a page. */
+async function openFrom(route: string, handler: ReturnType<typeof server> = server()) {
+  const app = renderApp({ route, handler });
+  await app.user.click(
+    await screen.findByRole('button', { name: 'Ask the assistant' }, { timeout: 5000 }),
+  );
+  await screen.findByRole('complementary', { name: 'Assistant' });
   return app;
 }
 
@@ -146,9 +170,13 @@ describe('Assistant: entry points (the floating Ask button)', () => {
     'is a round button in the corner of %s when AI is on, and not in the menu',
     async (route) => {
       const { container } = renderApp({ route, handler: server({ assistant: true }) });
-      const ask = await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 });
-      expect(ask.getAttribute('href')).toBe('/assistant');
+      const ask = await screen.findByRole(
+        'button',
+        { name: 'Ask the assistant' },
+        { timeout: 5000 },
+      );
       expect(ask.textContent).toBe('Ask');
+      expect(ask.getAttribute('aria-expanded')).toBe('false');
       // Outside the main navigation, and fixed to the corner.
       const nav = screen.getByRole('navigation', { name: 'Main' });
       expect(nav.contains(ask)).toBe(false);
@@ -161,7 +189,7 @@ describe('Assistant: entry points (the floating Ask button)', () => {
 
   it('sits above the phone tab bar, so it never covers it, and at the corner on a wide screen', async () => {
     renderApp({ route: '/library', handler: server({ assistant: true }) });
-    const ask = await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 });
+    const ask = await screen.findByRole('button', { name: 'Ask the assistant' }, { timeout: 5000 });
     // 80px plus the safe area at the bottom of a phone: clear of the tab bar. In the shell, the
     // page keeps room below its content so the button never hides the last row.
     expect(ask.className).toContain('bottom-[calc(80px+env(safe-area-inset-bottom))]');
@@ -171,10 +199,18 @@ describe('Assistant: entry points (the floating Ask button)', () => {
     expect(nav.className).toContain('z-40');
   });
 
-  it('is hidden on the assistant page itself', async () => {
-    renderApp({ route: '/assistant', handler: server({ assistant: true }) });
-    await screen.findByRole('heading', { name: 'Assistant' });
-    expect(screen.queryByRole('link', { name: 'Ask the assistant' })).toBeNull();
+  it('has no page of its own any more: /assistant goes Home with the panel open', async () => {
+    const { container } = renderApp({ route: '/assistant', handler: server({ assistant: true }) });
+    const aside = await screen.findByRole('complementary', { name: 'Assistant' });
+    // Home is behind it (its own heading), and the address is the Home one.
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
+    expect(within(aside).getByRole('textbox', { name: 'Message' })).toBeTruthy();
+    expect(container.querySelector('main')?.contains(aside)).toBe(false);
+    await waitFor(() => {
+      expect(document.activeElement).toBe(within(aside).getByRole('textbox', { name: 'Message' }));
+    });
+    // Looking at Home, not at an assistant page.
+    expect(within(aside).getByText('Home')).toBeTruthy();
   });
 
   it.each([
@@ -187,7 +223,7 @@ describe('Assistant: entry points (the floating Ask button)', () => {
     async (route, prompt) => {
       const app = renderApp({ route, handler: server({ assistant: true }) });
       await app.user.click(
-        await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 }),
+        await screen.findByRole('button', { name: 'Ask the assistant' }, { timeout: 5000 }),
       );
       await screen.findByRole('heading', { name: 'Assistant' });
       // The suggestion is only a hint in the empty box, never text to clear.
@@ -197,29 +233,29 @@ describe('Assistant: entry points (the floating Ask button)', () => {
     },
   );
 
-  it('still shows the button when the assistant is off: its page is where it gets turned on', async () => {
-    renderApp({ route: '/shelf', handler: server({ assistant: false }) });
-    const ask = await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 });
-    expect(ask.getAttribute('href')).toBe('/assistant');
+  it('still shows the button when the assistant is off: its panel is where it gets turned on', async () => {
+    await openFrom('/shelf', server({ assistant: false }));
+    expect(await screen.findByRole('button', { name: 'Turn on assistant' })).toBeTruthy();
+    expect(within(panel()).queryByRole('textbox', { name: 'Message' })).toBeNull();
   });
 
   it('shows nothing about it when no model is set up on the server', async () => {
     renderApp({ route: '/', handler: server({ available: false, assistant: false }) });
     await screen.findByRole('heading', { name: /Welcome/ });
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByRole('link', { name: 'Ask the assistant' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask the assistant' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Assistant' })).toBeNull();
   });
 
   it('is not shown on pages that are not part of the signed-in app', async () => {
     renderApp({ route: '/login', handler: server({ assistant: true }) });
     await screen.findByRole('heading', { name: /Welcome|Log in|Sign in/i });
-    expect(screen.queryByRole('link', { name: 'Ask the assistant' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask the assistant' })).toBeNull();
   });
 
   it('has no accessibility violations with the button on the page', async () => {
     const app = renderApp({ route: '/library', handler: server({ assistant: true }) });
-    await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 });
+    await screen.findByRole('button', { name: 'Ask the assistant' }, { timeout: 5000 });
     expect(await violations(app.container)).toEqual([]);
   });
 
@@ -250,7 +286,7 @@ describe('Assistant: entry points (the floating Ask button)', () => {
     const what = await screen.findByText('What the AI sees');
     expect(what.closest('details')?.textContent).toContain('What is never sent');
     expect(what.closest('details')?.open).toBe(false);
-    expect(await violations(app.container)).toEqual([]);
+    expect(await panelViolations()).toEqual([]);
     await app.user.click(screen.getByRole('button', { name: 'Turn on assistant' }));
     expect(await screen.findByRole('textbox', { name: 'Message' })).toBeTruthy();
     expect(app.calls.find((c) => c.method === 'PUT')?.body).toEqual({
@@ -266,7 +302,12 @@ describe('Assistant: entry points (the floating Ask button)', () => {
     );
     const header = screen.getByRole('button', { name: 'Clear' }).closest('header');
     if (header === null) throw new Error('no chat header');
-    expect(within(header).getAllByRole('button')).toHaveLength(1);
+    // Clear, the pin button and Close: nothing else (no Turn off, no status).
+    expect(
+      within(header)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Clear', 'Pin beside the page', 'Close assistant']);
     expect(screen.queryByRole('button', { name: /turn off/i })).toBeNull();
     expect(screen.queryByText(/turn off/i)).toBeNull();
     expect(screen.queryByText('Ready')).toBeNull();
@@ -276,7 +317,7 @@ describe('Assistant: entry points (the floating Ask button)', () => {
     expect(await screen.findByText('Hi there.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /turn off/i })).toBeNull();
     expect(screen.queryByText(/^(Ready|Working on it…)$/)).toBeNull();
-    expect(await violations(app.container)).toEqual([]);
+    expect(await panelViolations()).toEqual([]);
   });
 });
 
@@ -317,7 +358,7 @@ describe('Assistant: chat', () => {
     expect(within(log).getByText('You')).toBeTruthy();
     expect(within(log).getByText('Assistant')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'What’s the move?' })).toBeNull();
-    expect(await violations(app.container)).toEqual([]);
+    expect(await panelViolations()).toEqual([]);
   });
 
   it('a change prompt only fills the box', async () => {
@@ -503,7 +544,7 @@ describe('Assistant: chat', () => {
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value).toBe(
       'Show my backlog',
     );
-    expect(await violations(app.container)).toEqual([]);
+    expect(await panelViolations()).toEqual([]);
   });
 
   it('shows an error card with Retry when the request fails and Retry resends the same words', async () => {
@@ -588,7 +629,7 @@ describe('Assistant: proposals', () => {
     expect(within(proposal).getByRole('button', { name: 'Confirm' })).toBeTruthy();
     expect(within(proposal).getByRole('button', { name: 'Cancel' })).toBeTruthy();
     expect(app.calls.some((c) => c.path.includes('/ai/actions/'))).toBe(false);
-    expect(await violations(app.container)).toEqual([]);
+    expect(await panelViolations()).toEqual([]);
   });
 
   it('confirms with the button, then offers Undo, then undoes, with clear state text', async () => {
@@ -615,7 +656,7 @@ describe('Assistant: proposals', () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Message' }));
     });
-    expect(await violations(app.container)).toEqual([]);
+    expect(await panelViolations()).toEqual([]);
 
     await app.user.click(within(applied).getByRole('button', { name: 'Undo' }));
     const undone = await screen.findByRole('region', { name: 'Change undone' });
@@ -800,7 +841,7 @@ describe('Assistant: round 2 fixes', () => {
     const alert = await screen.findByRole('alert');
     expect(alert.getAttribute('aria-live')).toBe('off');
     expect(screen.getByRole('log', { name: 'Conversation' }).getAttribute('tabindex')).toBe('0');
-    expect(await violations(app.container)).toEqual([]);
+    expect(await panelViolations()).toEqual([]);
   });
 
   it('a clarify message with one card shows a normal poster link', async () => {
@@ -884,10 +925,7 @@ describe('Assistant: fan-test round fixes', () => {
 
   it('restores the chat when the page opens with the access already known (StrictMode)', async () => {
     sessionStorage.setItem('akiba.assistant.conversation', id(70));
-    const app = renderApp({ route: '/library', handler: withRestore() });
-    await app.user.click(
-      await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 }),
-    );
+    const app = await openFrom('/library', withRestore());
     expect(await screen.findByText('earlier answer')).toBeTruthy();
     expect(screen.getByText('earlier question')).toBeTruthy();
     // Restoring has ended: the empty state is not shown and sending works.
@@ -942,10 +980,7 @@ describe('Assistant: fan-test round fixes', () => {
   });
 
   it('shows the suggested question as a placeholder, so typing starts clean', async () => {
-    const app = renderApp({ route: '/shelf', handler: server() });
-    await app.user.click(
-      await screen.findByRole('link', { name: 'Ask the assistant' }, { timeout: 5000 }),
-    );
+    const app = await openFrom('/shelf');
     const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message' });
     expect(box.value).toBe('');
     expect(box.placeholder).toBe('What should I watch tonight?');
@@ -1035,6 +1070,186 @@ describe('Assistant: fan-test round fixes', () => {
     expect(screen.getByRole('log', { name: 'Conversation' }).contains(note)).toBe(false);
     await app.user.type(box, '{Backspace}');
     expect(screen.queryByText('Message shortened to 1000 characters')).toBeNull();
+  });
+});
+
+describe('Assistant: the side panel', () => {
+  const closed = () =>
+    waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
+    });
+
+  it('the Ask button opens a panel beside the page, with the keyboard in the message box', async () => {
+    const app = renderApp({ route: '/settings', handler: server() });
+    const ask = await screen.findByRole('button', { name: 'Ask the assistant' }, { timeout: 5000 });
+    expect(screen.queryByRole('complementary', { name: 'Assistant' })).toBeNull();
+    await app.user.click(ask);
+    const aside = await screen.findByRole('complementary', { name: 'Assistant' });
+    // Not a modal: a landmark beside the page, which stays in the page's reach.
+    expect(aside.tagName).toBe('ASIDE');
+    expect(aside.getAttribute('aria-modal')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(ask.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('main').getAttribute('aria-hidden')).toBeNull();
+    const box = within(aside).getByRole('textbox', { name: 'Message' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(box);
+    });
+    // The page behind it is still there.
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+  });
+
+  it('Escape closes it and the keyboard goes back to the Ask button', async () => {
+    const app = await openFrom('/settings');
+    const box = within(panel()).getByRole('textbox', { name: 'Message' });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(box);
+    });
+    await app.user.keyboard('{Escape}');
+    await closed();
+    const ask = screen.getByRole('button', { name: 'Ask the assistant' });
+    expect(ask.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(ask);
+  });
+
+  it('the Close button closes it and returns the keyboard to the Ask button', async () => {
+    const app = await openFrom('/settings');
+    await app.user.click(within(panel()).getByRole('button', { name: 'Close assistant' }));
+    await closed();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ask the assistant' }));
+  });
+
+  it('keeps the page usable: no focus trap, and Tab leaves the panel', async () => {
+    const app = await openFrom('/settings');
+    const inside = within(panel()).getAllByRole('button');
+    inside[inside.length - 1]?.focus();
+    await app.user.tab();
+    await app.user.tab();
+    expect(panel().contains(document.activeElement)).toBe(false);
+    // The panel is still open: only Escape or Close closes it.
+    expect(screen.getByRole('complementary', { name: 'Assistant' })).toBeTruthy();
+  });
+
+  it('shows Clear, the pin button and Close, with no Turn off and no status', async () => {
+    await openFrom('/settings');
+    const header = within(panel()).getByRole('banner');
+    expect(within(header).getByRole('heading', { name: 'Assistant' })).toBeTruthy();
+    expect(within(header).getByRole('button', { name: 'Clear' })).toBeTruthy();
+    expect(within(header).getByRole('button', { name: 'Close assistant' })).toBeTruthy();
+    expect(within(panel()).queryByText(/turn off/i)).toBeNull();
+    expect(within(header).queryByRole('status')).toBeNull();
+    expect(within(panel()).queryByText(/^(Ready|Working)/)).toBeNull();
+  });
+
+  it('says which page it sits over and follows the route', async () => {
+    const app = await openFrom('/settings');
+    expect(within(panel()).getByText('Settings')).toBeTruthy();
+    await app.user.click(
+      within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Home' }),
+    );
+    await waitFor(() => {
+      expect(within(panel()).getByText('Home')).toBeTruthy();
+    });
+    expect(within(panel()).queryByText('Settings')).toBeNull();
+  });
+
+  it('keeps the conversation across pages and across closing and opening the panel', async () => {
+    const app = await openFrom(
+      '/settings',
+      server({
+        chat: () => json(200, chatBody(message(61, 'assistant', 'Kept for you.'), 'hello')),
+      }),
+    );
+    await send(app, 'hello');
+    await screen.findByText('Kept for you.');
+    // Another page: the panel stays open, and so does the chat.
+    await app.user.click(
+      within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Home' }),
+    );
+    await waitFor(() => {
+      expect(within(panel()).getByText('Home')).toBeTruthy();
+    });
+    expect(within(panel()).getByText('Kept for you.')).toBeTruthy();
+    // Closed and opened again: still there, and nothing was read back from the server.
+    // (The one read of the chat so far is the refresh of proposal states after the reply.)
+    const reads = () => app.calls.filter((c) => c.path.includes('/ai/conversations/')).length;
+    const before = reads();
+    await app.user.click(within(panel()).getByRole('button', { name: 'Close assistant' }));
+    await closed();
+    await app.user.click(screen.getByRole('button', { name: 'Ask the assistant' }));
+    expect(await screen.findByText('Kept for you.')).toBeTruthy();
+    expect(within(panel()).getByText('hello')).toBeTruthy();
+    expect(app.to('/ai/chat')).toHaveLength(1);
+    expect(reads()).toBe(before);
+  });
+
+  it('keeps an unsent draft when the panel is closed and opened', async () => {
+    const app = await openFrom('/settings');
+    await app.user.type(within(panel()).getByRole('textbox', { name: 'Message' }), 'half');
+    await app.user.click(within(panel()).getByRole('button', { name: 'Close assistant' }));
+    await closed();
+    await app.user.click(screen.getByRole('button', { name: 'Ask the assistant' }));
+    expect(
+      within(
+        await screen.findByRole('complementary', { name: 'Assistant' }),
+      ).getByRole<HTMLTextAreaElement>('textbox', { name: 'Message' }).value,
+    ).toBe('half');
+  });
+
+  it('shows the Turn on screen inside the panel for an account that has it off', async () => {
+    const app = await openFrom('/settings', server({ assistant: false }));
+    const aside = panel();
+    expect(within(aside).getByText(/The assistant is off/)).toBeTruthy();
+    expect(within(aside).getByRole('button', { name: 'Turn on assistant' })).toBeTruthy();
+    expect(within(aside).queryByRole('button', { name: 'Clear' })).toBeNull();
+    expect(within(aside).getByRole('button', { name: 'Close assistant' })).toBeTruthy();
+    expect(await panelViolations()).toEqual([]);
+    // The page behind did not move.
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeTruthy();
+    expect(app.calls.some((c) => c.path.endsWith('/ai/chat'))).toBe(false);
+  });
+
+  it('says the assistant is not set up when the server has no model (old address, no button)', async () => {
+    renderApp({ route: '/assistant', handler: server({ available: false, assistant: false }) });
+    const aside = await screen.findByRole('complementary', { name: 'Assistant' });
+    expect(await within(aside).findByText(/not set up on this server/)).toBeTruthy();
+    expect(within(aside).queryByRole('textbox', { name: 'Message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask the assistant' })).toBeNull();
+  });
+
+  it('shows the empty state whole, at the top, with no accessibility violations', async () => {
+    await openFrom('/settings');
+    const aside = panel();
+    const heading = within(aside).getByRole('heading', { name: 'What’s the move?' });
+    expect(heading.tagName).toBe('H3');
+    expect(heading.className).not.toContain('h-title');
+    // The intro is not centred inside a scroller (that is what clipped it).
+    expect(heading.closest('section')?.className).toContain('content-start');
+    expect(heading.closest('section')?.className).not.toContain('content-center');
+    expect(await panelViolations()).toEqual([]);
+  });
+
+  it('pins beside the page and remembers it', async () => {
+    const app = await openFrom('/settings');
+    const frame = document.querySelector('[data-assistant-docked]');
+    expect(frame?.getAttribute('data-assistant-docked')).toBe('false');
+    const pin = within(panel()).getByRole('button', { name: 'Pin beside the page' });
+    expect(pin.getAttribute('aria-pressed')).toBe('false');
+    await app.user.click(pin);
+    expect(pin.getAttribute('aria-pressed')).toBe('true');
+    expect(frame?.getAttribute('data-assistant-docked')).toBe('true');
+    expect(localStorage.getItem('akiba.assistant.docked')).toBe('1');
+    // Closing gives the page its room back; the choice stays for the next time.
+    await app.user.keyboard('{Escape}');
+    await closed();
+    expect(frame?.getAttribute('data-assistant-docked')).toBe('false');
+    await app.user.click(screen.getByRole('button', { name: 'Ask the assistant' }));
+    expect(
+      within(await screen.findByRole('complementary', { name: 'Assistant' }))
+        .getByRole('button', { name: 'Pin beside the page' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(frame?.getAttribute('data-assistant-docked')).toBe('true');
   });
 });
 
