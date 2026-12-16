@@ -260,46 +260,23 @@ describe('Assistant: entry points (the floating Ask button)', () => {
     });
   });
 
-  it('turns the assistant off from the chat, after a confirm that says chats are deleted', async () => {
-    let assistant = true;
-    const rest = server();
-    const app = await openAssistant((call) => {
-      if (call.path.endsWith('/me/ai-consent')) {
-        if (call.method === 'PUT') assistant = (call.body as { assistant: boolean }).assistant;
-        return json(200, {
-          data: {
-            features: { recommendations: false, assistant },
-            acceptedPolicyVersion: 2,
-            policy: { version: 2, items: ['What is never sent: reviews and notes.'] },
-            available: true,
-          },
-        });
-      }
-      if (call.path.endsWith('/ai/status')) return json(200, status(assistant));
-      return rest(call);
-    });
-    const trigger = await screen.findByRole('button', { name: 'Turn off assistant' });
-    await app.user.click(trigger);
-    expect(screen.getByText(/deletes your chats/)).toBeTruthy();
-    // The safe choice has the keyboard; Esc backs out and returns it to the button.
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep it on' }));
-    await app.user.keyboard('{Escape}');
-    expect(screen.queryByText(/deletes your chats/)).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Turn off assistant' }));
-    expect(app.calls.some((c) => c.method === 'PUT')).toBe(false);
-
-    await app.user.click(screen.getByRole('button', { name: 'Turn off assistant' }));
+  it('the chat header has Clear and nothing else: no Turn off, no Ready or Working status', async () => {
+    const app = await openAssistant(
+      server({ chat: () => json(200, chatBody(message(61, 'assistant', 'Hi there.'))) }),
+    );
+    const header = screen.getByRole('button', { name: 'Clear' }).closest('header');
+    if (header === null) throw new Error('no chat header');
+    expect(within(header).getAllByRole('button')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /turn off/i })).toBeNull();
+    expect(screen.queryByText(/turn off/i)).toBeNull();
+    expect(screen.queryByText('Ready')).toBeNull();
+    expect(within(header).queryByRole('status')).toBeNull();
+    // Nor does it appear while the assistant works.
+    await send(app, 'hello');
+    expect(await screen.findByText('Hi there.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /turn off/i })).toBeNull();
+    expect(screen.queryByText(/^(Ready|Working on it…)$/)).toBeNull();
     expect(await violations(app.container)).toEqual([]);
-    await app.user.click(screen.getByRole('button', { name: 'Turn off' }));
-    expect(await screen.findByRole('button', { name: 'Turn on assistant' })).toBeTruthy();
-    expect(app.calls.find((c) => c.method === 'PUT')?.body).toEqual({
-      recommendations: false,
-      assistant: false,
-      policyVersion: 2,
-    });
-    await waitFor(() => {
-      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Assistant' }));
-    });
   });
 });
 
@@ -356,11 +333,10 @@ describe('Assistant: chat', () => {
     expect(app.to('/ai/chat')).toHaveLength(0);
   });
 
-  it('shows the status line and Clear needs a second click, then starts a fresh chat', async () => {
+  it('Clear needs a second click, then starts a fresh chat', async () => {
     const app = await openAssistant(
       server({ chat: () => json(200, chatBody(message(61, 'assistant', 'Hi there.'))) }),
     );
-    expect(screen.getByText('Ready')).toBeTruthy();
     // Nothing to clear yet.
     expect(screen.getByRole('button', { name: 'Clear' }).hasAttribute('disabled')).toBe(true);
     await send(app, 'hello');
@@ -511,11 +487,9 @@ describe('Assistant: chat', () => {
     await screen.findByRole('heading', { name: 'Assistant' });
     await send(app, 'hello');
     expect(await screen.findByRole('status', { name: 'The assistant is working' })).toBeTruthy();
-    expect(screen.getByText('Working on it…')).toBeTruthy();
     release();
     expect(await screen.findByText('Done thinking.')).toBeTruthy();
     expect(screen.queryByRole('status', { name: 'The assistant is working' })).toBeNull();
-    expect(screen.getByText('Ready')).toBeTruthy();
   });
 
   it('quota error has no Retry, says so plainly, and keeps what was typed', async () => {

@@ -126,8 +126,7 @@ export function AssistantPage() {
   usePageTitle('Assistant');
   const heading = useHeadingFocus<HTMLHeadingElement>();
   const { client, profile } = useAuth();
-  const { access, refresh } = useAiAccess();
-  const turnedOff = useRef(false);
+  const { access } = useAiAccess();
   const location = useLocation();
   const language = profile?.titleLanguage ?? 'romaji';
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -206,13 +205,6 @@ export function AssistantPage() {
     },
     [],
   );
-
-  // After Turn off the header is gone: the keyboard goes to the page title.
-  useEffect(() => {
-    if (access !== 'off' || !turnedOff.current) return;
-    turnedOff.current = false;
-    heading.current?.focus();
-  }, [access, heading]);
 
   useEffect(() => {
     if (!hasFinePointer()) return;
@@ -437,24 +429,6 @@ export function AssistantPage() {
       });
   };
 
-  // Turning it off deletes the chats on the server, so nothing of them stays on this page either.
-  const turnOff = async () => {
-    const consent = await client.ai.consent();
-    await client.ai.setConsent({
-      recommendations: consent.features.recommendations,
-      assistant: false,
-      policyVersion: consent.policy.version,
-    });
-    startId.current = null;
-    setConversationId(null);
-    setEntries([]);
-    setFailure(null);
-    setNotice(null);
-    setRestoring(false);
-    turnedOff.current = true;
-    refresh();
-  };
-
   const fillDraft = useCallback((text: string) => {
     setDraft(text);
     input.current?.focus();
@@ -509,12 +483,7 @@ export function AssistantPage() {
         </div>
       </header>
       <div className="border-rule bg-paper flex w-full min-w-0 flex-col overflow-clip rounded-sm border">
-        <ChatHeader
-          busy={pending}
-          canClear={entries.length > 0}
-          onClear={clear}
-          onTurnOff={turnOff}
-        />
+        <ChatHeader busy={pending} canClear={entries.length > 0} onClear={clear} />
         <div
           ref={log}
           role="log"

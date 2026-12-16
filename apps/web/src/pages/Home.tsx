@@ -1,8 +1,13 @@
-import { HOME_MAX_PINS, HOME_RECENT, type LibraryEntry } from '@akiba/shared';
-import { useEffect, useState } from 'react';
+import {
+  HOME_MAX_PINS,
+  HOME_RECENT,
+  type LibraryEntry,
+  type LibraryEntryDetail,
+} from '@akiba/shared';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
-import { AiringBar } from '../components/AiringBar';
+import { AiringBar, type SavedProgress } from '../components/AiringBar';
 import { HomeBoard } from '../components/HomeBoard';
 import { SurpriseMe } from '../components/SurpriseMe';
 import { YourTaste } from '../components/YourTaste';
@@ -22,6 +27,18 @@ export function HomePage() {
   const [entries, setEntries] = useState<LibraryEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /**
+   * The last change saved from the big ticket. What it touches elsewhere on the page (the airing
+   * line, the taste numbers) follows it: it is a new object for every save, so each one is noticed.
+   */
+  const [saved, setSaved] = useState<(SavedProgress & { count: number }) | null>(null);
+  const onEntrySaved = useCallback((updated: LibraryEntryDetail) => {
+    setSaved((last) => ({
+      entryId: updated.id,
+      progress: updated.progress,
+      count: (last?.count ?? 0) + 1,
+    }));
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -49,7 +66,7 @@ export function HomePage() {
       {ready ? (
         <>
           <h1 className="sr-only">Home</h1>
-          <HomeBoard entries={entries} greeting={greeting} />
+          <HomeBoard entries={entries} greeting={greeting} onEntrySaved={onEntrySaved} />
         </>
       ) : entries === null && error === null ? (
         // The cinema's room is kept while the list loads, so nothing below it jumps when it arrives.
@@ -101,9 +118,9 @@ export function HomePage() {
         </div>
       )}
       <div className="home-pad grid grid-cols-[minmax(0,1fr)] gap-14">
-        <AiringBar />
+        <AiringBar saved={saved} />
         <SurpriseMe unavailable={error !== null} />
-        <YourTaste />
+        <YourTaste refreshKey={saved?.count ?? 0} />
       </div>
     </div>
   );

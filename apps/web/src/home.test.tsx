@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { json, problem, renderApp, signedInHandler, violations, type Call } from './test/render';
 
 /**
@@ -460,6 +460,184 @@ describe('Home: changing Watched on the ticket', () => {
         'status',
       );
       expect(live.some((node) => /stamped/.test(node.textContent ?? ''))).toBe(false);
+    });
+  });
+});
+
+describe('Home: Your taste follows what is saved on the ticket', () => {
+  const tasteOf = (hours: number, episodes: number) => ({
+    enough: true,
+    genres: [
+      { name: 'Drama', score: 100 },
+      { name: 'Action', score: 70 },
+      { name: 'Romance', score: 40 },
+    ],
+    topStudio: null,
+    hours,
+    episodes,
+    finished: 4,
+    meanRating: 8,
+    favorites: [],
+  });
+
+  /** A server with one show on the ticket; `taste` answers each request for the taste, in order. */
+  const withTaste = (taste: (n: number) => Response | Promise<Response>) => {
+    let asked = 0;
+    return async (call: Call) => {
+      if (call.path.endsWith('/library/taste')) return taste(++asked);
+      if (call.path.endsWith('/progress'))
+        return json(200, {
+          data: { ...entry(1, { progress: 4 }), review: null, notes: null, runs: [] },
+          suggestComplete: false,
+        });
+      return serve([entry(1)])(call);
+    };
+  };
+
+  // Not in StrictMode: it runs every effect twice in development, which would double the first request.
+  const taste = (app: { to: (suffix: string) => Call[] }) => app.to('/library/taste');
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('asks for the taste once more after a save, once things have been quiet for a moment', async () => {
+    const app = renderApp({
+      route: '/',
+      strict: false,
+      handler: withTaste((n) => json(200, { data: tasteOf(10 * n, 100 * n) })),
+    });
+    await ready();
+    await screen.findByText('100');
+    expect(taste(app)).toHaveLength(1);
+    await app.user.click(screen.getByRole('button', { name: '+1 episode of Show 1' }));
+    await waitFor(() => {
+      expect(app.to('/progress')).toHaveLength(1);
+    });
+    // Not at once: a burst of taps must not be a burst of requests.
+    expect(taste(app)).toHaveLength(1);
+    await waitFor(() => {
+      expect(taste(app)).toHaveLength(2);
+    });
+    expect(await screen.findByText('200')).toBeTruthy();
+    await pause(900);
+    expect(taste(app)).toHaveLength(2);
+  });
+
+  it('a burst of saves is one request for the taste', async () => {
+    const app = renderApp({
+      route: '/',
+      strict: false,
+      handler: withTaste((n) => json(200, { data: tasteOf(10 * n, 100 * n) })),
+    });
+    await ready();
+    await screen.findByText('100');
+    const plus = screen.getByRole('button', { name: '+1 episode of Show 1' });
+    await app.user.click(plus);
+    await app.user.click(plus);
+    await app.user.click(plus);
+    await waitFor(() => {
+      expect(app.to('/progress')).toHaveLength(3);
+    });
+    await waitFor(() => {
+      expect(taste(app)).toHaveLength(2);
+    });
+    await pause(900);
+    expect(taste(app)).toHaveLength(2);
+  });
+
+  it('keeps the old numbers on screen while the new ones are on their way', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const app = renderApp({
+      route: '/',
+      strict: false,
+      handler: withTaste(async (n) => {
+        if (n > 1) await gate;
+        return json(200, { data: tasteOf(10 * n, 100 * n) });
+      }),
+    });
+    await ready();
+    await screen.findByText('100');
+    await app.user.click(screen.getByRole('button', { name: '+1 episode of Show 1' }));
+    await waitFor(() => {
+      expect(taste(app)).toHaveLength(2);
+    });
+    const section = screen.getByRole('region', { name: /Your taste, the drama fan/ });
+    expect(within(section).getByText('100')).toBeTruthy();
+    release();
+    expect(await screen.findByText('200')).toBeTruthy();
+    expect(screen.queryByText('100')).toBeNull();
+  });
+
+  it('keeps the old numbers, without a word, when the new ones cannot be loaded', async () => {
+    const app = renderApp({
+      route: '/',
+      strict: false,
+      handler: withTaste((n) =>
+        n === 1 ? json(200, { data: tasteOf(10, 100) }) : problem(500, 'INTERNAL_ERROR'),
+      ),
+    });
+    await ready();
+    await screen.findByText('100');
+    await app.user.click(screen.getByRole('button', { name: '+1 episode of Show 1' }));
+    await waitFor(() => {
+      expect(taste(app)).toHaveLength(2);
+    });
+    await pause(300);
+    expect(screen.getByText('100')).toBeTruthy();
+    expect(screen.queryByText(/could not be loaded/i)).toBeNull();
+  });
+});
+
+describe('Home: "Airing for you this week" follows what is saved on the ticket', () => {
+  // Wednesday noon, UTC: episode 8 aired an hour ago. Only Date is faked: timers stay real.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-25T12:00:00.000Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('an episode logged on the big ticket leaves the line at once', async () => {
+    const shows = [entry(1, { progress: 7 })];
+    const app = renderApp({
+      route: '/',
+      handler: signedInHandler({ timeZone: 'UTC' }, (call) => {
+        if (call.path.endsWith('/library/schedule'))
+          return json(200, {
+            data: [
+              {
+                entryId: id(1),
+                title: shows[0]?.title,
+                entryStatus: 'watching',
+                episode: 8,
+                airsAt: '2026-11-25T11:00:00.000Z',
+                progress: 7,
+                watched: false,
+              },
+            ],
+            onBreak: [],
+          });
+        if (call.path.endsWith('/progress'))
+          return json(200, {
+            data: { ...entry(1, { progress: 8 }), review: null, notes: null, runs: [] },
+            suggestComplete: false,
+          });
+        if (call.path.endsWith('/library/taste')) return problem(404, 'NOT_FOUND');
+        return serve(shows)(call);
+      }),
+    });
+    await ready();
+    const bar = await screen.findByRole('region', { name: 'Airing for you this week' });
+    expect(within(bar).getByText(/Ep 8 · Aired/)).toBeTruthy();
+    await app.user.click(
+      within(screen.getByRole('article', { name: /^Now showing: / })).getByRole('button', {
+        name: '+1 episode of Show 1',
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Airing for you this week' })).toBeNull();
     });
   });
 });

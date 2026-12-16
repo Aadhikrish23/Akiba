@@ -1,5 +1,5 @@
 import type { Taste } from '@akiba/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { displayTitle } from '../lib/titles';
@@ -7,6 +7,8 @@ import { displayTitle } from '../lib/titles';
 const CENTRE_X = 280;
 const CENTRE_Y = 250;
 const RADIUS = 190;
+/** How long after the last change the numbers are asked for again: a burst of taps is one request. */
+const REFRESH_DELAY_MS = 600;
 
 /** A point on the radar: spoke `index` of `count`, `r` from the centre; the first spoke points up. */
 function point(index: number, count: number, r: number): [number, number] {
@@ -64,29 +66,47 @@ function Radar({ genres }: { genres: Taste['genres'] }) {
  * Home's "Your taste": a radar of the genres the library leans to, the totals, one sentence and the
  * best rated covers. Until a few shows are watched it says so instead of guessing. Hidden if the
  * summary cannot be loaded: it is a nice-to-have, not something to retry on Home.
+ *
+ * `refreshKey` goes up whenever something the numbers come from was saved on Home; after a quiet
+ * moment the summary is asked for again. The numbers on screen stay until the new ones arrive, and
+ * if that fails they stay for good: only a first load that fails says so.
  */
-export function YourTaste() {
+export function YourTaste({ refreshKey = 0 }: { refreshKey?: number }) {
   const { client } = useAuth();
   const [taste, setTaste] = useState<Taste | null>(null);
   const [shown, setShown] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const loaded = useRef(false);
 
   useEffect(() => {
     let live = true;
-    setFailed(false);
-    client.library
-      .taste()
-      .then((result) => {
-        if (live) setTaste(result);
-      })
-      .catch(() => {
-        if (live) setFailed(true);
-      });
+    const load = () => {
+      setFailed(false);
+      client.library
+        .taste()
+        .then((result) => {
+          loaded.current = true;
+          if (live) setTaste(result);
+        })
+        .catch(() => {
+          if (live && !loaded.current) setFailed(true);
+        });
+    };
+    // The first load (and "Try again") goes at once; a refresh of numbers already shown waits for
+    // the taps to stop.
+    if (!loaded.current) {
+      load();
+      return () => {
+        live = false;
+      };
+    }
+    const timer = setTimeout(load, REFRESH_DELAY_MS);
     return () => {
       live = false;
+      clearTimeout(timer);
     };
-  }, [client, attempt]);
+  }, [client, attempt, refreshKey]);
 
   // The shape grows in when the section first comes into view.
   const [node, setNode] = useState<HTMLElement | null>(null);
