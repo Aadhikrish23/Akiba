@@ -192,7 +192,7 @@ test('steps through weeks without a limit and back, and says so when nothing air
   await expect(page.getByRole('heading', { level: 1, name: 'On air' })).toBeVisible();
   await expect(page.getByText('Nothing you follow airs this week.').first()).toBeVisible();
   await expect(page.getByText(/All caught up/)).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: 'Today' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: /^Today · / })).toBeVisible();
 
   const range = page.getByText(/^[A-Z][a-z]{2} \d+ – /);
   const thisWeek = await range.textContent();
@@ -205,18 +205,18 @@ test('steps through weeks without a limit and back, and says so when nothing air
   // "Today" brings you back to this week and its day.
   await page.getByRole('button', { name: 'Today', exact: true }).click();
   await expect(range).toHaveText(thisWeek!);
-  await expect(page.getByRole('heading', { level: 2, name: 'Today' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: /^Today · / })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Today', exact: true })).toHaveCount(0);
 
   // Arrow keys move a day (on into the next week at the end of this one), T returns to today.
   const heading = page.locator('#board-heading');
   await page.keyboard.press('ArrowRight');
-  await expect(heading).toHaveText('Tomorrow');
+  await expect(heading).toHaveText(/^Tomorrow · /);
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('ArrowLeft');
-  await expect(heading).toHaveText('Yesterday');
+  await expect(heading).toHaveText(/^Yesterday · /);
   await page.keyboard.press('t');
-  await expect(heading).toHaveText('Today');
+  await expect(heading).toHaveText(/^Today · /);
 });
 
 test('the day buttons count what airs, and the arrow keys move between days', async ({ page }) => {

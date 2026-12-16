@@ -367,9 +367,10 @@ describe('Shelf: my shelf (FR-LIB-003…005)', () => {
     expect(
       aisle('Seen it all').getByRole('link', { name: /^Show 3, Completed.*rated 9$/ }),
     ).toBeTruthy();
-    // No total beside the tab's name, and no count beside each shelf's name.
+    // No total beside the tab's name, and the count sits in the eyebrow, not in the heading.
     expect(screen.getByRole('tab', { name: 'My shelf' }).textContent).toBe('My shelf');
-    expect(document.querySelector('.aisle__sign')?.textContent).not.toMatch(/\d/);
+    expect(document.querySelector('.aisle__sign h2')?.textContent).not.toMatch(/\d/);
+    expect(document.querySelector('.aisle__eyebrow')?.textContent).toMatch(/^視聴中 · 2/);
     expect(screen.getByRole('tab', { name: 'Find more' })).toBeTruthy();
   });
 
@@ -547,7 +548,7 @@ describe('Shelf: my shelf (FR-LIB-003…005)', () => {
           : undefined,
       ),
     });
-    expect(await screen.findByText('Nothing here yet.')).toBeTruthy();
+    expect(await screen.findByText('Nothing planned yet.')).toBeTruthy();
     cleanup();
     renderApp({
       route: '/shelf?genre=Comedy',
@@ -649,6 +650,11 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
     ).toEqual({ titleId: TITLE, status: 'watching' });
   });
 
+  /** Alerts, episode count, review, viewings and Remove are folded under "More". */
+  const openMore = async (app: ReturnType<typeof renderApp>) => {
+    await app.user.click(await screen.findByRole('button', { name: /^More/ }));
+  };
+
   const shelf = (
     overrides: Record<string, unknown> = {},
     extra: (call: Call) => Response | undefined = () => undefined,
@@ -676,6 +682,7 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
       expect(app.calls.find((call) => call.method === 'PATCH')?.body).toEqual({ rating: 8 });
     });
     await app.user.click(screen.getByLabelText('Favorite'));
+    await openMore(app);
     await app.user.type(screen.getByLabelText('Your review (private)'), 'Lovely');
     await app.user.click(screen.getByRole('button', { name: 'Save review' }));
     await waitFor(() => {
@@ -758,7 +765,8 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
           : undefined,
       ),
     });
-    const select = await screen.findByLabelText('Episode alerts for this title');
+    await openMore(app);
+    const select = screen.getByLabelText('Episode alerts for this title');
     expect((select as HTMLSelectElement).value).toBe(''); // follows the account
     await app.user.selectOptions(select, 'Off');
     await waitFor(() => {
@@ -796,7 +804,8 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
         return undefined;
       }),
     });
-    await app.user.click(await screen.findByRole('button', { name: 'Edit episode count' }));
+    await openMore(app);
+    await app.user.click(screen.getByRole('button', { name: 'Edit episode count' }));
     const field = screen.getByLabelText('Number of episodes');
     await app.user.clear(field);
     await app.user.type(field, '24');
@@ -820,7 +829,8 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
           : undefined,
       ),
     });
-    await app.user.click(await screen.findByRole('button', { name: 'Edit episode count' }));
+    await openMore(app);
+    await app.user.click(screen.getByRole('button', { name: 'Edit episode count' }));
     const field = screen.getByLabelText('Number of episodes');
     expect(document.activeElement).toBe(field); // focus moves into the editor
     const save = screen.getByRole('button', { name: 'Save' });
@@ -848,7 +858,8 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
 
   it('Escape closes the episode count editor and puts focus back', async () => {
     const app = renderApp({ route: `/title/${TITLE}`, handler: shelf({}) });
-    await app.user.click(await screen.findByRole('button', { name: 'Edit episode count' }));
+    await openMore(app);
+    await app.user.click(screen.getByRole('button', { name: 'Edit episode count' }));
     await app.user.keyboard('{Escape}');
     await waitFor(() => {
       expect(document.activeElement).toBe(
@@ -911,7 +922,8 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
           : undefined,
       ),
     });
-    await app.user.type(await screen.findByLabelText('Your review (private)'), 'Lovely');
+    await openMore(app);
+    await app.user.type(screen.getByLabelText('Your review (private)'), 'Lovely');
     await app.user.click(screen.getByRole('button', { name: 'Save review' }));
     expect(await screen.findByText('Review saved.')).toBeTruthy();
     await app.user.type(screen.getByLabelText('Your review (private)'), '!');
@@ -974,6 +986,7 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
       ),
     });
     await app.user.click(await screen.findByRole('button', { name: 'Rewatch' }));
+    await openMore(app);
     const viewings = await screen.findByRole('list', { name: 'Viewings' });
     expect(within(viewings).getAllByRole('listitem')).toHaveLength(2);
     expect(within(viewings).getByText(/Run 2: started 2026-11-18, in progress/)).toBeTruthy();
@@ -1013,20 +1026,50 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
     expect(more.getAttribute('aria-expanded')).toBe('false');
     const panel = document.getElementById(more.getAttribute('aria-controls') ?? '');
     expect(panel).not.toBeNull();
-    // What stays in view on a phone sits outside the panel; the rest is inside it.
+    // Folded at every width: the attribute hides it, not a breakpoint class.
+    expect(panel?.hidden).toBe(true);
+    expect(panel?.className).not.toMatch(/min-\[960px\]/);
+    expect(more.className).not.toMatch(/min-\[960px\]/);
+    expect(screen.queryByRole('button', { name: 'Edit episode count' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove from shelf' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save review' })).toBeNull();
+    // What stays in view sits outside the panel; the rest is inside it.
     expect(panel?.contains(screen.getByLabelText('Your review (private)'))).toBe(true);
     expect(panel?.contains(screen.getByLabelText('Episode alerts for this title'))).toBe(true);
-    expect(panel?.contains(screen.getByRole('button', { name: 'Edit episode count' }))).toBe(true);
-    expect(panel?.contains(screen.getByRole('button', { name: 'Remove from shelf' }))).toBe(true);
+    expect(panel?.contains(screen.getByText('Edit episode count'))).toBe(true);
+    expect(panel?.contains(screen.getByText('Remove from shelf'))).toBe(true);
     expect(panel?.contains(screen.getByRole('slider', { name: 'Your rating' }))).toBe(false);
     expect(panel?.contains(screen.getByLabelText('Favorite'))).toBe(false);
     expect(panel?.contains(screen.getByRole('button', { name: /^\+1 episode/ }))).toBe(false);
     await app.user.click(more);
     expect(more.getAttribute('aria-expanded')).toBe('true');
-    expect(panel?.className).not.toMatch(/\bhidden\b/);
+    expect(panel?.hidden).toBe(false);
+    expect(screen.getByRole('button', { name: 'Remove from shelf' })).toBeTruthy();
     await app.user.click(more);
     expect(more.getAttribute('aria-expanded')).toBe('false');
-    expect(panel?.className).toMatch(/\bhidden\b/);
+    expect(panel?.hidden).toBe(true);
+  });
+
+  it('keeps a review draft when More closes, and when another field saves meanwhile', async () => {
+    const app = renderApp({
+      route: `/title/${TITLE}`,
+      handler: shelf({}, (call) =>
+        call.method === 'PATCH'
+          ? json(200, { data: detail(1, call.body as Record<string, unknown>) })
+          : undefined,
+      ),
+    });
+    await openMore(app);
+    await app.user.type(screen.getByLabelText('Your review (private)'), 'Half a thought');
+    await openMore(app); // closes it
+    await app.user.selectOptions(screen.getByLabelText('Status'), 'on_hold');
+    await waitFor(() => {
+      expect(screen.getByLabelText<HTMLSelectElement>('Status').value).toBe('on_hold');
+    });
+    await openMore(app);
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Your review (private)').value).toBe(
+      'Half a thought',
+    );
   });
 
   it('removing asks first, keeps the viewings, and returns to "Add to your shelf"', async () => {
@@ -1036,7 +1079,8 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
         call.method === 'DELETE' ? new Response(null, { status: 204 }) : undefined,
       ),
     });
-    await app.user.click(await screen.findByRole('button', { name: 'Remove from shelf' }));
+    await openMore(app);
+    await app.user.click(screen.getByRole('button', { name: 'Remove from shelf' }));
     expect(screen.getByRole('alert').textContent).toMatch(/Your viewings are kept/);
     await app.user.click(screen.getByRole('button', { name: 'Yes, remove it' }));
     expect(await screen.findByRole('heading', { name: 'Add to your shelf' })).toBeTruthy();
@@ -1045,7 +1089,8 @@ describe('The shelf panel on a title page (doc 08 key flows 2–4)', () => {
   it('the remove question takes focus on "Keep it", and Esc cancels back to the button', async () => {
     const app = renderApp({ route: `/title/${TITLE}`, handler: shelf() });
     const remove = () => screen.getByRole('button', { name: 'Remove from shelf' });
-    await app.user.click(await screen.findByRole('button', { name: 'Remove from shelf' }));
+    await openMore(app);
+    await app.user.click(remove());
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Keep it' }));
     await app.user.keyboard('{Escape}');
     expect(screen.queryByRole('alert')).toBeNull();

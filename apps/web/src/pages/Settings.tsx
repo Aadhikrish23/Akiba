@@ -28,6 +28,7 @@ import type { ShellContext } from '../layout/AppShell';
 import { ApiError, NotSignedInError } from '@akiba/api-client';
 import { describeError } from '../lib/errors';
 import { usePageTitle } from '../lib/page';
+import { accountZone } from '../lib/schedule';
 import { applyTheme, readTheme, watchTheme, type ThemeChoice } from '../lib/theme';
 import { ENTRY_LABEL } from '../lib/titles';
 
@@ -232,7 +233,7 @@ function SettingsView() {
         alerts={alerts}
         shared={share.status?.active === true}
       />
-      <div className="min-w-0">
+      <div className="set-col">
         <Tabs current={tab} onSelect={select} />
         <Panel id="you" current={tab}>
           <YouPanel
@@ -256,7 +257,7 @@ function SettingsView() {
   );
 }
 
-/** The time now in the account's zone; empty when the browser does not know the zone. */
+/** The time now in `zone`; empty when the browser does not know the zone. */
 function useLocalTime(zone: string): string {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -314,11 +315,13 @@ function Pass({
   shared: boolean;
 }) {
   const show = usePassShow();
-  const time = useLocalTime(zone);
+  // The zone times are really shown in: the browser's while the account is still on the default.
+  const inUse = accountZone(zone).zone;
+  const time = useLocalTime(inUse);
   const title = show === null ? null : titleNameIn(show, language);
   const facts = [
     ['Titles in', LANGUAGES[language].name],
-    ['Time zone', zone],
+    ['Time zone', inUse],
     ['Episode alerts', alerts ? 'On' : 'Off'],
     ['Shared shelf', shared ? 'Link on' : 'Private'],
   ] as const;
@@ -465,6 +468,7 @@ function YouPanel({
   // The value last sent: leaving the field again must not repeat a save (and drop its message).
   const sent = useRef<string | null>(null);
   if (profile === null) return null;
+  const inUse = accountZone(profile.timeZone);
 
   const saveName = (again: boolean) => {
     if (name === (profile.displayName ?? '')) return;
@@ -522,6 +526,7 @@ function YouPanel({
         <select
           id="settings-zone"
           className="set-box set-select ui-field"
+          aria-describedby="settings-zone-note"
           value={profile.timeZone}
           onChange={(event) => {
             save(feedback, { timeZone: event.target.value });
@@ -533,6 +538,11 @@ function YouPanel({
             </option>
           ))}
         </select>
+        <p id="settings-zone-note" className="set-row__note">
+          {inUse.fromBrowser
+            ? `Using your browser’s zone, ${inUse.zone}. On air times follow it.`
+            : `Using ${inUse.zone}. On air times follow it.`}
+        </p>
       </div>
       <Switch
         label="New episode alerts"
@@ -554,10 +564,11 @@ function YouPanel({
           });
         }}
       />
-      <div className="set-quiet">
-        <button type="button" onClick={signOut}>
+      <div className="set-row set-row--last">
+        <span className="set-row__name">Session</span>
+        <Button type="button" onClick={signOut}>
           Log out
-        </button>
+        </Button>
       </div>
     </>
   );

@@ -264,9 +264,13 @@ describe('On air: the week board', () => {
   it('names Tomorrow and Yesterday', async () => {
     renderApp({ route: '/on-air', handler: serving([]) });
     await clickDay(/^THU/);
-    expect(await screen.findByRole('heading', { level: 2, name: 'Tomorrow' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Tomorrow · Thu 26 Nov' }),
+    ).toBeTruthy();
     await clickDay(/^TUE/);
-    expect(await screen.findByRole('heading', { level: 2, name: 'Yesterday' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Yesterday · Tue 24 Nov' }),
+    ).toBeTruthy();
   });
 
   it('steps through weeks without a limit, and Today brings you back', async () => {
@@ -296,15 +300,19 @@ describe('On air: the week board', () => {
     await waitFor(() => {
       expect(lastFrom(app)).toBe('2026-11-23');
     });
-    expect(await screen.findByRole('heading', { level: 2, name: 'Today' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Today · Wed 25 Nov' }),
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
   });
 
   it('← and → move a day, crossing into the next and the previous week; T returns to today', async () => {
     const app = renderApp({ route: '/on-air', handler: serving([]) });
-    await screen.findByRole('heading', { level: 2, name: 'Today' });
+    await screen.findByRole('heading', { level: 2, name: 'Today · Wed 25 Nov' });
     await app.user.keyboard('{ArrowRight}');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Tomorrow' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Tomorrow · Thu 26 Nov' }),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: /^THU/ }).getAttribute('aria-pressed')).toBe('true');
     // Thursday to Sunday is three more, one more reaches Monday of the next week.
     await app.user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}');
@@ -321,16 +329,18 @@ describe('On air: the week board', () => {
     });
     expect(screen.getByRole('button', { name: /^SUN/ }).getAttribute('aria-pressed')).toBe('true');
     await app.user.keyboard('t');
-    expect(await screen.findByRole('heading', { level: 2, name: 'Today' })).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { level: 2, name: 'Today · Wed 25 Nov' }),
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: /^WED/ }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keys are ignored while a field has focus', async () => {
     const app = renderApp({ route: '/on-air', handler: serving([]) });
-    await screen.findByRole('heading', { level: 2, name: 'Today' });
+    await screen.findByRole('heading', { level: 2, name: 'Today · Wed 25 Nov' });
     await app.user.click(await screen.findByRole('checkbox', { name: 'Show read' }));
     await app.user.keyboard('{ArrowRight}t');
-    expect(screen.getByRole('heading', { level: 2, name: 'Today' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: 'Today · Wed 25 Nov' })).toBeTruthy();
   });
 
   describe('a show on a break', () => {

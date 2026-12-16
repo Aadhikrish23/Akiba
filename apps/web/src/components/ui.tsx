@@ -115,8 +115,25 @@ export function SearchField({ label, onClear, value, ...input }: SearchFieldProp
   );
 }
 
+/**
+ * One button language, three tiers and one radius: `primary` is a filled accent pill, `outline`
+ * (the default) is the secondary pill, and `link` is the tertiary text link (`danger` is the same
+ * link for destructive actions). Pills are 44px tall; a text link keeps its line height, so it can
+ * sit in a sentence, and reaches 44px with an invisible hit area.
+ */
+const PILL =
+  'inline-flex h-11 items-center justify-center gap-2 rounded-full border-[1.5px] px-5 text-base';
+const TEXT_LINK =
+  "relative inline-flex min-h-6 items-center text-base font-medium underline underline-offset-4 after:absolute after:inset-x-0 after:top-1/2 after:h-11 after:-translate-y-1/2 after:content-['']";
+const BUTTON_STYLES = {
+  primary: `${PILL} border-transparent bg-accent text-on-accent font-bold`,
+  outline: `${PILL} border-rule text-ink font-medium hover:border-ink`,
+  link: TEXT_LINK,
+  danger: `${TEXT_LINK} text-danger`,
+};
+
 interface ButtonProps extends ComponentPropsWithoutRef<'button'> {
-  readonly variant?: 'primary' | 'outline' | 'subtle' | 'link';
+  readonly variant?: keyof typeof BUTTON_STYLES;
   readonly busy?: boolean;
 }
 
@@ -129,16 +146,8 @@ export function Button({
   className,
   ...rest
 }: ButtonProps) {
-  const style =
-    variant === 'primary'
-      ? 'text-base h-11 rounded-full px-5 bg-accent text-on-accent font-bold'
-      : variant === 'outline'
-        ? 'text-base h-11 rounded-full px-5 border-[1.5px] border-rule text-ink hover:border-ink'
-        : variant === 'subtle'
-          ? // A small secondary action with an icon: still a 44px target, but quieter than outline.
-            'text-sm inline-flex h-11 items-center gap-2 rounded-full pr-4 pl-3.5 border-[1.5px] border-rule bg-raised text-ink hover:border-ink hover:bg-raised-2'
-          : 'text-base underline underline-offset-4 inline-flex min-h-6 items-center';
-  const base = 'ui-btn font-medium disabled:opacity-60 cursor-pointer';
+  const style = BUTTON_STYLES[variant];
+  const base = 'ui-btn disabled:opacity-60 cursor-pointer';
   return (
     <button
       {...rest}

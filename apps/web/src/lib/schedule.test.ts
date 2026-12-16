@@ -4,11 +4,17 @@ import {
   addMonths,
   clock,
   daysBetween,
+  monthCells,
   monthGrid,
+  monthLabel,
+  monthParam,
   mondayOf,
   mondayOfDate,
+  nextAiringDay,
+  parseMonthParam,
   place,
   safeZone,
+  slotsByDay,
   startOfDay,
   stateOf,
 } from './schedule';
@@ -172,6 +178,87 @@ describe('calendar months', () => {
     expect(addMonths({ y: 2026, m: 1, d: 31 }, -1)).toEqual({ y: 2025, m: 12, d: 1 });
     expect(daysBetween({ y: 2026, m: 11, d: 23 }, { y: 2026, m: 12, d: 7 })).toBe(14);
     expect(daysBetween({ y: 2026, m: 12, d: 7 }, { y: 2026, m: 11, d: 23 })).toBe(-14);
+  });
+});
+
+describe('the month view', () => {
+  it('reads and writes the month in the address ("2026-12")', () => {
+    expect(parseMonthParam('2026-12')).toEqual({ y: 2026, m: 12, d: 1 });
+    expect(parseMonthParam('2027-01')).toEqual({ y: 2027, m: 1, d: 1 });
+    expect(monthParam({ y: 2026, m: 3, d: 17 })).toBe('2026-03');
+    for (const bad of [
+      null,
+      '',
+      '2026',
+      '2026-13',
+      '2026-00',
+      '2026-1',
+      'abc',
+      '1999-12',
+      '2026-12-01',
+    ]) {
+      expect(parseMonthParam(bad)).toBeNull();
+    }
+    expect(monthLabel({ y: 2026, m: 12, d: 1 })).toBe('December 2026');
+  });
+
+  it('lays out December 2026 (starts on a Tuesday): five weeks, a Monday start, muted edges', () => {
+    const cells = monthCells({ y: 2026, m: 12, d: 1 });
+    expect(cells).toHaveLength(35);
+    expect(cells[0]).toEqual({ date: { y: 2026, m: 11, d: 30 }, index: 0, inMonth: false });
+    expect(cells[1]).toMatchObject({ date: { y: 2026, m: 12, d: 1 }, index: 1, inMonth: true });
+    expect(cells.filter((cell) => cell.inMonth)).toHaveLength(31);
+    // 31 Dec is a Thursday: the last row runs on into January.
+    expect(cells[31]).toMatchObject({ date: { y: 2026, m: 12, d: 31 }, inMonth: true });
+    expect(cells[34]).toEqual({ date: { y: 2027, m: 1, d: 3 }, index: 34, inMonth: false });
+  });
+
+  it('lays out a six-week month and a four-week month with no muted days', () => {
+    expect(monthCells({ y: 2026, m: 11, d: 1 })).toHaveLength(42);
+    const february = monthCells({ y: 2027, m: 2, d: 1 });
+    expect(february).toHaveLength(28);
+    expect(february.every((cell) => cell.inMonth)).toBe(true);
+  });
+
+  it('puts a late-night episode on the evening before, across a month and a time zone', () => {
+    const start = monthGrid({ y: 2026, m: 12, d: 1 }).start; // Mon 30 Nov
+    // 2:00 JST on 1 Jan is 17:00 UTC on 31 Dec: the late night of 31 December, written 26:00.
+    const late = place(slotAt('2026-12-31T17:00:00.000Z'), start, 'Asia/Tokyo');
+    expect(late).toMatchObject({ dayIndex: 31, hour: 26 });
+    // 0:30 JST on 1 Dec is the late night of 30 November, a muted day of the December grid.
+    const early = place(slotAt('2026-11-30T15:30:00.000Z'), start, 'Asia/Tokyo');
+    expect(early).toMatchObject({ dayIndex: 0, hour: 24 });
+    // The same instant is 10:30 am on 30 Nov in New York: day 0 as well, not a late night.
+    expect(place(slotAt('2026-11-30T15:30:00.000Z'), start, 'America/New_York')).toMatchObject({
+      dayIndex: 0,
+      hour: 10,
+    });
+  });
+
+  it('groups slots by day index in broadcast order', () => {
+    const start = { y: 2026, m: 11, d: 30 };
+    const a = place(slotAt('2026-12-02T22:00:00.000Z'), start, 'UTC');
+    const b = place(slotAt('2026-12-02T09:00:00.000Z'), start, 'UTC');
+    const c = place(slotAt('2026-12-03T01:00:00.000Z'), start, 'UTC'); // 25:00 on the 2nd
+    const d = place(slotAt('2026-12-05T10:00:00.000Z'), start, 'UTC');
+    const byDay = slotsByDay([a, d, c, b]);
+    expect([...byDay.keys()].sort((x, y) => x - y)).toEqual([2, 5]);
+    expect(byDay.get(2)?.map((slot) => clock(slot))).toEqual(['9:00', '22:00', '25:00']);
+  });
+
+  it('finds the next day with something airing, and none after the last', () => {
+    const start = { y: 2026, m: 11, d: 30 };
+    const slots = [
+      place(slotAt('2026-12-02T22:00:00.000Z'), start, 'UTC'),
+      place(slotAt('2026-12-04T22:00:00.000Z'), start, 'UTC'),
+      place(slotAt('2026-12-04T23:00:00.000Z'), start, 'UTC'),
+    ];
+    const byDay = slotsByDay(slots);
+    expect(nextAiringDay(byDay, 0, 6)).toEqual({ index: 2, count: 1 });
+    expect(nextAiringDay(byDay, 2, 6)).toEqual({ index: 4, count: 2 });
+    expect(nextAiringDay(byDay, 4, 6)).toBeNull();
+    // Only inside the window asked for.
+    expect(nextAiringDay(byDay, 2, 3)).toBeNull();
   });
 });
 

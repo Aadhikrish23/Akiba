@@ -1,26 +1,30 @@
 import { ApiError, NetworkError } from '@akiba/api-client';
 import type { AssistantAction, AssistantMessage } from '@akiba/shared';
-import { memo, useCallback, useEffect, useId, useRef, useState } from 'react';
-import { useLocation } from 'react-router';
-import { useAuth } from '../auth/AuthContext';
-import { ChatHeader } from '../components/assistant/ChatHeader';
-import { EmptyState } from '../components/assistant/EmptyState';
-import { ErrorCard } from '../components/assistant/ErrorCard';
-import { EntryFrame, LogEntry } from '../components/assistant/LogEntry';
-import { PromptInput } from '../components/assistant/PromptInput';
-import { TurnOn } from '../components/assistant/TurnOn';
-import { TypingIndicator } from '../components/assistant/TypingIndicator';
-import { Notice } from '../components/ui';
-import { useAiAccess } from '../lib/aiAccess';
-import { describeError } from '../lib/errors';
-import { useHeadingFocus, usePageTitle } from '../lib/page';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { useAuth } from '../../auth/AuthContext';
+import { useAiAccess } from '../../lib/aiAccess';
+import { describeError } from '../../lib/errors';
+import type { LogEntry } from './LogEntry';
+
+type TitleLanguage = NonNullable<Parameters<typeof LogEntry>[0]['language']>;
 
 const DRAFT_KEY = 'akiba.assistant.draft';
 const CONVERSATION_KEY = 'akiba.assistant.conversation';
+const DOCK_KEY = 'akiba.assistant.docked';
 
-function readStored(key: string): string | null {
+function readStored(key: string, area: 'session' | 'local' = 'session'): string | null {
   try {
-    return sessionStorage.getItem(key);
+    return (area === 'local' ? localStorage : sessionStorage).getItem(key);
   } catch {
     return null;
   }
@@ -51,102 +55,93 @@ function canRetry(error: unknown): boolean {
   return error instanceof NetworkError;
 }
 
-interface Failure {
+function isNotFound(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404;
+}
+
+/** A phone keyboard pops up on focus; only a mouse-and-keyboard device gets the box refocused. */
+export function hasFinePointer(): boolean {
+  if (typeof window.matchMedia !== 'function') return true;
+  return !window.matchMedia('(pointer: coarse)').matches;
+}
+
+export interface Failure {
   title?: string;
   text: string;
   retry: boolean;
 }
 
 /** One line of the log. A local one is a message of yours the server has not answered yet. */
-interface Entry {
+export interface Entry {
   message: AssistantMessage;
   local?: 'sending' | 'failed';
 }
 
-function timeOf(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? ''
-    : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+export interface AssistantApi {
+  /** Is the side panel showing. */
+  readonly open: boolean;
+  /** Open the panel. `prompt` is a question to show as the box's hint (Home and Shelf). */
+  readonly openPanel: (options?: { prompt?: string }) => void;
+  readonly closePanel: () => void;
+  /** Pinned beside the page (wide screens only): the page gets room instead of being covered. */
+  readonly docked: boolean;
+  readonly toggleDock: () => void;
+  /** The Ask button, so closing the panel can hand the keyboard back to it. */
+  readonly askButton: RefObject<HTMLButtonElement | null>;
+  /** A question to show as the box's hint, set when the Ask button opens the panel on Home or Shelf. */
+  readonly suggestion: string | undefined;
+  readonly language: TitleLanguage;
+  readonly entries: readonly Entry[];
+  readonly restoring: boolean;
+  readonly pending: boolean;
+  readonly failure: Failure | null;
+  readonly notice: string | null;
+  readonly draft: string;
+  readonly setDraft: (draft: string) => void;
+  readonly inputRef: RefObject<HTMLTextAreaElement | null>;
+  readonly send: (text: string, retryId?: string) => void;
+  readonly sendDraft: () => void;
+  readonly retryLast: () => void;
+  readonly clear: () => void;
+  readonly fillDraft: (text: string) => void;
+  readonly focusInput: () => void;
+  readonly replaceAction: (messageId: string, action: AssistantAction) => void;
+  readonly reportReply: (messageId: string, note?: string) => Promise<void>;
 }
 
-function isNotFound(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 404;
-}
+const AssistantContext = createContext<AssistantApi | null>(null);
 
-/** A phone keyboard pops up on focus; only a mouse-and-keyboard device gets the box refocused. */
-function hasFinePointer(): boolean {
-  if (typeof window.matchMedia !== 'function') return true;
-  return !window.matchMedia('(pointer: coarse)').matches;
+export function useAssistant(): AssistantApi {
+  const value = useContext(AssistantContext);
+  if (value === null) throw new Error('useAssistant needs an AssistantProvider');
+  return value;
 }
-
-/** One log line. Memoised: typing in the box changes the draft, never the messages. */
-const Row = memo(function Row({
-  message,
-  local,
-  language,
-  onPick,
-  onAnswered,
-  onAction,
-  onReport,
-  settled,
-}: {
-  message: AssistantMessage;
-  local: Entry['local'];
-  /** A later message exists: a "which one?" on this one is no longer open. */
-  settled: boolean;
-  language: NonNullable<Parameters<typeof LogEntry>[0]['language']>;
-  onPick: (name: string) => void;
-  onAnswered: () => void;
-  onAction: (messageId: string, action: AssistantAction) => void;
-  onReport: (messageId: string, note?: string) => Promise<void>;
-}) {
-  return (
-    <LogEntry
-      message={message}
-      time={timeOf(message.createdAt)}
-      language={language}
-      {...(local === undefined ? {} : { note: local === 'sending' ? 'sending…' : 'not sent' })}
-      onPick={onPick}
-      settled={settled}
-      onReport={onReport}
-      onAnswered={onAnswered}
-      onAction={(updated) => {
-        onAction(message.id, updated);
-      }}
-    />
-  );
-});
 
 /**
- * The assistant (FR-AI-011..024): one command-log chat, no streaming, one reply per message. It can
- * look things up and prepare changes; a change only happens when its card's Confirm is pressed.
+ * The assistant's whole state, kept above the page outlet: the panel, the chat (entries, draft,
+ * pending request) and the restore from the server. Closing the panel or moving to another page
+ * unmounts nothing here, so the conversation is still there when the panel is opened again. Only the
+ * conversation's id is kept in session storage; the messages come back from the server on a reload.
  */
-export function AssistantPage() {
-  usePageTitle('Assistant');
-  const heading = useHeadingFocus<HTMLHeadingElement>();
+export function AssistantProvider({ children }: { children: ReactNode }) {
   const { client, profile } = useAuth();
   const { access } = useAiAccess();
-  const location = useLocation();
   const language = profile?.titleLanguage ?? 'romaji';
+  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const [suggestion, setSuggestion] = useState<string | undefined>(undefined);
+  const [docked, setDocked] = useState(() => readStored(DOCK_KEY, 'local') === '1');
   const [entries, setEntries] = useState<Entry[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(() =>
     readStored(CONVERSATION_KEY),
   );
   const [restoring, setRestoring] = useState(() => readStored(CONVERSATION_KEY) !== null);
   const [draft, setDraft] = useState(() => readStored(DRAFT_KEY) ?? '');
-  // The Ask button on Home and Shelf suggests a question: it shows as the box's placeholder, never
-  // as text the visitor has to clear.
-  const suggestion = (() => {
-    const state = location.state as { prompt?: unknown } | null;
-    return typeof state?.prompt === 'string' ? state.prompt : undefined;
-  })();
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const log = useRef<HTMLDivElement>(null);
-  const inputId = useId();
+  const askButton = useRef<HTMLButtonElement>(null);
   const pendingRef = useRef(false);
   const lastRetry = useRef<{ text: string; id: string } | null>(null);
   const localCount = useRef(0);
@@ -154,39 +149,24 @@ export function AssistantPage() {
   const startId = useRef(conversationId);
   const latest = useRef({ draft, conversationId });
   latest.current = { draft, conversationId };
-  // Keep the newest message in view: when one is added or the wait starts or ends, not when a
-  // card inside an old message only changes its state.
-  const hasFailure = failure !== null;
-  const lastIsReply = entries.length > 0 && entries[entries.length - 1]?.message.role !== 'user';
-  useEffect(() => {
-    const el = log.current;
-    if (el === null || typeof el.scrollTo !== 'function') return;
-    const toEnd = (): void => {
-      el.scrollTo({ top: el.scrollHeight });
-    };
-    // A new reply is read from its first line: its top goes to the top of the log, so a long
-    // answer never starts out of sight. Everything else (your message, the wait) follows the end.
-    const toReplyStart = (): void => {
-      const articles = el.querySelectorAll(':scope > article');
-      const last = articles[articles.length - 1];
-      if (last === undefined) return toEnd();
-      const top = last.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
-      el.scrollTo({ top: Math.max(0, top - 8) });
-    };
-    const follow = lastIsReply && !pending && !hasFailure ? toReplyStart : toEnd;
-    follow();
-    // Cards and covers settle a moment after the text: follow the growth once more.
-    const frame = requestAnimationFrame(follow);
-    const later = window.setTimeout(follow, 250);
-    return () => {
-      cancelAnimationFrame(frame);
-      window.clearTimeout(later);
-    };
-  }, [entries.length, pending, hasFailure, lastIsReply]);
 
-  // Arriving from another page keeps that page's scroll: start at the top so the title shows.
-  useEffect(() => {
-    if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
+  const openPanel = useCallback((options?: { prompt?: string }) => {
+    setSuggestion(options?.prompt);
+    setOpened(true);
+    setOpen(true);
+  }, []);
+  const closePanel = useCallback(() => {
+    setOpen(false);
+  }, []);
+  const toggleDock = useCallback(() => {
+    setDocked((value) => {
+      try {
+        localStorage.setItem(DOCK_KEY, value ? '0' : '1');
+      } catch {
+        // Storage can be blocked; the choice then lasts until the page is closed.
+      }
+      return !value;
+    });
   }, []);
 
   // An unsent message survives a reload; it is cleared once it is sent.
@@ -206,15 +186,6 @@ export function AssistantPage() {
     [],
   );
 
-  useEffect(() => {
-    if (!hasFinePointer()) return;
-    const el = input.current;
-    if (el === null) return;
-    // preventScroll: focusing must not scroll the page past the title.
-    el.focus({ preventScroll: true });
-    window.scrollTo(0, 0);
-  }, [access]);
-
   // The current chat survives leaving the page and a reload: only its id is kept here, the
   // messages come back from the server.
   useEffect(() => {
@@ -226,9 +197,10 @@ export function AssistantPage() {
     }
   }, [conversationId]);
 
+  // Read the saved chat back the first time the panel is opened (not on every page load).
   useEffect(() => {
     const id = startId.current;
-    if (access !== 'on' || id === null) return;
+    if (access !== 'on' || !opened || id === null) return;
     let live = true;
     client.ai
       .conversation(id)
@@ -249,7 +221,7 @@ export function AssistantPage() {
     return () => {
       live = false;
     };
-  }, [access, client]);
+  }, [access, opened, client]);
 
   const markFailed = useCallback((localId: string, message: string) => {
     setEntries((current) =>
@@ -401,23 +373,24 @@ export function AssistantPage() {
   }, []);
 
   // The chat is wiped, an unsent draft is not.
-  const reset = () => {
+  const reset = useCallback(() => {
     setConversationId(null);
     setEntries([]);
     setFailure(null);
     setNotice(null);
     input.current?.focus();
-  };
+  }, []);
 
-  const clear = () => {
+  const clear = useCallback(() => {
     if (clearing.current) return;
-    if (conversationId === null) {
+    const id = latest.current.conversationId;
+    if (id === null) {
       reset();
       return;
     }
     clearing.current = true;
     client.ai
-      .deleteConversation(conversationId)
+      .deleteConversation(id)
       .then(reset)
       .catch((error: unknown) => {
         // Already gone on the server is as good as deleted.
@@ -427,7 +400,7 @@ export function AssistantPage() {
       .finally(() => {
         clearing.current = false;
       });
-  };
+  }, [client, reset]);
 
   const fillDraft = useCallback((text: string) => {
     setDraft(text);
@@ -438,114 +411,62 @@ export function AssistantPage() {
     send(latest.current.draft);
   }, [send]);
 
-  if (access === 'loading') {
-    return (
-      <p role="status" aria-busy="true" className="text-mute">
-        Loading…
-      </p>
-    );
-  }
+  const retryLast = useCallback(() => {
+    const last = lastRetry.current;
+    if (last !== null) send(last.text, last.id);
+  }, [send]);
 
-  if (access !== 'on') {
-    return (
-      <div className="grid max-w-[860px] gap-6">
-        <h1
-          ref={heading}
-          tabIndex={-1}
-          className="shelf-head__title focus-visible:outline-(--ring) focus-visible:outline-2 focus-visible:outline-offset-4"
-        >
-          Assistant
-        </h1>
-        {access === 'off' ? (
-          <TurnOn />
-        ) : (
-          <Notice>
-            The assistant is not set up on this server. Your shelf and “For you” picks still work.
-          </Notice>
-        )}
-      </div>
-    );
-  }
-
-  const empty = entries.length === 0 && !restoring && !pending && failure === null;
-
-  return (
-    <div className="assistant-screen mx-auto grid w-full max-w-[860px] min-w-0 gap-6">
-      <header className="shelf-head">
-        <div>
-          <h1
-            ref={heading}
-            tabIndex={-1}
-            className="shelf-head__title max-[879px]:text-[2.75rem]! focus-visible:outline-(--ring) focus-visible:outline-2 focus-visible:outline-offset-4"
-          >
-            Assistant
-          </h1>
-        </div>
-      </header>
-      <div className="border-rule bg-paper flex w-full min-w-0 flex-col overflow-clip rounded-sm border">
-        <ChatHeader busy={pending} canClear={entries.length > 0} onClear={clear} />
-        <div
-          ref={log}
-          role="log"
-          aria-live="polite"
-          aria-relevant="additions"
-          aria-label="Conversation"
-          tabIndex={0}
-          // On a phone the log takes the height left between the top bar (and banner) and the tab
-          // bar (.assistant-screen in index.css).
-          className="focus-visible:outline-(--ring) grid grid-cols-[minmax(0,1fr)] min-h-[160px] content-start gap-6 overflow-y-auto px-4 py-5 focus-visible:outline-2 focus-visible:-outline-offset-2 sm:px-5 min-[880px]:h-[clamp(260px,calc(100dvh-520px),620px)] min-[880px]:min-h-[260px]"
-        >
-          {empty ? (
-            <EmptyState onSend={send} onDraft={fillDraft} />
-          ) : (
-            <h2 className="sr-only">Conversation</h2>
-          )}
-          {entries.map(({ message, local }, index) => (
-            <Row
-              key={message.id}
-              settled={index < entries.length - 1}
-              message={message}
-              local={local}
-              language={language}
-              onPick={send}
-              onAnswered={focusInput}
-              onReport={reportReply}
-              onAction={replaceAction}
-            />
-          ))}
-          {failure !== null && (
-            <EntryFrame mine={false} time="">
-              <ErrorCard
-                text={failure.text}
-                {...(failure.title === undefined ? {} : { title: failure.title })}
-                {...(failure.retry
-                  ? {
-                      onRetry: () => {
-                        const last = lastRetry.current;
-                        if (last !== null) send(last.text, last.id);
-                      },
-                    }
-                  : {})}
-              />
-            </EntryFrame>
-          )}
-          {pending && <TypingIndicator />}
-        </div>
-        {notice !== null && (
-          <div className="px-4 pb-3 sm:px-5">
-            <Notice>{notice}</Notice>
-          </div>
-        )}
-        <PromptInput
-          value={draft}
-          onChange={setDraft}
-          onSend={sendDraft}
-          busy={pending}
-          inputRef={input}
-          inputId={inputId}
-          {...(suggestion === undefined ? {} : { suggestion })}
-        />
-      </div>
-    </div>
+  const value = useMemo<AssistantApi>(
+    () => ({
+      open,
+      openPanel,
+      closePanel,
+      docked,
+      toggleDock,
+      askButton,
+      suggestion,
+      language,
+      entries,
+      restoring,
+      pending,
+      failure,
+      notice,
+      draft,
+      setDraft,
+      inputRef: input,
+      send,
+      sendDraft,
+      retryLast,
+      clear,
+      fillDraft,
+      focusInput,
+      replaceAction,
+      reportReply,
+    }),
+    [
+      open,
+      openPanel,
+      closePanel,
+      docked,
+      toggleDock,
+      suggestion,
+      language,
+      entries,
+      restoring,
+      pending,
+      failure,
+      notice,
+      draft,
+      send,
+      sendDraft,
+      retryLast,
+      clear,
+      fillDraft,
+      focusInput,
+      replaceAction,
+      reportReply,
+    ],
   );
+
+  return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;
 }

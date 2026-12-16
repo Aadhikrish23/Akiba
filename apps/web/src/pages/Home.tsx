@@ -80,7 +80,7 @@ export function HomePage() {
         </div>
       ) : (
         <div className="home-pad grid grid-cols-[minmax(0,1fr)] gap-4 pt-7">
-          <h1 className="h-page">
+          <h1 className="h-page h-page--home">
             Welcome, <em>{name}</em>
           </h1>
           <section aria-labelledby="continue-heading" className="grid gap-4">

@@ -1,8 +1,10 @@
 import type { Notification } from '@akiba/shared';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '@akiba/api-client';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { DepHead, DepRow, pad } from '../components/DepRow';
+import { MonthBoard, ViewToggle } from '../components/MonthBoard';
 import { useLogEpisode } from '../components/ScheduleParts';
 import { Button, Notice } from '../components/ui';
 import { describeError } from '../lib/errors';
@@ -13,11 +15,15 @@ import {
   DAY_NAMES,
   accountZone,
   addDays,
-  clock,
+  addMonths,
   daysBetween,
   mondayOfDate,
+  monthGrid,
+  monthParam,
+  nextAiringDay,
+  parseMonthParam,
   sameDate,
-  stateOf,
+  slotsByDay,
   todayIn,
   useSchedule,
   type CalendarDate,
@@ -36,15 +42,6 @@ export function agoText(iso: string, now: Date): string {
   if (hours < 48) return `${hours} h ago`;
   return `${Math.round(hours / 24)} d ago`;
 }
-
-/** "in 4 h 31 m", or "in 25 m". */
-export function untilText(iso: string, now: Date): string {
-  const minutes = Math.max(1, Math.round((Date.parse(iso) - now.getTime()) / 60_000));
-  const h = Math.floor(minutes / 60);
-  return h === 0 ? `in ${minutes} m` : `in ${h} h ${minutes % 60} m`;
-}
-
-const pad = (n: number) => String(n).padStart(2, '0');
 
 function timeIn(now: Date, zone: string): string {
   try {
@@ -125,7 +122,63 @@ export function OnAirPage() {
   const recent = useSchedule(addDays(thisMonday, -7), 2);
   const [offset, setOffset] = useState(0);
   const boardMonday = addDays(thisMonday, 7 * offset);
-  const board = useSchedule(boardMonday, 1);
+
+  // Week or month, and which month, live in the address (?view=month&m=2026-12): reload and Back work.
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'month' ? 'month' : 'week';
+  const asked = parseMonthParam(params.get('m'));
+  const monthY = asked?.y ?? today.y;
+  const monthM = asked?.m ?? today.m;
+  const month = useMemo<CalendarDate>(() => ({ y: monthY, m: monthM, d: 1 }), [monthY, monthM]);
+  const grid = useMemo(() => monthGrid(month), [month]);
+  const thisMonth = today.y === month.y && today.m === month.m;
+  // The day chosen in the month grid, and the day to open when the week view comes back.
+  const [monthPick, setMonthPick] = useState<CalendarDate | null>(null);
+  const [weekDay, setWeekDay] = useState<number | null>(null);
+
+  // One schedule load serves whichever view is on screen: a week, or the whole month grid.
+  const board = useSchedule(
+    view === 'month' ? grid.start : boardMonday,
+    view === 'month' ? grid.weeks : 1,
+  );
+
+  const toggled = useRef(false);
+  useEffect(() => {
+    // The button that was pressed leaves with the old view: keep focus on the same control.
+    if (!toggled.current) return;
+    toggled.current = false;
+    document.getElementById(`view-${view}`)?.focus();
+  }, [view]);
+  const changeView = (next: 'week' | 'month') => {
+    toggled.current = true;
+    if (next === 'month') {
+      const target = offset === 0 ? today : addDays(boardMonday, 3);
+      setMonthPick(null);
+      setParams({ view: 'month', m: monthParam({ y: target.y, m: target.m, d: 1 }) });
+      return;
+    }
+    const target =
+      monthPick !== null && monthPick.y === month.y && monthPick.m === month.m
+        ? monthPick
+        : thisMonth
+          ? today
+          : month;
+    const monday = mondayOfDate(target);
+    setOffset(daysBetween(thisMonday, monday) / 7);
+    setWeekDay(daysBetween(monday, target));
+    setParams({});
+  };
+  const stepMonth = (by: number) => {
+    setMonthPick(null);
+    setParams({ view: 'month', m: monthParam(addMonths(month, by)) });
+  };
+  const monthToday = useCallback(() => {
+    setMonthPick(null);
+    setParams(
+      { view: 'month', m: monthParam({ y: today.y, m: today.m, d: 1 }) },
+      { replace: thisMonth },
+    );
+  }, [setParams, today.y, today.m, thisMonth]);
   const setBoth = useCallback(
     (entryId: string, value: number) => {
       recent.setEntryProgress(entryId, value);
@@ -159,19 +212,40 @@ export function OnAirPage() {
         setProgress={setBoth}
       />
 
-      <Board
-        now={now}
-        zone={zone}
-        fromBrowser={fromBrowser}
-        today={today}
-        monday={boardMonday}
-        offset={offset}
-        setOffset={setOffset}
-        load={board.load}
-        progressOf={board.progressOf}
-        onLog={(slot) => void log(slot)}
-        retry={board.retry}
-      />
+      {view === 'month' ? (
+        <MonthBoard
+          now={now}
+          zone={zone}
+          fromBrowser={fromBrowser}
+          today={today}
+          month={month}
+          load={board.load}
+          progressOf={board.progressOf}
+          onLog={(slot) => void log(slot)}
+          retry={board.retry}
+          picked={monthPick}
+          setPicked={setMonthPick}
+          onStep={stepMonth}
+          onToday={monthToday}
+          toggle={<ViewToggle view={view} onChange={changeView} />}
+        />
+      ) : (
+        <Board
+          now={now}
+          zone={zone}
+          fromBrowser={fromBrowser}
+          today={today}
+          monday={boardMonday}
+          offset={offset}
+          setOffset={setOffset}
+          initialDay={weekDay}
+          load={board.load}
+          progressOf={board.progressOf}
+          onLog={(slot) => void log(slot)}
+          retry={board.retry}
+          toggle={<ViewToggle view={view} onChange={changeView} />}
+        />
+      )}
 
       {board.load.phase === 'ready' && board.load.onBreak.length > 0 && (
         <section aria-labelledby="break-heading" className="grid gap-4">
@@ -847,6 +921,7 @@ function Waiting({
                       {!(read && keepsRecord) && (
                         <button
                           type="button"
+                          className="ep__remove"
                           aria-label={`Remove episode ${item.episode.number} of ${name} from Waiting`}
                           onClick={() => {
                             remove(item);
@@ -906,10 +981,12 @@ function Board({
   monday,
   offset,
   setOffset,
+  initialDay,
   load,
   progressOf,
   onLog,
   retry,
+  toggle,
 }: {
   now: Date;
   zone: string;
@@ -918,13 +995,16 @@ function Board({
   monday: CalendarDate;
   offset: number;
   setOffset: (value: number | ((current: number) => number)) => void;
+  /** The day (0 = Monday) to open on, when the view was switched to from the month. */
+  initialDay: number | null;
   load: ReturnType<typeof useSchedule>['load'];
   progressOf: (slot: PlacedSlot) => number;
   onLog: (slot: PlacedSlot) => void;
   retry: () => void;
+  toggle: ReactNode;
 }) {
   const todayIndex = daysBetween(monday, today);
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState<number | null>(initialDay);
   const day = picked ?? (todayIndex >= 0 && todayIndex < 7 ? todayIndex : 0);
   const date = addDays(monday, day);
   const isToday = sameDate(date, today);
@@ -938,6 +1018,17 @@ function Board({
     [load],
   );
   const onDay = slots.filter((slot) => slot.dayIndex === day);
+  const quiet = load.phase === 'ready' && onDay.length === 0;
+  // A quiet day points at the next day this week with something airing.
+  const next = useMemo(() => nextAiringDay(slotsByDay(slots), day, 6), [slots, day]);
+  const strip = useRef<HTMLDivElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    // The link that moved to another day is gone: keep the keyboard on that day's button.
+    if (!refocus.current) return;
+    refocus.current = false;
+    strip.current?.querySelectorAll('button')[day]?.focus();
+  }, [day]);
 
   const move = useCallback(
     (step: number) => {
@@ -980,13 +1071,21 @@ function Board({
   const weekLabel = `${MONTHS[monday.m - 1] ?? ''} ${monday.d} – ${
     monday.m === sunday.m ? '' : `${MONTHS[sunday.m - 1] ?? ''} `
   }${sunday.d}`;
-  const heading = isToday
+  const dated = `${(DAY_WORDS[day] ?? '').slice(0, 3)} ${date.d} ${MONTHS[date.m - 1] ?? ''}`;
+  // A quiet day names its date too, so the empty board still says which day it is.
+  const named = isToday
     ? 'Today'
     : sameDate(date, addDays(today, 1))
       ? 'Tomorrow'
       : sameDate(date, addDays(today, -1))
         ? 'Yesterday'
-        : `${DAY_WORDS[day] ?? ''} ${date.d} ${MONTHS[date.m - 1] ?? ''}`;
+        : null;
+  const heading =
+    named === null
+      ? `${DAY_WORDS[day] ?? ''} ${date.d} ${MONTHS[date.m - 1] ?? ''}`
+      : quiet
+        ? `${named} · ${dated}`
+        : named;
 
   // The "now" line sits before the first episode still to air, or after the last one.
   const nowAt = isToday ? onDay.findIndex((slot) => Date.parse(slot.airsAt) > now.getTime()) : -2;
@@ -1043,7 +1142,8 @@ function Board({
             </button>
           )}
         </div>
-        <div className="days" role="group" aria-label="Day">
+        {toggle}
+        <div className="days" role="group" aria-label="Day" ref={strip}>
           {DAY_NAMES.map((name, index) => {
             const d = addDays(monday, index);
             const count = slots.filter((slot) => slot.dayIndex === index).length;
@@ -1093,19 +1193,7 @@ function Board({
             <caption className="sr-only">
               Episodes airing on {DAY_WORDS[day]}, in broadcast time
             </caption>
-            <thead className={onDay.length === 0 ? 'sr-only' : undefined}>
-              <tr>
-                <th scope="col">Time</th>
-                <th scope="col">Show</th>
-                <th scope="col" className="dep__ep">
-                  Episode
-                </th>
-                <th scope="col">Status</th>
-                <th scope="col">
-                  <span className="sr-only">Log</span>
-                </th>
-              </tr>
-            </thead>
+            <DepHead hidden={onDay.length === 0} />
             <tbody>
               {onDay.length === 0 && (
                 <tr>
@@ -1122,74 +1210,38 @@ function Board({
                         </span>
                       </>
                     ) : (
-                      `Nothing you follow airs on ${DAY_WORDS[day] ?? 'this day'}.`
+                      <>
+                        <span className="block">
+                          Nothing you follow airs on {DAY_WORDS[day] ?? 'this day'}.
+                        </span>
+                        {next !== null ? (
+                          <button
+                            type="button"
+                            className="dep__next"
+                            onClick={() => {
+                              refocus.current = true;
+                              setPicked(next.index);
+                            }}
+                          >
+                            Next: {DAY_WORDS[next.index] ?? ''} {addDays(monday, next.index).d},{' '}
+                            {next.count} episode{next.count === 1 ? '' : 's'} →
+                          </button>
+                        ) : (
+                          <span className="block text-sm">Nothing else airs this week.</span>
+                        )}
+                      </>
                     )}
                   </td>
                 </tr>
               )}
-              {onDay.map((slot, index) => {
-                const progress = progressOf(slot);
-                const state = stateOf(slot, progress, now);
-                const name = displayTitle(slot.title);
-                const soon = Date.parse(slot.airsAt) - now.getTime() < 86_400_000;
-                return (
-                  <FragmentRow
-                    key={`${slot.entryId}-${slot.episode}`}
-                    before={nowAt === index ? nowLine : null}
-                  >
-                    <tr className={`dep__row dep__row--${state}`}>
-                      <td className="dep__time">{clock(slot)}</td>
-                      <td>
-                        <div className="dep__show">
-                          <span className="dep__cover" aria-hidden="true">
-                            {slot.title.coverUrl !== null && (
-                              <img src={slot.title.coverUrl} alt="" loading="lazy" />
-                            )}
-                          </span>
-                          <span className="grid">
-                            <Link to={`/title/${slot.title.id}`} className="dep__name">
-                              {name}
-                            </Link>
-                            <small className="dep__sub">
-                              <span className="dep__ep-inline">EP {pad(slot.episode)} · </span>
-                              {slot.entryStatus === 'planned'
-                                ? 'Not started'
-                                : `You are on ${progress}`}
-                            </small>
-                          </span>
-                        </div>
-                      </td>
-                      <td className="dep__ep">EP {pad(slot.episode)}</td>
-                      <td>
-                        <span className={`st st--${state}`}>
-                          {state === 'seen'
-                            ? 'Watched'
-                            : state === 'aired'
-                              ? 'Aired'
-                              : soon
-                                ? untilText(slot.airsAt, now)
-                                : 'Upcoming'}
-                        </span>
-                      </td>
-                      <td className="dep__act">
-                        {state === 'aired' && (
-                          <button
-                            type="button"
-                            className="dep__plus"
-                            aria-label={`+1 episode of ${name}`}
-                            title={`Logs episode ${progress + 1}`}
-                            onClick={() => {
-                              onLog(slot);
-                            }}
-                          >
-                            +1
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  </FragmentRow>
-                );
-              })}
+              {onDay.map((slot, index) => (
+                <FragmentRow
+                  key={`${slot.entryId}-${slot.episode}`}
+                  before={nowAt === index ? nowLine : null}
+                >
+                  <DepRow slot={slot} progress={progressOf(slot)} now={now} onLog={onLog} />
+                </FragmentRow>
+              ))}
               {isToday && onDay.length > 0 && nowAt === -1 && nowLine}
             </tbody>
           </table>

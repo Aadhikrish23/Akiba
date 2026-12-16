@@ -152,6 +152,7 @@ test('alerts: off for the account means no notification, and a title can overrid
   await second.getByRole('switch', { name: 'New episode alerts' }).uncheck();
   await expect(second.getByText('Saved.', { exact: true })).toBeVisible();
   await watchTheShow(second);
+  await second.getByRole('button', { name: /^More/ }).click();
   await second.getByLabel('Episode alerts for this title').selectOption('On');
   await expect(second.getByLabel('Episode alerts for this title')).toHaveValue('on');
 
@@ -190,6 +191,7 @@ for (const scheme of ['light', 'dark'] as const) {
         results.violations.map((v) => `${label}: ${v.id} ${v.help} (${v.nodes.length})`),
       ).toEqual([]);
     };
+    await page.getByRole('button', { name: /^More/ }).click();
     await expect(page.getByLabel('Episode alerts for this title')).toBeVisible();
     await check('title page with the alert setting');
 

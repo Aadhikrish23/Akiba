@@ -14,7 +14,15 @@ import {
   type TitleSort,
   type TitleStatus,
 } from '@akiba/shared';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { CheckListSelect } from '../components/CheckListSelect';
@@ -25,6 +33,7 @@ import { Button, Notice } from '../components/ui';
 import { useLibraryChanged } from '../lib/api';
 import { useEntryList } from '../lib/library';
 import { CoverImage } from '../components/CoverImage';
+import { useMediaQuery } from '../lib/media';
 import { reducedMotion } from '../lib/motion';
 import { usePageTitle } from '../lib/page';
 import { useEntryProgress } from '../lib/progress';
@@ -97,10 +106,73 @@ function useGenres(): string[] {
   return names;
 }
 
-const LENSES: readonly { readonly lens: Lens; readonly label: string }[] = [
-  { lens: 'mine', label: 'My shelf' },
-  { lens: 'find', label: 'Find more' },
+const LENSES: readonly { readonly lens: Lens; readonly label: string; readonly hint: string }[] = [
+  { lens: 'mine', label: 'My shelf', hint: "What you're tracking, by status." },
+  {
+    lens: 'find',
+    label: 'Find more',
+    hint: 'Look through everything on AniList and add it to your shelf.',
+  },
 ];
+
+/** Phones: the filters fold behind one button (the selects stay as they are on wider screens). */
+const PHONE = '(max-width: 639px)';
+
+/**
+ * A set of filter fields. On a wide screen they sit in the page as they always did; on a phone one
+ * "Filters" button (with how many are on) opens them in a panel below it.
+ */
+function FilterFields({
+  label,
+  active,
+  className,
+  extra,
+  children,
+}: {
+  label: string;
+  /** How many filters are on, shown on the phone button. */
+  active: number;
+  className: string;
+  /** Beside the button on a phone, always in view (for example "Clear filters"). */
+  extra?: ReactNode;
+  children: ReactNode;
+}) {
+  const phone = useMediaQuery(PHONE);
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  if (!phone)
+    return (
+      <div className={className} role="group" aria-label={label}>
+        {children}
+      </div>
+    );
+  return (
+    <div className="filterbar">
+      <div className="filterbar__bar">
+        <button
+          type="button"
+          className="filterbar__toggle"
+          aria-expanded={open}
+          aria-controls={panel}
+          onClick={() => {
+            setOpen((value) => !value);
+          }}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 6h16M7 12h10M10 18h4" />
+          </svg>
+          Filters{active > 0 ? ` · ${active}` : ''}
+        </button>
+        {extra}
+      </div>
+      {open && (
+        <div id={panel} className={`${className} filterbar__panel`} role="group" aria-label={label}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * The Shelf: your shelf and the catalogue in one place. "My shelf" has a row per
@@ -141,13 +213,26 @@ export function ShelfPage() {
       q: undefined,
     });
   };
+  // Arrow keys move between the two tabs (and wrap); Home and End go to the first and the last.
   const onTabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    const index = LENSES.findIndex((item) => item.lens === lens);
+    const target =
+      event.key === 'ArrowRight' || event.key === 'ArrowDown'
+        ? (index + 1) % LENSES.length
+        : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+          ? (index + LENSES.length - 1) % LENSES.length
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? LENSES.length - 1
+              : -1;
+    if (target < 0) return;
     event.preventDefault();
-    const next = lens === 'mine' ? 'find' : 'mine';
-    choose(next);
+    const next = LENSES[target]!.lens;
+    if (next !== lens) choose(next);
     document.getElementById(`shelf-tab-${next}`)?.focus();
   };
+  const hint = LENSES.find((item) => item.lens === lens)?.hint ?? '';
 
   return (
     <div className="shelfpage grid gap-6">
@@ -155,7 +240,7 @@ export function ShelfPage() {
         <div className="grid gap-3">
           <h1 className="shelf-head__title">Shelf</h1>
         </div>
-        <div role="tablist" aria-label="Show" className="lens">
+        <div role="tablist" aria-label="Shelf mode" className="lens">
           {LENSES.map((item) => {
             const on = item.lens === lens;
             return (
@@ -178,11 +263,15 @@ export function ShelfPage() {
           })}
         </div>
       </header>
+      <p id="shelf-hint" className="shelf-hint">
+        {hint}
+      </p>
       <div
         key={lens}
         id="shelf-panel"
         role="tabpanel"
         aria-labelledby={`shelf-tab-${lens}`}
+        aria-describedby="shelf-hint"
         className="route-in grid gap-6"
       >
         {lens === 'mine' ? (
@@ -204,13 +293,29 @@ const AISLES: readonly {
   readonly b: string;
   readonly jp: string;
   readonly hue: string;
+  /** What an empty row says (and what it is for). */
+  readonly none: string;
 }[] = [
-  { key: 'watching', a: 'Now', b: 'watching', jp: '視聴中', hue: '165' },
-  { key: 'planned', a: 'Up', b: 'next', jp: '予定', hue: '270' },
-  { key: 'on_hold', a: 'On', b: 'hold', jp: '保留', hue: '310' },
-  { key: 'completed', a: 'Seen it', b: 'all', jp: '完走', hue: '80' },
-  { key: 'favorites', a: 'Most', b: 'loved', jp: '大好き', hue: '350' },
-  { key: 'dropped', a: 'Left', b: 'behind', jp: '中断', hue: '25' },
+  {
+    key: 'watching',
+    a: 'Now',
+    b: 'watching',
+    jp: '視聴中',
+    hue: '165',
+    none: 'Nothing in progress right now.',
+  },
+  { key: 'planned', a: 'Up', b: 'next', jp: '予定', hue: '270', none: 'Nothing planned yet.' },
+  { key: 'on_hold', a: 'On', b: 'hold', jp: '保留', hue: '310', none: 'Nothing on hold.' },
+  {
+    key: 'completed',
+    a: 'Seen it',
+    b: 'all',
+    jp: '完走',
+    hue: '80',
+    none: 'Nothing finished yet. Shows you complete land here, with your rating.',
+  },
+  { key: 'favorites', a: 'Most', b: 'loved', jp: '大好き', hue: '350', none: 'No favourites yet.' },
+  { key: 'dropped', a: 'Left', b: 'behind', jp: '中断', hue: '25', none: 'Nothing left behind.' },
 ];
 
 /** The colour each status wears on the shelf (the same hues as the rows). */
@@ -246,6 +351,19 @@ function MyShelf({
   const format = pick(TITLE_KINDS as readonly TitleKind[], params.get('format'));
   const sort = pick(LIBRARY_SORTS, params.get('sort')) ?? 'updated';
   const filtered = genre !== undefined || format !== undefined;
+  const phone = useMediaQuery(PHONE);
+  const clearFilters = (
+    <div className="shelf-filters__clear">
+      <Button
+        variant="link"
+        onClick={() => {
+          update({ genre: undefined, format: undefined });
+        }}
+      >
+        Clear filters
+      </Button>
+    </div>
+  );
   const empty =
     counts !== null &&
     counts.watching + counts.completed + counts.planned + counts.on_hold + counts.dropped === 0;
@@ -254,7 +372,10 @@ function MyShelf({
     return (
       <div className="shelf-empty">
         <p className="shelf-empty__big">Your shelf is empty.</p>
-
+        <p className="text-mute max-w-prose">
+          Every show you start, plan or finish lands here, with your progress and rating. Adding the
+          first one takes a tap.
+        </p>
         <div>
           <Link to="/shelf?lens=find" className="shelf-cta">
             Find something to watch
@@ -266,7 +387,15 @@ function MyShelf({
 
   return (
     <>
-      <div className="shelf-filters" role="group" aria-label="Filter your shelf">
+      <FilterFields
+        label="Filter your shelf"
+        className="shelf-filters"
+        active={
+          [genre, format].filter((value) => value !== undefined).length +
+          (sort === 'updated' ? 0 : 1)
+        }
+        extra={filtered ? clearFilters : undefined}
+      >
         <ListboxSelect
           label="Genre"
           value={genre ?? ''}
@@ -303,19 +432,8 @@ function MyShelf({
             update({ sort: value });
           }}
         />
-        {filtered && (
-          <div className="shelf-filters__clear">
-            <Button
-              variant="link"
-              onClick={() => {
-                update({ genre: undefined, format: undefined });
-              }}
-            >
-              Clear filters
-            </Button>
-          </div>
-        )}
-      </div>
+        {filtered && !phone && clearFilters}
+      </FilterFields>
       {AISLES.map((aisle) => {
         const count = counts === null ? null : counts[aisle.key];
         // Quiet shelves you have never used stay out of the way.
@@ -333,6 +451,7 @@ function MyShelf({
             format={format}
             sort={sort}
             filtered={filtered}
+            count={count}
           />
         );
       })}
@@ -346,12 +465,15 @@ function Aisle({
   format,
   sort,
   filtered,
+  count,
 }: {
   aisle: (typeof AISLES)[number];
   genre: string | undefined;
   format: TitleKind | undefined;
   sort: LibrarySort;
   filtered: boolean;
+  /** How many titles the shelf holds in all (null until known). */
+  count: number | null;
 }) {
   const { client } = useAuth();
   const rail = useRef<HTMLUListElement>(null);
@@ -379,8 +501,20 @@ function Aisle({
             {aisle.a} <em>{aisle.b}</em>
           </span>
         </h2>
-        <span className="aisle__jp" lang="ja" aria-hidden="true">
-          {aisle.jp}
+        <span className="aisle__eyebrow">
+          <span lang="ja" aria-hidden="true">
+            {aisle.jp}
+          </span>
+          {/* The count is the whole shelf's; with filters on, the row shows fewer, so it is left out. */}
+          {count !== null && !filtered && (
+            <>
+              <span aria-hidden="true"> · </span>
+              <span>
+                {count}
+                <span className="sr-only"> {count === 1 ? 'title' : 'titles'}</span>
+              </span>
+            </>
+          )}
         </span>
       </div>
       {state.phase === 'loading' && (
@@ -401,9 +535,17 @@ function Aisle({
         </div>
       )}
       {state.phase === 'ready' && state.items.length === 0 && (
-        <p className="text-mute">
-          {filtered ? 'Nothing here with these filters.' : 'Nothing here yet.'}
-        </p>
+        <div className="empty-note">
+          {/* With filters on, the one "Clear filters" is with the filters above, not on every row. */}
+          <p>{filtered ? 'Nothing here with these filters.' : aisle.none}</p>
+          {!filtered && aisle.key !== 'favorites' && (
+            <div className="empty-note__actions">
+              <Link to="/shelf?lens=find" className="aisle__link !ml-0">
+                Find something to watch →
+              </Link>
+            </div>
+          )}
+        </div>
       )}
       {state.phase === 'ready' && state.items.length > 0 && (
         <div className="board">
@@ -596,7 +738,13 @@ function FindMore({
 
   return (
     <>
-      <div className="relative grid grid-cols-2 gap-3 min-[880px]:grid-cols-4">
+      <FilterFields
+        label="Filter the catalogue"
+        className="relative grid grid-cols-1 gap-3 min-[560px]:grid-cols-2 min-[880px]:grid-cols-4"
+        active={
+          genres.length + [format, status, sort].filter((value) => value !== undefined).length
+        }
+      >
         <ListboxSelect
           label="Format"
           value={format ?? ''}
@@ -647,7 +795,7 @@ function FindMore({
             update({ sort: value });
           }}
         />
-      </div>
+      </FilterFields>
       {searching && (
         <p className="text-mute text-sm">
           Airing status, genre and sort apply when browsing. Clear the search to use them.
@@ -708,6 +856,9 @@ function FindMore({
         genres={genres}
         filtered={anyFilter}
         onClearFilters={clearFilters}
+        onClearSearch={() => {
+          update({ q: undefined });
+        }}
       />
     </>
   );
@@ -798,6 +949,7 @@ function BrowseResults({
   genres,
   filtered,
   onClearFilters,
+  onClearSearch,
 }: {
   q: string;
   format: TitleKind | undefined;
@@ -806,6 +958,7 @@ function BrowseResults({
   genres: readonly string[];
   filtered: boolean;
   onClearFilters: () => void;
+  onClearSearch: () => void;
 }) {
   const { client } = useAuth();
   const searching = q !== '';
@@ -841,13 +994,24 @@ function BrowseResults({
         onRetry={retry}
         onLoadMore={loadMore}
         empty={
-          <div className="grid justify-items-start gap-3">
+          <div className="empty-note">
             <p>
               {searching
                 ? `Nothing matches “${q}”. Try a different spelling, or the original title.`
-                : 'No titles match these filters. Remove one to see more.'}
+                : filtered
+                  ? 'No titles match these filters. Remove one to see more.'
+                  : 'The catalogue has nothing to show right now. Try again in a little while.'}
             </p>
-            {!searching && filtered && <Button onClick={onClearFilters}>Clear filters</Button>}
+            <div className="empty-note__actions">
+              {searching ? (
+                <Button onClick={onClearSearch}>Clear search</Button>
+              ) : (
+                filtered && <Button onClick={onClearFilters}>Clear filters</Button>
+              )}
+              <Link to="/shelf" className="aisle__link !ml-0">
+                Back to my shelf
+              </Link>
+            </div>
           </div>
         }
       />

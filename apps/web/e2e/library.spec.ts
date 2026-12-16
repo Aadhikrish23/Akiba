@@ -121,6 +121,7 @@ test('journey 2: rewatch a completed title and see both viewings', async ({ page
   await expect(page.getByText(/^Finished \d{1,2} \w{3} \d{4} · 25 of 25 episodes$/)).toBeVisible();
 
   await page.getByRole('button', { name: 'Rewatch' }).click();
+  await page.getByRole('button', { name: /^More/ }).click();
   const viewings = page.getByRole('list', { name: 'Viewings' });
   await expect(viewings.getByRole('listitem')).toHaveCount(2);
   await expect(viewings.getByText(/Run 2: .*in progress/)).toBeVisible();
@@ -134,6 +135,7 @@ test('journey 3: override the episode count, see it marked Edited, reset it', as
   await addAs(page, 'watching');
   await expectCount(page, '0 / 25');
 
+  await page.getByRole('button', { name: /^More/ }).click();
   await page.getByRole('button', { name: 'Edit episode count' }).click();
   await page.getByLabel('Number of episodes').fill('30');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -300,6 +302,8 @@ for (const scheme of ['light', 'dark'] as const) {
       ).toEqual([]);
     };
     await check('/title (shelf)');
+    await page.getByRole('button', { name: /^More/ }).click();
+    await check('/title (shelf, More open)');
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Continue watching' })).toBeVisible();
     await expect(page.getByTestId('episode-count')).toBeVisible();

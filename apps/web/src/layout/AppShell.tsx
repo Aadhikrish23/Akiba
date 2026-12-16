@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { AssistantPanel } from '../components/assistant/AssistantPanel';
+import { AssistantProvider, useAssistant } from '../components/assistant/AssistantProvider';
 import { FloatingAsk } from '../components/FloatingAsk';
 import { GlobalSearch } from '../components/GlobalSearch';
 import { Button, Notice } from '../components/ui';
@@ -147,105 +149,121 @@ export function AppShell() {
   return (
     <InboxProvider>
       <AiAccessProvider>
-        <div className="min-h-dvh">
-          <a
-            href="#main"
-            className="bg-ink text-paper absolute -top-20 left-2 z-50 rounded-sm px-4 py-2 focus:top-2"
-          >
-            Skip to content
-          </a>
-          <header
-            className="shell-top border-rule flex items-center gap-x-4 border-b"
-            data-over={overHero ? 'true' : undefined}
-            style={{ padding: '10px var(--gutter)' }}
-          >
-            <Link
-              to="/"
-              aria-label="Akiba"
-              className="ui-nav-logo bg-accent text-on-accent grid size-11 shrink-0 -rotate-3 place-items-center rounded-md font-display text-3xl leading-none font-black min-[880px]:hidden"
+        <AssistantProvider>
+          <ShellFrame>
+            <a
+              href="#main"
+              className="bg-ink text-paper absolute -top-20 left-2 z-50 rounded-sm px-4 py-2 focus:top-2"
             >
-              <span lang="ja" aria-hidden="true">
-                秋
-              </span>
-            </Link>
-            <Link to="/" aria-label="Akiba" className="shell-top__word max-[879px]:hidden">
-              AKIBA
-            </Link>
-            <GlobalSearch />
-            <MainNav />
-            <AccountMenu
-              name={state.user.displayName ?? state.user.email}
-              email={state.user.email}
-              onSignOut={signOut}
-            />
-          </header>
-          <div
-            className={`min-w-0 pb-40 min-[880px]:pb-28 ${bleed && !showBanner ? '' : 'min-[880px]:pt-16'}`}
-          >
-            {showBanner && (
-              <VerifyBanner
-                onDismiss={() => {
-                  setBannerGone(true);
-                  try {
-                    sessionStorage.setItem(BANNER_KEY, '1');
-                  } catch {
-                    // Private mode: it comes back on reload, which is fine.
-                  }
-                }}
+              Skip to content
+            </a>
+            <header
+              className="shell-top border-rule flex items-center gap-x-4 border-b"
+              data-over={overHero ? 'true' : undefined}
+              style={{ padding: '10px var(--gutter)' }}
+            >
+              <Link
+                to="/"
+                aria-label="Akiba"
+                className="ui-nav-logo bg-accent text-on-accent grid size-11 shrink-0 -rotate-3 place-items-center rounded-md font-display text-3xl leading-none font-black min-[880px]:hidden"
+              >
+                <span lang="ja" aria-hidden="true">
+                  秋
+                </span>
+              </Link>
+              <Link to="/" aria-label="Akiba" className="shell-top__word max-[879px]:hidden">
+                AKIBA
+              </Link>
+              <GlobalSearch />
+              <MainNav />
+              <AccountMenu
+                name={state.user.displayName ?? state.user.email}
+                email={state.user.email}
+                onSignOut={signOut}
               />
-            )}
-            {signOutPhase !== 'idle' && (
-              <div style={{ padding: '16px var(--gutter) 0' }}>
-                {signOutPhase === 'working' ? (
-                  <Notice>Logging out…</Notice>
-                ) : (
-                  <Notice tone="error">
-                    <p>
-                      Can&apos;t reach Akiba, so you are still logged in. We keep trying and will
-                      log you out as soon as it answers.
-                    </p>
-                    <p className="mt-2 flex gap-4">
-                      <Button variant="link" onClick={signOut}>
-                        Try again now
-                      </Button>
-                      <Button
-                        variant="link"
-                        onClick={() => {
-                          setSignOutPhase('idle');
-                        }}
-                      >
-                        Stay logged in
-                      </Button>
-                    </p>
-                  </Notice>
-                )}
-              </div>
-            )}
-            <main
-              id="main"
-              tabIndex={-1}
-              style={{ padding: bleed ? '0 0 28px' : '28px var(--gutter)' }}
+            </header>
+            <div
+              className={`min-w-0 pb-40 min-[880px]:pb-28 ${bleed && !showBanner ? '' : 'min-[880px]:pt-16'}`}
             >
-              {/* One centred column for every screen, so wide windows have equal margins; a page
+              {showBanner && (
+                <VerifyBanner
+                  onDismiss={() => {
+                    setBannerGone(true);
+                    try {
+                      sessionStorage.setItem(BANNER_KEY, '1');
+                    } catch {
+                      // Private mode: it comes back on reload, which is fine.
+                    }
+                  }}
+                />
+              )}
+              {signOutPhase !== 'idle' && (
+                <div style={{ padding: '16px var(--gutter) 0' }}>
+                  {signOutPhase === 'working' ? (
+                    <Notice>Logging out…</Notice>
+                  ) : (
+                    <Notice tone="error">
+                      <p>
+                        Can&apos;t reach Akiba, so you are still logged in. We keep trying and will
+                        log you out as soon as it answers.
+                      </p>
+                      <p className="mt-2 flex gap-4">
+                        <Button variant="link" onClick={signOut}>
+                          Try again now
+                        </Button>
+                        <Button
+                          variant="link"
+                          onClick={() => {
+                            setSignOutPhase('idle');
+                          }}
+                        >
+                          Stay logged in
+                        </Button>
+                      </p>
+                    </Notice>
+                  )}
+                </div>
+              )}
+              <main
+                id="main"
+                tabIndex={-1}
+                style={{ padding: bleed ? '0 0 28px' : '28px var(--gutter)' }}
+              >
+                {/* One centred column for every screen, so wide windows have equal margins; a page
                 that is narrower than the column sits in its middle. Home's cinema screen runs edge
                 to edge instead and centres its own sections. */}
-              <div
-                key={location.pathname}
-                className={
-                  bleed
-                    ? 'route-in w-full'
-                    : 'route-in mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full'
-                }
-              >
-                <Outlet context={{ signOut } satisfies ShellContext} />
-              </div>
-            </main>
-          </div>
-          {/* Not in the nav: a round button in the corner, when the server has an assistant. */}
-          <FloatingAsk />
-        </div>
+                <div
+                  key={location.pathname}
+                  className={
+                    bleed
+                      ? 'route-in w-full'
+                      : 'route-in mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full'
+                  }
+                >
+                  <Outlet context={{ signOut } satisfies ShellContext} />
+                </div>
+              </main>
+            </div>
+            {/* Not in the nav: a round button in the corner, when the server has an assistant. */}
+            <FloatingAsk />
+            <AssistantPanel />
+          </ShellFrame>
+        </AssistantProvider>
       </AiAccessProvider>
     </InboxProvider>
+  );
+}
+
+/**
+ * The frame every signed-in page sits in. With the assistant panel open and pinned beside the page
+ * (wide screens only, see index.css), the whole frame gives the panel its room, so nothing is covered.
+ */
+function ShellFrame({ children }: { children: ReactNode }) {
+  const { open, docked } = useAssistant();
+  return (
+    <div className="min-h-dvh" data-assistant-docked={open && docked ? 'true' : 'false'}>
+      {children}
+    </div>
   );
 }
 

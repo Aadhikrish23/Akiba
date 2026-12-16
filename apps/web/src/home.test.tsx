@@ -630,7 +630,7 @@ describe('Home: "Airing for you this week" follows what is saved on the ticket',
     });
     await ready();
     const bar = await screen.findByRole('region', { name: 'Airing for you this week' });
-    expect(within(bar).getByText(/Ep 8 · Aired/)).toBeTruthy();
+    expect(within(bar).getByRole('listitem').textContent).toContain('Ep 8 · Aired');
     await app.user.click(
       within(screen.getByRole('article', { name: /^Now showing: / })).getByRole('button', {
         name: '+1 episode of Show 1',
@@ -639,5 +639,52 @@ describe('Home: "Airing for you this week" follows what is saved on the ticket',
     await waitFor(() => {
       expect(screen.queryByRole('region', { name: 'Airing for you this week' })).toBeNull();
     });
+  });
+
+  it('prints each episode as a ticket: the show in the body, episode and time on the stub', async () => {
+    const shows = [entry(1, { progress: 7 })];
+    const slot = (episode: number, airsAt: string) => ({
+      entryId: id(1),
+      title: shows[0]?.title,
+      entryStatus: 'watching',
+      episode,
+      airsAt,
+      progress: 7,
+      watched: false,
+    });
+    renderApp({
+      route: '/',
+      handler: signedInHandler({ timeZone: 'UTC' }, (call) => {
+        if (call.path.endsWith('/library/schedule'))
+          return json(200, {
+            data: [slot(8, '2026-11-25T11:00:00.000Z'), slot(9, '2026-11-27T19:30:00.000Z')],
+            onBreak: [],
+          });
+        if (call.path.endsWith('/library/taste')) return problem(404, 'NOT_FOUND');
+        return serve(shows)(call);
+      }),
+    });
+    await ready();
+    const bar = await screen.findByRole('region', { name: 'Airing for you this week' });
+    expect(within(bar).getByRole('link', { name: 'On air →' }).getAttribute('href')).toBe(
+      '/on-air',
+    );
+    const [aired, soon, ...rest] = within(bar).getAllByRole('listitem');
+    if (aired === undefined || soon === undefined) throw new Error('two tickets expected');
+    expect(rest).toHaveLength(0);
+
+    const airedStub = aired.querySelector('.airbar__stub');
+    expect(airedStub?.textContent).toBe('Ep 8 · Aired+1');
+    // The one-gesture log is on the stub, and only on the episode that is next.
+    expect(
+      airedStub?.contains(within(aired).getByRole('button', { name: /^\+1 episode of/ })),
+    ).toBe(true);
+    expect(within(soon).queryByRole('button')).toBeNull();
+    expect(soon.querySelector('.airbar__stub')?.textContent).toBe('Ep 9 · Fri 19:30');
+    for (const ticket of [aired, soon]) {
+      const link = within(ticket).getByRole('link', { name: 'Show 1' });
+      expect(link.getAttribute('href')).toBe(`/title/${String(shows[0]?.title.id)}`);
+      expect(link.closest('.airbar__stub')).toBeNull();
+    }
   });
 });
