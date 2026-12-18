@@ -34,9 +34,7 @@
       "voice_actor"
     ]
   },
-  "requires": [
-    "jobs"
-  ],
+  "requires": ["jobs"],
   "config": [
     {
       "key": "ANILIST_URL",
@@ -163,15 +161,9 @@
             "maxLength": 200
           }
         },
-        "required": [
-          "query"
-        ]
+        "required": ["query"]
       },
-      "examples": [
-        "find Frieren",
-        "is Dandadan on Akiba",
-        "search for Attack on Titan"
-      ]
+      "examples": ["find Frieren", "is Dandadan on Akiba", "search for Attack on Titan"]
     },
     {
       "name": "akiba.recommend_titles",
@@ -192,13 +184,7 @@
           },
           "format": {
             "type": "string",
-            "enum": [
-              "tv",
-              "movie",
-              "ova",
-              "ona",
-              "special"
-            ]
+            "enum": ["tv", "movie", "ova", "ona", "special"]
           },
           "limit": {
             "type": "integer",
@@ -223,11 +209,7 @@
         "additionalProperties": false,
         "properties": {}
       },
-      "examples": [
-        "what's next for me",
-        "suggest something to watch",
-        "what should I start"
-      ]
+      "examples": ["what's next for me", "suggest something to watch", "what should I start"]
     },
     {
       "name": "akiba.recent_activity",
@@ -262,13 +244,7 @@
         "properties": {
           "status": {
             "type": "string",
-            "enum": [
-              "watching",
-              "completed",
-              "planned",
-              "on_hold",
-              "dropped"
-            ]
+            "enum": ["watching", "completed", "planned", "on_hold", "dropped"]
           },
           "limit": {
             "type": "integer",
@@ -277,11 +253,7 @@
           }
         }
       },
-      "examples": [
-        "what's on my shelf",
-        "what am I watching",
-        "show my completed anime"
-      ]
+      "examples": ["what's on my shelf", "what am I watching", "show my completed anime"]
     },
     {
       "name": "akiba.add_to_library",
@@ -299,18 +271,10 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "watching",
-              "completed",
-              "planned",
-              "on_hold",
-              "dropped"
-            ]
+            "enum": ["watching", "completed", "planned", "on_hold", "dropped"]
           }
         },
-        "required": [
-          "titleId"
-        ]
+        "required": ["titleId"]
       },
       "examples": [
         "add Dandadan to my list",
@@ -334,25 +298,12 @@
           },
           "status": {
             "type": "string",
-            "enum": [
-              "watching",
-              "completed",
-              "planned",
-              "on_hold",
-              "dropped"
-            ]
+            "enum": ["watching", "completed", "planned", "on_hold", "dropped"]
           }
         },
-        "required": [
-          "titleId",
-          "status"
-        ]
+        "required": ["titleId", "status"]
       },
-      "examples": [
-        "mark Frieren as watching",
-        "I finished Dandadan",
-        "drop Bleach"
-      ]
+      "examples": ["mark Frieren as watching", "I finished Dandadan", "drop Bleach"]
     },
     {
       "name": "akiba.set_progress",
@@ -374,16 +325,9 @@
             "maximum": 100000
           }
         },
-        "required": [
-          "titleId",
-          "episode"
-        ]
+        "required": ["titleId", "episode"]
       },
-      "examples": [
-        "I'm on episode 7 of Frieren",
-        "set Dandadan to episode 12",
-        "watched episode 3"
-      ]
+      "examples": ["I'm on episode 7 of Frieren", "set Dandadan to episode 12", "watched episode 3"]
     },
     {
       "name": "akiba.set_rating",
@@ -405,16 +349,9 @@
             "maximum": 10
           }
         },
-        "required": [
-          "titleId",
-          "rating"
-        ]
+        "required": ["titleId", "rating"]
       },
-      "examples": [
-        "rate Frieren 9",
-        "give Dandadan an 8",
-        "Bleach is a 6 for me"
-      ]
+      "examples": ["rate Frieren 9", "give Dandadan an 8", "Bleach is a 6 for me"]
     },
     {
       "name": "akiba.remove_from_library",
@@ -431,9 +368,7 @@
             "description": "Title id from akiba.search_titles or akiba.list_library."
           }
         },
-        "required": [
-          "titleId"
-        ]
+        "required": ["titleId"]
       },
       "examples": [
         "remove Bleach from my list",
