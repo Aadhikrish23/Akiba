@@ -49,17 +49,16 @@ export function sortPicks(
 }
 
 /**
- * A reason in short: what it is like (`lead`, shown once per run of cards that share it) and the
- * genres it shares (`tags`, different on most cards). Reasons that do not fit these shapes are
- * shown as written. The full sentence stays for screen readers.
+ * A reason in short, for under the card: "Sequel to" or "Similar to", and the title it is about.
+ * Reasons that do not fit these shapes are shown as written. The full sentence stays for screen readers.
  */
-export function shortReason(reason: string): { lead: string; tags: string[] } {
-  const sequel = /^Sequel to (.+?), which you (?:rated (\d+)|favourited|finished)\.$/.exec(reason);
-  if (sequel) return { lead: `Sequel to ${sequel[1]}`, tags: [] };
-  const genres =
-    /^Because you (?:rated|favourited|finished) (.+?)(?: \d+)?, same genres: (.+?)\.$/.exec(reason);
-  if (genres) return { lead: `Like ${genres[1]}`, tags: (genres[2] ?? '').split(', ') };
-  return { lead: reason, tags: [] };
+export function shortReason(reason: string): { prefix: string | null; text: string } {
+  const sequel = /^Sequel to (.+?), which you (?:rated \d+|favourited|finished)\.$/.exec(reason);
+  if (sequel?.[1] !== undefined) return { prefix: 'Sequel to', text: sequel[1] };
+  const similar =
+    /^Because you (?:rated|favourited|finished) (.+?)(?: \d+)?, same genres: .+?\.$/.exec(reason);
+  if (similar?.[1] !== undefined) return { prefix: 'Similar to', text: similar[1] };
+  return { prefix: null, text: reason };
 }
 
 /** Wait this long after the last filter change before asking again (each tick is a new request). */
@@ -221,8 +220,8 @@ export function ForYouRail({
               <div className="bg-rule/50 aspect-[2/3] rounded-sm" />
               <div className="bg-rule/50 h-4 w-4/5 rounded-sm" />
               <div className="bg-rule/50 h-3 w-full rounded-sm" />
-              {/* The reason rows and "Not interested" of a real card, so nothing below jumps. */}
-              <div className="h-[132px]" />
+              {/* The reason lines of a real card, so nothing below jumps. */}
+              <div className="h-[2.25rem]" />
             </div>
           ))}
         </div>
@@ -261,30 +260,24 @@ export function ForYouRail({
         <ul
           ref={list}
           aria-label="Picks for you"
-          className="grid list-none gap-x-5 gap-y-8 p-0"
+          className="foryou__grid grid list-none gap-x-5 gap-y-8 p-0"
           style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}
         >
           {shown.map((item, index) => {
-            const { lead, tags } = shortReason(item.reason);
-            const sameLead = index > 0 && shortReason(shown[index - 1]!.reason).lead === lead;
+            const { prefix, text } = shortReason(item.reason);
             return (
               <li key={item.title.id} className="foryou__item">
                 <PosterCard title={item.title} />
                 <p className="sr-only">Why: {item.reason}</p>
-                <div className="foryou__why" aria-hidden="true">
-                  {tags.length > 0 && (
-                    <p className="foryou__tags">
-                      {tags.map((tag) => (
-                        <span key={tag}>{tag}</span>
-                      ))}
-                    </p>
-                  )}
-                  {!sameLead && <p className="foryou__lead">{lead}</p>}
-                </div>
+                <p className="foryou__why" aria-hidden="true" title={item.reason}>
+                  {prefix !== null && `${prefix} `}
+                  <b>{text}</b>
+                </p>
                 <button
                   type="button"
                   data-dismiss=""
                   aria-label={`Not interested in ${displayTitle(item.title)}`}
+                  title="Not interested"
                   onClick={() => {
                     dismiss(item, index);
                   }}
@@ -299,7 +292,6 @@ export function ForYouRail({
                   >
                     <path d="m7 7 10 10M17 7 7 17" />
                   </svg>
-                  Not interested
                 </button>
               </li>
             );

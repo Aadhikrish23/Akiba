@@ -25,6 +25,7 @@ import {
 } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { AutoLoad } from '../components/AutoLoad';
 import { CheckListSelect } from '../components/CheckListSelect';
 import { ForYouRail, type ForYouSort } from '../components/ForYouRail';
 import { ListboxSelect } from '../components/ListboxSelect';
@@ -555,9 +556,16 @@ function Aisle({
             ))}
             {state.hasMore && (
               <li className="tape tape--more">
-                <button type="button" onClick={loadMore} disabled={state.loadingMore}>
-                  {state.loadingMore ? 'Loading…' : 'More'}
-                </button>
+                <AutoLoad
+                  onLoad={loadMore}
+                  busy={state.loadingMore}
+                  failed={state.moreError !== null}
+                  className="text-mute text-sm"
+                >
+                  <button type="button" onClick={loadMore} disabled={state.loadingMore}>
+                    {state.loadingMore ? 'Loading…' : 'More'}
+                  </button>
+                </AutoLoad>
               </li>
             )}
           </ul>

@@ -350,26 +350,26 @@ describe('Shelf, Find more: picks follow the filters (FR-AI-022)', () => {
 });
 
 describe('Shelf, Find more: short reasons', () => {
-  it('splits an engine reason into what it is like and the shared genres, and keeps other text', () => {
+  it('shortens an engine reason to "Sequel to" or "Similar to" a title, and keeps other text', () => {
     expect(shortReason('Because you finished Cowboy Bebop, same genres: Action, Drama.')).toEqual({
-      lead: 'Like Cowboy Bebop',
-      tags: ['Action', 'Drama'],
+      prefix: 'Similar to',
+      text: 'Cowboy Bebop',
     });
     expect(shortReason('Because you rated Frieren 9, same genres: Fantasy.')).toEqual({
-      lead: 'Like Frieren',
-      tags: ['Fantasy'],
+      prefix: 'Similar to',
+      text: 'Frieren',
     });
     expect(shortReason('Sequel to Frieren, which you rated 9.')).toEqual({
-      lead: 'Sequel to Frieren',
-      tags: [],
+      prefix: 'Sequel to',
+      text: 'Frieren',
     });
     expect(shortReason('A model-written reason 1.')).toEqual({
-      lead: 'A model-written reason 1.',
-      tags: [],
+      prefix: null,
+      text: 'A model-written reason 1.',
     });
   });
 
-  it('shows the "like" line once for a run of picks that share it, and the full reason to screen readers', async () => {
+  it('shows the reason on every pick, also when the one before has the same, with no genre tags', async () => {
     const same = (n: number, genres: string) => ({
       title: card(n),
       reason: `Because you finished Cowboy Bebop, same genres: ${genres}.`,
@@ -380,10 +380,12 @@ describe('Shelf, Find more: short reasons', () => {
       handler: findServer(() => json(200, recsBody([same(1, 'Action, Drama'), same(2, 'Comedy')]))),
     });
     const list = await screen.findByRole('list', { name: 'Picks for you' });
-    expect(within(list).getAllByText('Like Cowboy Bebop')).toHaveLength(1);
-    expect(within(list).getByText('Drama')).toBeTruthy();
-    expect(within(list).getByText('Comedy')).toBeTruthy();
+    expect(within(list).getAllByText('Cowboy Bebop')).toHaveLength(2);
+    expect(within(list).queryByText('Drama')).toBeNull();
+    expect(within(list).queryByText('Comedy')).toBeNull();
     const [first, second] = within(list).getAllByRole('listitem');
+    expect(first!.textContent).toContain('Similar to Cowboy Bebop');
+    expect(second!.textContent).toContain('Similar to Cowboy Bebop');
     expect(first!.textContent).toContain('Why: Because you finished Cowboy Bebop');
     expect(second!.textContent).toContain('Why: Because you finished Cowboy Bebop');
   });

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ApiError } from '@akiba/api-client';
 import { Link, useSearchParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { AutoLoad } from '../components/AutoLoad';
 import { DepHead, DepRow, pad } from '../components/DepRow';
 import { MonthBoard, ViewToggle } from '../components/MonthBoard';
 import { useLogEpisode } from '../components/ScheduleParts';
@@ -281,6 +282,8 @@ type WaitState =
       readonly items: readonly Notification[];
       readonly cursor: string | null;
       readonly loadingMore: boolean;
+      /** The last try at another page failed: the button comes back instead of loading by itself. */
+      readonly moreFailed?: boolean;
     };
 
 const newestFirst = (a: Notification, b: Notification): number =>
@@ -396,7 +399,7 @@ function Waiting({
   const loadMore = () => {
     if (state.phase !== 'ready' || state.cursor === null || state.loadingMore) return;
     const { cursor } = state;
-    setState({ ...state, loadingMore: true });
+    setState({ ...state, loadingMore: true, moreFailed: false });
     client.inbox
       .list({ ...(showRead ? {} : { unread: true }), cursor })
       .then((page) => {
@@ -417,7 +420,9 @@ function Waiting({
       .catch((caught: unknown) => {
         setProblem(describeError(caught).message);
         setState((current) =>
-          current.phase === 'ready' ? { ...current, loadingMore: false } : current,
+          current.phase === 'ready'
+            ? { ...current, loadingMore: false, moreFailed: true }
+            : current,
         );
       });
   };
@@ -956,11 +961,13 @@ function Waiting({
             })}
           </ul>
           {state.phase === 'ready' && state.cursor !== null && (
-            <div>
-              <Button onClick={loadMore} busy={state.loadingMore}>
-                {state.loadingMore ? 'Loading…' : 'Load more'}
-              </Button>
-            </div>
+            <AutoLoad onLoad={loadMore} busy={state.loadingMore} failed={state.moreFailed === true}>
+              <div>
+                <Button onClick={loadMore} busy={state.loadingMore}>
+                  {state.loadingMore ? 'Loading…' : 'Load more'}
+                </Button>
+              </div>
+            </AutoLoad>
           )}
         </>
       )}
