@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { EnvError, loadEnv, type AppConfig } from './config/env.js';
+import { readEnv } from './config/readEnv.js';
 import { createDb } from './db/index.js';
 import { createDbCheck, dbNotConfigured } from './lib/dbCheck.js';
 import { createErrorReporter } from './lib/errorReport.js';
@@ -21,7 +22,7 @@ const BACKGROUND_DRAIN_MS = 5_000;
 
 function loadConfigOrExit(): AppConfig {
   try {
-    return loadEnv();
+    return loadEnv(readEnv());
   } catch (error) {
     // The logger needs config to exist, so a boot failure is written to stderr directly.
     console.error(error instanceof EnvError ? error.message : error);
@@ -31,7 +32,7 @@ function loadConfigOrExit(): AppConfig {
 
 function loadAiConfigOrExit(): AiConfig {
   try {
-    return loadAiConfig();
+    return loadAiConfig(readEnv());
   } catch (error) {
     console.error(error instanceof EnvError ? error.message : error);
     process.exit(1);

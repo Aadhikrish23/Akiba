@@ -51,13 +51,16 @@ function Akiba({ api, basePath }: ModuleScreenProps) {
     });
   }, [api]);
   return (
-    <MountProvider basePath={basePath}>
-      <ApiProvider client={client}>
-        <AuthProvider>
-          <AppRoutes />
-        </AuthProvider>
-      </ApiProvider>
-    </MountProvider>
+    // Everything the plugin ships is scoped to this id (see vite.plugin.config.ts), so Akiba's styles stay inside it.
+    <div id="akiba-root">
+      <MountProvider basePath={basePath}>
+        <ApiProvider client={client}>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </ApiProvider>
+      </MountProvider>
+    </div>
   );
 }
 

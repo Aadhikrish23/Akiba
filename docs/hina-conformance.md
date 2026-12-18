@@ -12,7 +12,8 @@ database, `createApp` untouched (`apps/api/src/server.ts`). Branch `feat/hina-mo
 | Host identity, mirror user row | `apps/api/src/hina/auth.ts`, `user.ts` |
 | Jobs on `ctx.jobs` (per workspace) | `apps/api/src/hina/module.ts` |
 | 10 tools (propose, confirm, undo) | `apps/api/src/hina/tools.ts`, declared in `hina.module.json` |
-| Web plugin: `nav`, `routes`, `createApiClient` | `web/index.tsx` -> `apps/web/src/hina/index.tsx`, `apps/web/src/lib/router.tsx` |
+| Web plugin: `nav`, `routes`, `createApiClient`, built as `web/dist/plugin.js` + `plugin.css` | `apps/web/src/hina/` (`index.tsx`, `plugin-entry.ts`), `apps/web/vite.plugin.config.ts` (`pnpm --filter @akiba/web build:hina`), `apps/web/src/lib/router.tsx` |
+| First-use question for time zone and title language | `apps/web/src/components/ProfileSetup.tsx` |
 | Fixture for the kit | `hina.conformance.json` |
 | One-time move of an existing account into Hina | `apps/api/src/hina/importUser.ts`, `importCli.ts` (`pnpm hina:import`) |
 
@@ -34,7 +35,7 @@ database, `createApp` untouched (`apps/api/src/server.ts`). Branch `feat/hina-mo
 
 ## Conformance
 
-Command, from the Hina repo, against a scratch Postgres (nothing in `E:\Hina` was edited):
+Command, from the Hina repo, against a scratch Postgres (nothing in `E:\Hina` was edited). Build the API first (`pnpm --filter @akiba/api build`):
 
 ```
 corepack pnpm --filter @hina/conformance check E:/Akiba-hina
@@ -67,7 +68,7 @@ C21  PASS rows after undo 0, expected 0
 C22  SKIP manual review
 C23  SKIP manual review
 C24  PASS ok
-C25  SKIP MCP server generation, S4
+C25  PASS 10 tools offered, write via MCP wrote 0 rows
 C26  PASS error 404 application/problem+json; charset=utf-8; unauth 401
 C27  PASS health 200, module ok=true
 C28  PASS served under /m/<id>; standalone (/) is proven in S3 by the standalone shell
@@ -75,7 +76,7 @@ C29  SKIP standalone shell, S3
 C30  SKIP standalone auth, S3
 C31  SKIP frontend, S2
 C32  SKIP frontend, S2
-20 passed, 0 failed, 12 skipped (manual or later sprints)
+21 passed, 0 failed, 11 skipped (manual or later sprints)
 ```
 
 Manual items (C9, C22, C23, C31, C32), one line each:
@@ -86,17 +87,21 @@ Manual items (C9, C22, C23, C31, C32), one line each:
 - **C22** Titles and names that come from AniList are listed under `untrusted` in `search_titles`, `recommend_titles`,
   `suggest_next`, `recent_activity` and `list_library`. The write tools only echo names inside code-built descriptions.
 - **C23** `remove_from_library` is `secure` (a delete, not undoable); the four other writes are `confirm`; no write is `auto`.
-- **C31** Partly met. `web/index.tsx` exports `nav`, `routes`, `createApiClient`; it imports nothing from the shell; every link is
-  built from `basePath` (`lib/router.tsx`), tested in `apps/web/src/hina.test.tsx`. **Not met:** the app's CSS is global (Tailwind
-  preflight, `html`/`body`/`:root` rules). See Questions 8 and 9.
-- **C32** Not checked here (no shell loader for an external repo yet). The plugin registers no global listeners of its own beyond the
-  ones the standalone app already removes on unmount.
+- **C31** Met. `window.__hinaPlugins.akiba = { nav, routes, createApiClient }` from `web/dist/plugin.js` (a classic script; React, ReactDOM,
+  `react/jsx-runtime` and the router come from `window.HinaShared`); it imports nothing from the shell; every link is built from
+  `basePath` (`lib/router.tsx`), tested in `apps/web/src/hina.test.tsx`. Checked by eye in a page that copies the shell's own markup and
+  `styles.css` (not the real shell): Akiba's screens render with real data, the shell's rail and its styles are unchanged.
+- **C32** Everything the plugin ships is inside `<div id="akiba-root">`: the stylesheet has no `html`, `body`, `:root` or unscoped rule and no
+  cascade layers (a PostCSS step in `vite.plugin.config.ts` prefixes every selector with `#akiba-root` and unwraps `@layer`, so an
+  unlayered shell rule cannot beat an Akiba rule). Dialogs and the search box are mounted inside `#akiba-root` too (`lib/portal.ts`).
+  Not scoped, because CSS cannot: `@keyframes` and `@property` names (Tailwind's `--tw-*`). The plugin adds no global listeners that
+  outlive its screens.
 
 ## Tests
 
-- Standalone, unchanged and green: web 547 tests, API 1318 tests (two hit the known TRUNCATE deadlock flake in the first run and passed on rerun), api-client 61.
-- Through `createModule` with a fake `ctx`: `apps/api/src/hina/module.test.ts` (8), `importUser.test.ts` (6),
-  `apps/web/src/hina.test.tsx` (6).
+- Standalone, unchanged and green: API 1319 tests (70 files; the test database reset now retries once on PostgreSQL's deadlock error, a flake that had become more frequent with the new insert trigger), web 550 tests (one auto-load test is flaky when the machine is busy and passes alone), api-client 61.
+- Through `createModule` with a fake `ctx`: `apps/api/src/hina/module.test.ts` (9), `importUser.test.ts` (6),
+  `apps/web/src/hina.test.tsx` (9: includes the `#akiba-root` wrapper and the first-use question).
 
 ## Moving an existing account into Hina
 
@@ -125,43 +130,39 @@ pass-through standalone. The one database change is the migration above.
 
 ## Workarounds
 
-- Akiba's own `HttpError` is turned into a problem document by a small error middleware at the end of the module router
-  (`typedErrors`, `hina/module.ts`), because the host's handler only formats its own error class.
-- A confirmed step's result is returned in `jsonb` key order (`inJsonbOrder`, `hina/tools.ts`) so a replayed confirm is byte-identical (C20).
-- The contract types are copied into `apps/api/src/hina/contract.ts` (the package is not published).
-- The mirror `user` row: Hina has no profile fields, so a person gets `hina-<id>@hina.invalid`, a verified flag and default settings the
-  first time they use Akiba; Akiba's foreign keys keep working.
+- Akiba's own `HttpError` (404, 409...) is turned into the contract's `ProblemError` by a small error middleware at the end of the module
+  router (`asProblems`, `hina/module.ts`). Only status, code, title and detail reach the browser; see Question 2.
+- The contract types, including `ProblemError`, are copied into `apps/api/src/hina/contract.ts` (the package is not published).
+- The mirror `user` row: Hina has no profile fields, so a person gets `hina-<id>@hina.invalid`, a verified flag and default settings (UTC,
+  romaji) the first time they use Akiba; Akiba's foreign keys keep working. The first screen then asks for the time zone and title
+  language once, with the browser's answers filled in (`ProfileSetup.tsx`; "Not now" is an answer; Settings has both afterwards).
 - The kit needs a title to write about: `CONFORMANCE_PROBE_TITLE=true` (set only by the fixture) adds one probe title.
 - The `account-cleanup` job and Akiba's sign-in, password and account-deletion routes are standalone-only. In Hina, deleting the account
   answers 409 `MANAGED_BY_HINA`.
+- `GET /m/akiba/shared/:token` (the public shelf page) answers 404 under Hina; standalone keeps it.
+- Tailwind v4 has no selector form of `important`, so the scoping to `#akiba-root` is done by the PostCSS step above rather than by
+  `important: '#akiba-root'`; the result is the same (every rule needs the root element).
+- `process.env` is read in one place, `apps/api/src/config/readEnv.ts`, called only by the standalone entries (`server.ts`,
+  `jobs/cli.ts`); `loadEnv` and `loadAiConfig` now require a source. Other `process.env` reads are in command-line tools that never load
+  under Hina (`db/seedCli.ts`, `mapping/cli.ts`, `hina/importCli.ts`) and in `server.ts`'s error reporter.
+- In the embedded build Akiba's top bar is `position: sticky` instead of fixed, so it stays in Akiba's column rather than covering the
+  shell's rail (`data-embedded` on the header).
 
 ## Questions for Hina
 
-1. **Typed errors.** The host's error handler formats only its `HttpProblem` and 400/413 (`apps/host/src/problem.ts`), so anything else a
-   module throws becomes a 500. Could `@hina/contract` export an error class, or the host honour `{status, code, detail}`?
-   Affects `typedErrors` in `apps/api/src/hina/module.ts`.
-2. **Replayed confirm.** The step result is stored as `jsonb`, so a replay returns reordered keys. Store `json`, or promise canonical
-   order? Affects `inJsonbOrder` in `apps/api/src/hina/tools.ts`.
-3. **`citext`.** The first migration runs `CREATE EXTENSION IF NOT EXISTS citext`; under the host's `search_path` it lands inside the
-   module schema and works. Is that the intended way, and will it work where the migration role cannot create extensions?
-   Affects `prisma/migrations/20261116000000_init`.
-4. **Uniques per workspace.** The guide asks for `unique (workspace_id, ...)`. Akiba keeps them per user, which is the same thing while
-   one user belongs to one workspace (the pin trigger enforces it). Is user:workspace 1:1 in Hina v1? If not, the keys need
-   `workspace_id`. Affects `prisma/schema.prisma` and the migration.
-5. **Profile.** `getAuth` gives no name, language or time zone; Akiba needs a time zone (airing times) and a title language.
-   Could the host pass them, or should Akiba ask the person? Affects `apps/api/src/hina/user.ts`.
-6. **Raw-body routes.** `POST /m/akiba/me/import` and `POST /m/akiba/me/import/preview` read the request raw (an uploaded list, up to the import size
-   limit) with `express.raw` inside the router (`apps/api/src/modules/libraryImport/import.routes.ts`). The host's JSON parser leaves
-   non-JSON bodies alone, so it works, but the body limit is Akiba's, not the host's.
-7. **Public routes.** `GET /m/akiba/shared/:token` is a public read-only view of a shelf, protected by an unguessable token. Can a module
-   declare public routes, or should shares move out of the module? Affects `apps/api/src/modules/account/account.routes.ts`.
-8. **Loading screens from another repo.** The shell finds plugins under `modules-dev/*/web/index.tsx`. Akiba's lives in its own repo
-   (`web/index.tsx`, re-exporting `apps/web/src/hina/index.tsx`), needs the monorepo's React, Tailwind and fonts, and must resolve a
-   single copy of `react` (`resolve.dedupe`). How should an external module be linked in?
-9. **Global CSS.** The app's stylesheet resets the whole page and styles `html`, `body` and `:root`. Scoping it under a wrapper
-   (Tailwind `important` selector, or a shadow root) is possible, but the shell should say which.
-10. **AI.** `requires` lists only `jobs`. Akiba calls its model provider directly (keys through `ctx.config`) and has its own consent,
-    quota and assistant. Should it move to the shared AI service, and when?
-11. **`process.env` default.** `loadEnv(source = process.env)` and `loadAiConfig(source = process.env)` read the environment only when
-    called without a source; the Hina path always passes one. A strict C8 lint rule would flag the default.
-12. **Job cadence.** Cron has minute resolution; Akiba's list-import lookup ran every 30 s standalone and runs every minute in Hina.
+Answered in `docs/akiba-reply.md` and done: typed errors (`ProblemError`), replayed confirm (byte-identical, `inJsonbOrder` removed), `citext`,
+per-user uniques, profile (asked in Akiba), raw-body routes, public routes (404 under Hina), loading screens (`plugin.js`), global CSS (scoped),
+AI (own provider for now), `process.env` (`readEnv()`), job cadence. Still open, all small:
+
+1. **Where the shell mounts the screens.** The shell's `.content` is `max-width: 56rem`, which is narrow for Akiba's Home and Shelf (they
+   are designed for up to 1280 px). Should a module be able to ask for the full width?
+2. **Field errors.** The host answers a thrown `ProblemError` with status, code, title and detail only. Akiba's forms also use a per-field
+   `errors` list (for example "display name: too long") that is lost; the form then shows the general message. Could `ProblemError` carry
+   extension members, or is `detail` the contract?
+3. **Fixed-position elements.** The Ask button, the assistant panel and the search box are positioned against the viewport, so they float
+   over the shell (the top bar is already contained). Fine, or should the shell offer a container for them?
+4. **`window.HinaShared.ReactRouterDOM` versions.** Akiba is built against react-router 8; the shell ships react-router-dom 7. Every name
+   Akiba imports (`BrowserRouter`, `Routes`, `Route`, `Link`, `NavLink`, `Navigate`, `Outlet`, `useNavigate`, `useLocation`, `useParams`,
+   `useSearchParams`, `useNavigationType`, `useOutletContext`, `NavigationType`) exists in both, but a future shell upgrade should keep them.
+5. **Serving.** `web/dist` is not committed. Who builds it before the host mounts Akiba (`pnpm --filter @akiba/web build:hina`), the host's
+   module installer or Akiba's CI?

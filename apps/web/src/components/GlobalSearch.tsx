@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { CoverImage } from './CoverImage';
 import { describeError } from '../lib/errors';
+import { portalRoot } from '../lib/portal';
 import { useEntryProgress } from '../lib/progress';
 import { ENTRY_LABEL, displayTitle, metaLine } from '../lib/titles';
 
@@ -150,7 +151,7 @@ export function GlobalSearch() {
         <span className="sr-only min-[880px]:hidden">Search</span>
         <kbd aria-hidden="true">/</kbd>
       </button>
-      {open && createPortal(<SearchDialog onClose={close} />, document.body)}
+      {open && createPortal(<SearchDialog onClose={close} />, portalRoot())}
     </>
   );
 }

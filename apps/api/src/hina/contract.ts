@@ -11,6 +11,23 @@
 
 export const CONTRACT_VERSION = '1' as const;
 
+/**
+ * Throw this (or any object with `hinaProblem: true`, a 4xx `status` and a `code`) from a route or tool to answer with a
+ * problem+json response that carries your status, code and detail. Anything else a module throws becomes a generic 500 so
+ * internals never leak. Only 4xx are honoured: a 5xx is always generic.
+ */
+export class ProblemError extends Error {
+  readonly hinaProblem = true as const;
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly detail?: string,
+    readonly title?: string,
+  ) {
+    super(detail ?? title ?? code);
+  }
+}
+
 export type ModuleKind = 'module' | 'bundle';
 export type Capability = 'jobs' | 'files' | 'redis' | 'ai' | 'realtime' | 'scheduler' | 'desktop';
 export type ToolEffect = 'read' | 'write';

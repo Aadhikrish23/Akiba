@@ -1,9 +1,8 @@
 import pg from 'pg';
-import type { ErrorRequestHandler, Request } from 'express';
+import { Router, type ErrorRequestHandler } from 'express';
 import { createDbOverPool } from '../db/index.js';
-import { HttpError, toProblem } from '../lib/errors.js';
+import { HttpError, notFound } from '../lib/errors.js';
 import type { Logger } from '../lib/logger.js';
-import { PROBLEM_CONTENT_TYPE } from '../middleware/error.js';
 import type { RateLimitStore } from '../middleware/rateLimit.js';
 import { createAccountModule } from '../modules/account/index.js';
 import { createMeRouter } from '../modules/auth/auth.routes.js';
@@ -18,7 +17,7 @@ import { composeV1 } from '../modules/v1.js';
 import { fanOutAiredEpisodes, METADATA_REFRESH_BATCH, syncAiring } from '../jobs/index.js';
 import { createHinaAuth } from './auth.js';
 import { configFrom } from './config.js';
-import type { HinaModule, ModuleContext } from './contract.js';
+import { ProblemError, type HinaModule, type ModuleContext } from './contract.js';
 import { createHinaTools } from './tools.js';
 import { seedProbeTitle } from './probe.js';
 import { createUserEnsurer } from './user.js';
@@ -56,19 +55,27 @@ const hostLimitsApply: RateLimitStore = {
 };
 
 /**
- * Akiba's own typed errors (a 404 for a missing title, a 409 for a clash) become problem documents here.
- * Anything else, and every other status, still goes to the host's handler.
- * Workaround: the host's handler only formats its own error class (see "Questions for Hina").
+ * Akiba's own errors (a 404 for a missing title, a 409 for a clash) are `HttpError`s thrown deep inside its services.
+ * At the end of the router they become the host's `ProblemError`, which the host answers with the same status and code.
+ * The host's answer carries status, code and detail only, so a response's per-field `errors` list is not sent (see
+ * the report's questions).
  */
-const typedErrors: ErrorRequestHandler = (error, req: Request, res, next) => {
-  if (!(error instanceof HttpError)) {
-    next(error);
+const asProblems: ErrorRequestHandler = (error, _req, _res, next) => {
+  if (error instanceof HttpError && error.status >= 400 && error.status < 500) {
+    next(new ProblemError(error.status, error.code, error.detail, error.title));
     return;
   }
-  const requestId = (req as Request & { requestId?: string }).requestId ?? 'unknown';
-  for (const [name, value] of Object.entries(error.headers)) res.setHeader(name, value);
-  res.status(error.status).type(PROBLEM_CONTENT_TYPE).json(toProblem(error, requestId));
+  next(error);
 };
+
+/** `GET /shared/:token` answers 404 under Hina (standalone keeps it): the contract has no public routes yet. */
+function publicShareOff(): Router {
+  const off = Router();
+  off.get('/shared/:token', (_req, _res, next) => {
+    next(notFound());
+  });
+  return off;
+}
 
 /** Akiba as a Hina module: the same services and routes as the standalone server, on the host's identity, database and jobs. */
 export async function createModule(ctx: ModuleContext): Promise<HinaModule> {
@@ -123,6 +130,8 @@ export async function createModule(ctx: ModuleContext): Promise<HinaModule> {
   });
 
   const router = composeV1(
+    // A shared shelf is a public page; Hina has no public routes yet, so under Hina there is none.
+    publicShareOff(),
     // `GET /me`: who the person is, from the host's identity (sign-in itself is Hina's).
     createMeRouter({ service: auth.service, authenticated: auth.authenticated }),
     titles.router,
@@ -132,7 +141,7 @@ export async function createModule(ctx: ModuleContext): Promise<HinaModule> {
     libraryImport.router,
     ai.router,
   );
-  router.use(typedErrors);
+  router.use(asProblems);
 
   // Jobs. The catalog tables are shared, but what a job reads from a person's shelf is theirs, so each runs once per
   // workspace and only ever sees that workspace's rows.

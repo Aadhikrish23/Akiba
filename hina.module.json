@@ -378,7 +378,7 @@
     }
   ],
   "web": {
-    "entry": "web/index.tsx",
+    "entry": "web/dist/plugin.js",
     "basePath": "/akiba",
     "nav": [
       {

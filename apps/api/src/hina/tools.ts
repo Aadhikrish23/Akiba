@@ -9,21 +9,18 @@ import {
 } from '../modules/ai/assistant/stepRunner.js';
 import type { StoredStep } from '../modules/ai/assistant/tools.js';
 import type { TitlesService } from '../modules/titles/index.js';
-import type { AuthInfo, ReadTool, ToolImplementation, WriteTool } from './contract.js';
+import {
+  ProblemError,
+  type AuthInfo,
+  type ReadTool,
+  type ToolImplementation,
+  type WriteTool,
+} from './contract.js';
 import type { UserEnsurer } from './user.js';
 
 /** Where the manifest's tool inputs are checked: the host validates against these before a tool runs. */
 const STATUSES = ['watching', 'completed', 'planned', 'on_hold', 'dropped'] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * A mistake in what was asked (an unknown title, an episode past the end). The host turns an error with
- * `status: 400` into a 400 answer instead of a 500.
- */
-class ToolInputError extends Error {
-  readonly status = 400;
-  readonly code = 'invalid_input';
-}
 
 interface TitleRow {
   readonly id: string;
@@ -35,22 +32,6 @@ interface TitleRow {
 
 const nameOf = (title: Pick<TitleRow, 'titleEnglish' | 'titleRomaji' | 'titleNative'>): string =>
   title.titleEnglish ?? title.titleRomaji ?? title.titleNative ?? 'Untitled';
-
-/**
- * The host keeps a confirmed step's result as `jsonb` and returns that copy when the same confirm is replayed.
- * `jsonb` orders an object's keys by length, then alphabetically; answering in that order the first time makes the
- * replay byte-identical to the original answer. Workaround for a host detail (see "Questions for Hina").
- */
-export function inJsonbOrder(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(inJsonbOrder);
-  if (value === null || typeof value !== 'object') return value;
-  const keys = Object.keys(value).sort(
-    (a, b) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0),
-  );
-  return Object.fromEntries(
-    keys.map((key) => [key, inJsonbOrder((value as Record<string, unknown>)[key])]),
-  );
-}
 
 export interface HinaToolsOptions {
   readonly db: DbClient;
@@ -96,7 +77,7 @@ export function createHinaTools(options: HinaToolsOptions): Record<string, ToolI
         })
       : null;
     if (row === null) {
-      throw new ToolInputError(
+      throw new ProblemError(400, 'invalid_input', 
         'That title is not in Akiba’s catalog. Search for it first to get its id.',
       );
     }
@@ -275,7 +256,7 @@ export function createHinaTools(options: HinaToolsOptions): Record<string, ToolI
       }
       await runner.runStep(auth.userId, step);
       const after = runner.strip(await runner.snapshotOf(auth.userId, step.titleId));
-      const result = inJsonbOrder({ changed: true, titleId: step.titleId, entry: after });
+      const result = { changed: true, titleId: step.titleId, entry: after };
       if (!undoable) return { result };
       const token: UndoToken = { step, before, after };
       return { result, undoToken: JSON.stringify(token) };
@@ -285,7 +266,7 @@ export function createHinaTools(options: HinaToolsOptions): Record<string, ToolI
       const current = runner.strip(await runner.snapshotOf(auth.userId, step.titleId));
       // Undoing must never overwrite a change made since.
       if (!runner.unchanged(current, after)) {
-        throw new ToolInputError(
+        throw new ProblemError(400, 'invalid_input', 
           'That entry has changed since, so undoing could overwrite your newer change. Nothing was undone.',
         );
       }
@@ -309,7 +290,7 @@ export function createHinaTools(options: HinaToolsOptions): Record<string, ToolI
 
   const onShelfOnly = (label: string, found: { onShelf: boolean }) => {
     if (!found.onShelf) {
-      throw new ToolInputError(`${label} is not on your shelf yet. Add it first.`);
+      throw new ProblemError(400, 'invalid_input', `${label} is not on your shelf yet. Add it first.`);
     }
   };
 
@@ -333,7 +314,7 @@ export function createHinaTools(options: HinaToolsOptions): Record<string, ToolI
     onShelfOnly(label, found);
     const episode = input['episode'] as number;
     if (title.episodesTotal !== null && episode > title.episodesTotal) {
-      throw new ToolInputError(
+      throw new ProblemError(400, 'invalid_input', 
         `${label} has ${title.episodesTotal} episodes, so ${episode} is too far.`,
       );
     }

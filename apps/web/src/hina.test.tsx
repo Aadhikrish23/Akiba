@@ -20,8 +20,18 @@ function Where() {
 function mount(route: string) {
   if (Akiba === undefined) throw new Error('the plugin exports no route');
   const paths: string[] = [];
-  const api = createApiClient('/m/akiba', (path) => {
+  const sent: { path: string; method: string; body: unknown }[] = [];
+  const api = createApiClient('/m/akiba', (path, init) => {
     paths.push(path);
+    const method = init?.method ?? 'GET';
+    sent.push({
+      path,
+      method,
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+    });
+    if (path.endsWith('/m/akiba/me') && method === 'PATCH') {
+      return Promise.resolve(json(200, { ...USER, ...(sent.at(-1)?.body as object) }));
+    }
     if (path.endsWith('/m/akiba/me')) return Promise.resolve(json(200, USER));
     return Promise.resolve(problem(404, 'NOT_FOUND'));
   });
@@ -33,7 +43,7 @@ function mount(route: string) {
       </Routes>
     </MemoryRouter>,
   );
-  return { ...view, paths, user: userEvent.setup() };
+  return { ...view, paths, sent, user: userEvent.setup() };
 }
 
 describe('Akiba inside Hina', () => {
@@ -84,5 +94,46 @@ describe('Akiba inside Hina', () => {
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeTruthy();
     const home = screen.getByRole('link', { name: 'Go to Akiba' });
     expect(home.getAttribute('href')).toBe(BASE);
+  });
+
+  it('keeps every screen inside one root element the plugin styles are scoped to', async () => {
+    const app = mount(BASE);
+    await screen.findByRole('link', { name: 'Shelf' });
+    const root = app.container.querySelector('#akiba-root');
+    expect(root).not.toBeNull();
+    expect(root?.querySelector('nav')).not.toBeNull();
+  });
+
+  it('asks once for the time zone and title language, filled in from the browser', async () => {
+    window.localStorage.removeItem('akiba.profile.asked');
+    const app = mount(BASE);
+    expect(await screen.findByText('Two quick choices for Akiba')).toBeTruthy();
+    const zone = screen.getByLabelText<HTMLSelectElement>('Time zone');
+    const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(zone.value).toBe(browser);
+    await app.user.selectOptions(screen.getByLabelText('Show titles in'), 'english');
+    await app.user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(app.sent.find((call) => call.method === 'PATCH')?.body).toEqual({
+        timeZone: browser,
+        titleLanguage: 'english',
+      });
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('Two quick choices for Akiba')).toBeNull();
+    });
+    expect(window.localStorage.getItem('akiba.profile.asked')).toBe('yes');
+  });
+
+  it('does not ask again once the person has answered, and Not now is an answer', async () => {
+    window.localStorage.removeItem('akiba.profile.asked');
+    const first = mount(BASE);
+    await first.user.click(await screen.findByRole('button', { name: 'Not now' }));
+    expect(screen.queryByText('Two quick choices for Akiba')).toBeNull();
+    expect(first.sent.some((call) => call.method === 'PATCH')).toBe(false);
+    first.unmount();
+    mount(BASE);
+    await screen.findByRole('link', { name: 'Shelf' });
+    expect(screen.queryByText('Two quick choices for Akiba')).toBeNull();
   });
 });

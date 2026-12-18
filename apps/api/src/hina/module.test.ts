@@ -75,6 +75,29 @@ describe('Akiba as a Hina module', () => {
     app = express();
     app.use(express.json());
     app.use('/m/akiba', mod.router as unknown as express.Router);
+    // The host's error handler, as the contract describes it: it answers any thrown object with
+    // `hinaProblem: true`, a 4xx status and a string code as problem+json, and everything else with a generic 500.
+    app.use(((error, _req, res, next) => {
+      const flagged = error as {
+        hinaProblem?: boolean;
+        status?: number;
+        code?: string;
+        detail?: string;
+      };
+      if (
+        flagged.hinaProblem === true &&
+        typeof flagged.code === 'string' &&
+        (flagged.status ?? 0) >= 400 &&
+        (flagged.status ?? 0) < 500
+      ) {
+        res
+          .status(flagged.status ?? 400)
+          .type('application/problem+json')
+          .send({ status: flagged.status, code: flagged.code, detail: flagged.detail });
+        return;
+      }
+      next(error);
+    }) as express.ErrorRequestHandler);
   });
   afterAll(async () => {
     await mod.onShutdown();
@@ -222,6 +245,12 @@ describe('Akiba as a Hina module', () => {
     expect(missing.status).toBe(404);
     expect(missing.headers['content-type']).toMatch(/application\/problem\+json/);
     expect(missing.body.code).toBe('NOT_FOUND');
+  });
+
+  it('has no public shared-shelf page under Hina', async () => {
+    const response = await request(app).get('/m/akiba/shared/some-token-value');
+    expect(response.status).toBe(404);
+    expect(response.headers['content-type']).toMatch(/application\/problem\+json/);
   });
 
   it('keeps account deletion with Hina', async () => {

@@ -411,7 +411,7 @@ export interface AppConfig {
  * Parse and validate the environment. Fails fast with every problem listed by variable name;
  * values are never echoed because some (DATABASE_URL) contain credentials.
  */
-export function loadEnv(source: Record<string, string | undefined> = process.env): AppConfig {
+export function loadEnv(source: Record<string, string | undefined>): AppConfig {
   const result = envSchema.safeParse(source);
   if (!result.success) {
     throw new EnvError(

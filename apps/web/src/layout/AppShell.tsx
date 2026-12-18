@@ -5,6 +5,7 @@ import { AssistantPanel } from '../components/assistant/AssistantPanel';
 import { AssistantProvider, useAssistant } from '../components/assistant/AssistantProvider';
 import { FloatingAsk } from '../components/FloatingAsk';
 import { GlobalSearch } from '../components/GlobalSearch';
+import { ProfileSetup } from '../components/ProfileSetup';
 import { Button, Notice } from '../components/ui';
 import { AiAccessProvider } from '../lib/aiAccess';
 import { applyTheme, readTheme, watchTheme, type ThemeChoice } from '../lib/theme';
@@ -83,6 +84,7 @@ const NAV: readonly NavItem[] = [
 export function AppShell() {
   const { state, client, deleting, retryRestore } = useAuth();
   const location = useLocation();
+  const embedded = useEmbedded();
   const [signOutPhase, setSignOutPhase] = useState<'idle' | 'working' | 'failed'>('idle');
   const [scrolled, setScrolled] = useState(false);
   const [bannerGone, setBannerGone] = useState(readBannerDismissed);
@@ -160,6 +162,7 @@ export function AppShell() {
             <header
               className="shell-top border-rule flex items-center gap-x-4 border-b"
               data-over={overHero ? 'true' : undefined}
+              data-embedded={embedded ? 'true' : undefined}
               style={{ padding: '10px var(--gutter)' }}
             >
               <Link
@@ -240,6 +243,7 @@ export function AppShell() {
                       : 'route-in mx-auto w-full max-w-[1280px] [&>*]:mx-auto [&>*]:w-full'
                   }
                 >
+                  {embedded && <ProfileSetup />}
                   <Outlet context={{ signOut } satisfies ShellContext} />
                 </div>
               </main>
