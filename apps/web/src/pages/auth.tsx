@@ -5,7 +5,7 @@ import {
   resetPasswordRequestSchema,
 } from '@akiba/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router';
+import { Link, Navigate, useLocation, useNavigate } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { Button, Field, Notice } from '../components/ui';
 import { AuthLayout } from '../layout/AuthLayout';

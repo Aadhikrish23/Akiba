@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useApi } from '../lib/api';
+import { useEmbedded } from '../lib/router';
 import { setTitleLanguage } from '../lib/titles';
 
 export type AuthState =
@@ -46,6 +47,8 @@ const AuthContext = createContext<AuthValue | null>(null);
  */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const client = useApi();
+  // Inside Hina the host has already signed the person in: ask who they are, not for a refresh cookie.
+  const embedded = useEmbedded();
   const [state, setState] = useState<AuthState>({ status: 'loading' });
   const [profile, setProfile] = useState<Profile | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -56,7 +59,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const runRestore = useCallback(() => {
     const restore = async (attempt = 0): Promise<Profile | undefined> => {
       try {
-        return await client.restoreSession();
+        return embedded ? await client.me() : await client.restoreSession();
       } catch (error) {
         if (error instanceof ApiError && error.status === 429 && attempt < 2) {
           await new Promise((resolve) => setTimeout(resolve, 1500 * (attempt + 1)));
@@ -76,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch(() => {
         setState({ status: 'unreachable' });
       });
-  }, [client]);
+  }, [client, embedded]);
 
   useEffect(() => {
     const off = client.onAuthChange((event) => {

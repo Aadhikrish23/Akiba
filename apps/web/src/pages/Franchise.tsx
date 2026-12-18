@@ -1,7 +1,7 @@
 import { ENTRY_STATUSES, mainLineOf, type EntryStatus, type FranchiseTitle } from '@akiba/shared';
 import { flyToLibrary } from '../lib/motion';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { Button, Notice } from '../components/ui';
 import { describeError } from '../lib/errors';

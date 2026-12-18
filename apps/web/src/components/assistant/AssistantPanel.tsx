@@ -1,6 +1,6 @@
 import type { AssistantAction, AssistantMessage } from '@akiba/shared';
 import { memo, useEffect, useId, useRef, useState } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation } from '../../lib/router';
 import { useAiAccess } from '../../lib/aiAccess';
 import { Notice } from '../ui';
 import { ChatHeader } from './ChatHeader';

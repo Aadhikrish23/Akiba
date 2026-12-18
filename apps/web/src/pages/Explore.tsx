@@ -1,6 +1,6 @@
 import { ROLE_LABEL } from '@akiba/shared';
 import type { ReactNode } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { PosterCard, PosterGrid } from '../components/PosterCard';
 import { TitleResults } from '../components/TitleResults';

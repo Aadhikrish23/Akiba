@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router';
+import { Link, NavLink, Navigate, Outlet, useEmbedded, useLocation } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { AssistantPanel } from '../components/assistant/AssistantPanel';
 import { AssistantProvider, useAssistant } from '../components/assistant/AssistantProvider';
@@ -310,6 +310,8 @@ function AccountMenu({
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeChoice>(readTheme);
   const box = useRef<HTMLDivElement>(null);
+  // Inside Hina, signing out is Hina's own button.
+  const embedded = useEmbedded();
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const location = useLocation();
@@ -399,9 +401,11 @@ function AccountMenu({
           <Link to="/settings" className="acct__item">
             Settings
           </Link>
-          <button type="button" className="acct__item" onClick={onSignOut}>
-            Log out
-          </button>
+          {!embedded && (
+            <button type="button" className="acct__item" onClick={onSignOut}>
+              Log out
+            </button>
+          )}
         </div>
       )}
     </div>

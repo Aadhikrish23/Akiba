@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router';
 import { franchiseSummary, type FranchiseInfo } from '../lib/franchise';
 import { displayTitle } from '../lib/titles';
 import { CoverImage } from './CoverImage';

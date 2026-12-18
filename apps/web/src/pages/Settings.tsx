@@ -19,7 +19,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Link, useLocation, useNavigate, useOutletContext } from 'react-router';
+import { Link, useEmbedded, useLocation, useNavigate, useOutletContext } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { CoverImage } from '../components/CoverImage';
 import { ImportSection } from '../components/ImportSection';
@@ -463,6 +463,8 @@ function YouPanel({
 }) {
   const { profile } = useAuth();
   const { signOut } = useOutletContext<ShellContext>();
+  // Inside Hina the session is Hina's: its own menu signs out.
+  const embedded = useEmbedded();
   const feedback = useFeedback();
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   // The value last sent: leaving the field again must not repeat a save (and drop its message).
@@ -564,12 +566,14 @@ function YouPanel({
           });
         }}
       />
-      <div className="set-row set-row--last">
-        <span className="set-row__name">Session</span>
-        <Button type="button" onClick={signOut}>
-          Log out
-        </Button>
-      </div>
+      {!embedded && (
+        <div className="set-row set-row--last">
+          <span className="set-row__name">Session</span>
+          <Button type="button" onClick={signOut}>
+            Log out
+          </Button>
+        </div>
+      )}
     </>
   );
 }
@@ -650,6 +654,8 @@ const TILES: readonly { id: Drawer; name: string; note: string }[] = [
 
 function DataPanel({ share }: { share: ReturnType<typeof useShare> }) {
   const [open, setOpen] = useState<Drawer | null>(null);
+  // Inside Hina the account itself (sign-in, deletion) is Hina's.
+  const embedded = useEmbedded();
   const showImport = useCallback(() => {
     setOpen((current) => current ?? 'import');
   }, []);
@@ -681,7 +687,7 @@ function DataPanel({ share }: { share: ReturnType<typeof useShare> }) {
       <div id="drawer-share" className="set-drawer" hidden={open !== 'share'}>
         <ShareSection share={share} />
       </div>
-      <DeleteSection />
+      {!embedded && <DeleteSection />}
     </>
   );
 }

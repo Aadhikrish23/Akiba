@@ -1,7 +1,7 @@
 import type { Notification } from '@akiba/shared';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '@akiba/api-client';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { AutoLoad } from '../components/AutoLoad';
 import { DepHead, DepRow, pad } from '../components/DepRow';

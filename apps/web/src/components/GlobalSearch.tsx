@@ -1,7 +1,7 @@
 import type { EntryStatus, LibraryEntry, TitleCard } from '@akiba/shared';
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useLocation, useNavigate } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { CoverImage } from './CoverImage';
 import { describeError } from '../lib/errors';

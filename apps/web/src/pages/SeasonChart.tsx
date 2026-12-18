@@ -1,5 +1,5 @@
 import { SEASONS, seasonOf, shiftSeason, type Season } from '@akiba/shared';
-import { Link, Navigate, useParams } from 'react-router';
+import { Link, Navigate, useParams } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { TitleResults } from '../components/TitleResults';
 import { usePageTitle } from '../lib/page';

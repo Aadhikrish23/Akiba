@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link } from '../lib/router';
 import { clock, stateOf, untilText, type PlacedSlot } from '../lib/schedule';
 import { displayTitle } from '../lib/titles';
 
