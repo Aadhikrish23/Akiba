@@ -121,6 +121,32 @@ export interface AuthServiceDependencies {
 /** How long a deleted account can still be restored before it is erased (Q-09). */
 export const DELETION_GRACE_DAYS = 14;
 
+/** Identity plus settings of a live account (also used where Akiba runs inside Hina and has no login of its own). */
+export async function loadProfile(db: DbClient, userId: string): Promise<Profile | null> {
+  const user = await db.user.findFirst({
+    where: { id: userId, deletedAt: null },
+    select: {
+      ...USER_FIELDS,
+      titleLanguage: true,
+      timeZone: true,
+      libraryView: true,
+      alertsEnabled: true,
+      showAdult: true,
+      createdAt: true,
+    },
+  });
+  if (user === null) return null;
+  return {
+    ...toAuthUser(user),
+    titleLanguage: user.titleLanguage,
+    timeZone: user.timeZone,
+    libraryView: user.libraryView,
+    alertsEnabled: user.alertsEnabled,
+    showAdult: user.showAdult,
+    createdAt: user.createdAt.toISOString(),
+  };
+}
+
 const USER_FIELDS = { id: true, email: true, displayName: true, emailVerifiedAt: true } as const;
 
 function toAuthUser(user: {
@@ -308,8 +334,11 @@ export function createAuthService(dependencies: AuthServiceDependencies): AuthSe
       if (claims === null) return null;
       // Database lookup on every request: revocation takes effect immediately (see the report
       // for the trade-off against caching).
-      const active = await refreshTokens.isSessionActive(claims.userId, claims.sessionId);
-      return active ? claims : null;
+      const workspaceId = await refreshTokens.activeSessionWorkspace(
+        claims.userId,
+        claims.sessionId,
+      );
+      return workspaceId === null ? null : { ...claims, workspaceId };
     },
 
     async getUser(userId) {
@@ -320,29 +349,8 @@ export function createAuthService(dependencies: AuthServiceDependencies): AuthSe
       return user === null ? null : toAuthUser(user);
     },
 
-    async getProfile(userId) {
-      const user = await db.user.findFirst({
-        where: { id: userId, deletedAt: null },
-        select: {
-          ...USER_FIELDS,
-          titleLanguage: true,
-          timeZone: true,
-          libraryView: true,
-          alertsEnabled: true,
-          showAdult: true,
-          createdAt: true,
-        },
-      });
-      if (user === null) return null;
-      return {
-        ...toAuthUser(user),
-        titleLanguage: user.titleLanguage,
-        timeZone: user.timeZone,
-        libraryView: user.libraryView,
-        alertsEnabled: user.alertsEnabled,
-        showAdult: user.showAdult,
-        createdAt: user.createdAt.toISOString(),
-      };
+    getProfile(userId) {
+      return loadProfile(db, userId);
     },
 
     async deleteAccount(userId, password) {

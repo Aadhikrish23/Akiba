@@ -1,38 +1,16 @@
-import {
-  type ActionStatus,
-  type ActionStep,
-  type AlertChoice,
-  type AssistantAction,
-  type EntryStatus,
-} from '@akiba/shared';
+import { type ActionStatus, type ActionStep, type AssistantAction } from '@akiba/shared';
 import { z } from 'zod';
 import type { DbClient } from '../../../db/index.js';
 import { HttpError, notFound } from '../../../lib/errors.js';
 import type { LibraryService } from '../../library/index.js';
 import { loadCards } from '../../titles/catalog.js';
+import { createStepRunner, type Snapshot } from './stepRunner.js';
 import type { StoredStep } from './tools.js';
 
 /** A proposal nobody answers lapses after this long. */
 export const PROPOSAL_TTL_MS = 60 * 60_000;
 /** A confirmed change can be undone for this long. */
 export const UNDO_WINDOW_MS = 24 * 60 * 60_000;
-
-/** The parts of an entry a step can change, and so the parts an undo must check and restore. */
-export interface Snapshot {
-  readonly onShelf: boolean;
-  readonly status: EntryStatus | null;
-  readonly progress: number | null;
-  readonly rating: number | null;
-  readonly alerts: boolean | null;
-}
-
-const NOT_ON_SHELF: Snapshot = {
-  onShelf: false,
-  status: null,
-  progress: null,
-  rating: null,
-  alerts: null,
-};
 
 interface StepOutcome {
   readonly outcome: 'done' | 'skipped' | 'failed';
@@ -112,133 +90,7 @@ export function createActionsService(options: {
   const { db, library } = options;
   const now = options.now ?? (() => new Date());
 
-  async function snapshotOf(
-    userId: string,
-    titleId: string,
-  ): Promise<Snapshot & { entryId: string | null }> {
-    const row = await db.libraryEntry.findFirst({
-      where: { userId, titleId, removedAt: null },
-      select: { id: true, status: true, progress: true, rating: true, alertsEnabled: true },
-    });
-    return row === null
-      ? { ...NOT_ON_SHELF, entryId: null }
-      : {
-          onShelf: true,
-          status: row.status,
-          progress: row.progress,
-          rating: row.rating,
-          alerts: row.alertsEnabled,
-          entryId: row.id,
-        };
-  }
-
-  const strip = (found: Snapshot & { entryId: string | null }): Snapshot => ({
-    onShelf: found.onShelf,
-    status: found.status,
-    progress: found.progress,
-    rating: found.rating,
-    alerts: found.alerts,
-  });
-
-  const alertValue = (choice: AlertChoice): boolean | null =>
-    choice === 'on' ? true : choice === 'off' ? false : null;
-
-  async function runStep(userId: string, step: StoredStep): Promise<void> {
-    const current = await snapshotOf(userId, step.titleId);
-    if (step.tool === 'add_to_library') {
-      if (step.status === undefined) throw new Error('step without a status');
-      await library.add(userId, { titleId: step.titleId, status: step.status });
-      return;
-    }
-    if (current.entryId === null) throw notFound();
-    const entryId = current.entryId;
-    switch (step.tool) {
-      case 'remove':
-        await library.remove(userId, entryId);
-        return;
-      case 'set_status':
-        await library.update(userId, entryId, { status: step.status });
-        return;
-      case 'set_progress':
-        await library.progress(userId, entryId, { set: step.episode ?? 0 });
-        return;
-      case 'set_rating':
-        await library.update(userId, entryId, { rating: step.rating ?? null });
-        return;
-      case 'set_alerts':
-        await library.update(userId, entryId, {
-          alertsEnabled: alertValue(step.alerts ?? 'default'),
-        });
-        return;
-    }
-  }
-
-  /** Undo of one step: put back what `before` recorded, through the same service. */
-  async function compensate(userId: string, step: StoredStep, before: Snapshot): Promise<void> {
-    const current = await snapshotOf(userId, step.titleId);
-    switch (step.tool) {
-      case 'add_to_library':
-        if (current.entryId !== null) await library.remove(userId, current.entryId);
-        return;
-      case 'remove': {
-        if (before.status === null) return;
-        await library.add(userId, { titleId: step.titleId, status: before.status });
-        const entry = await snapshotOf(userId, step.titleId);
-        if (entry.entryId === null) return;
-        if (
-          before.progress !== null &&
-          before.status !== 'completed' &&
-          entry.progress !== before.progress
-        ) {
-          await library.progress(userId, entry.entryId, { set: before.progress });
-        }
-        if (before.rating !== null || before.alerts !== null) {
-          await library.update(userId, entry.entryId, {
-            ...(before.rating === null ? {} : { rating: before.rating }),
-            ...(before.alerts === null ? {} : { alertsEnabled: before.alerts }),
-          });
-        }
-        return;
-      }
-      case 'set_status': {
-        if (current.entryId === null || before.status === null) return;
-        await library.update(userId, current.entryId, { status: before.status });
-        const after = await snapshotOf(userId, step.titleId);
-        if (
-          after.entryId !== null &&
-          before.progress !== null &&
-          before.status !== 'completed' &&
-          after.progress !== before.progress
-        ) {
-          await library.progress(userId, after.entryId, { set: before.progress });
-        }
-        return;
-      }
-      case 'set_progress':
-        if (current.entryId !== null && before.progress !== null) {
-          await library.progress(userId, current.entryId, { set: before.progress });
-        }
-        return;
-      case 'set_rating':
-        if (current.entryId !== null) {
-          await library.update(userId, current.entryId, { rating: before.rating });
-        }
-        return;
-      case 'set_alerts':
-        if (current.entryId !== null) {
-          await library.update(userId, current.entryId, { alertsEnabled: before.alerts });
-        }
-        return;
-    }
-  }
-
-  /** Whether the entry is still as the confirmed action left it (so an undo cannot overwrite later changes). */
-  const unchanged = (now: Snapshot, after: Snapshot): boolean =>
-    now.onShelf === after.onShelf &&
-    now.status === after.status &&
-    now.progress === after.progress &&
-    now.rating === after.rating &&
-    now.alerts === after.alerts;
+  const { snapshotOf, strip, runStep, compensate, unchanged } = createStepRunner({ db, library });
 
   async function expireOne(row: { id: string; status: string; expiresAt: Date }): Promise<string> {
     if (row.status === 'proposed' && row.expiresAt <= now()) {

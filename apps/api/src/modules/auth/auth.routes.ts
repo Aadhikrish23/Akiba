@@ -214,7 +214,7 @@ export function requireVerifiedEmail(service: AuthService): RequestHandler {
 
 /** `GET /v1/me`: the authenticated user's identity (T4 scope; the account tasks extend it). */
 export function createMeRouter(options: {
-  readonly service: AuthService;
+  readonly service: Pick<AuthService, 'getProfile'>;
   readonly authenticated: readonly RequestHandler[];
 }): Router {
   const router = Router();

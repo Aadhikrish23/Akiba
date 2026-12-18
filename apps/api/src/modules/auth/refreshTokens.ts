@@ -192,6 +192,11 @@ export class RefreshTokenStore {
    * `userId`: a session ID alone never authorises anything.
    */
   async isSessionActive(userId: string, familyId: string): Promise<boolean> {
+    return (await this.activeSessionWorkspace(userId, familyId)) !== null;
+  }
+
+  /** Like {@link isSessionActive}, but answers with the user's workspace (`null` when the session is not live). */
+  async activeSessionWorkspace(userId: string, familyId: string): Promise<string | null> {
     const now = this.#now();
     const live = await this.#db.refreshToken.findFirst({
       where: {
@@ -202,9 +207,9 @@ export class RefreshTokenStore {
         familyExpiresAt: { gt: now },
         user: { deletedAt: null },
       },
-      select: { id: true },
+      select: { user: { select: { workspaceId: true } } },
     });
-    return live !== null;
+    return live === null ? null : live.user.workspaceId;
   }
 
   #idleDeadline(now: Date, familyExpiresAt: Date): Date {
