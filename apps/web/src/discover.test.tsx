@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   USER,
   json,
@@ -241,6 +241,86 @@ describe('Shelf, Find more: the catalogue (FR-DISC-002, FR-DISC-006)', () => {
       within(screen.getByRole('list', { name: 'Titles' })).getAllByRole('article'),
     ).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy(); // can try again
+  });
+
+  describe('where the browser can tell the end of the list is near', () => {
+    /** The observers that are watching now; `reachEnd` tells each its element came into view. */
+    let watching: Set<() => void>;
+    const reachEnd = () => {
+      act(() => {
+        for (const notify of [...watching]) notify();
+      });
+    };
+
+    beforeEach(() => {
+      watching = new Set();
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          private readonly notify: () => void;
+          constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+            this.notify = () => {
+              callback([{ isIntersecting: true }]);
+            };
+          }
+          observe() {
+            watching.add(this.notify);
+          }
+          unobserve() {
+            watching.delete(this.notify);
+          }
+          disconnect() {
+            watching.delete(this.notify);
+          }
+        },
+      );
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('loads the next page by itself, with no button to press', async () => {
+      const app = renderApp({
+        route: FIND,
+        handler: server((call) => {
+          if (call.path.endsWith('/genres')) return json(200, { data: [] });
+          if (!call.path.includes('/titles/browse')) return undefined;
+          return query(call).get('cursor') === null
+            ? list([card(1), card(2)], { nextCursor: 'next' })
+            : list([card(3)]);
+        }),
+      });
+      await screen.findByRole('list', { name: 'Titles' });
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+      expect(app.to('/titles/browse').some((call) => query(call).has('cursor'))).toBe(false);
+      reachEnd();
+      await waitFor(() => {
+        expect(
+          within(screen.getByRole('list', { name: 'Titles' })).getAllByRole('article'),
+        ).toHaveLength(3);
+      });
+      expect(query(app.to('/titles/browse').at(-1)!).get('cursor')).toBe('next');
+    });
+
+    it('stops after a page fails, and offers the button instead of retrying in a loop', async () => {
+      const app = renderApp({
+        route: FIND,
+        handler: server((call) => {
+          if (call.path.endsWith('/genres')) return json(200, { data: [] });
+          if (!call.path.includes('/titles/browse')) return undefined;
+          return query(call).get('cursor') === null
+            ? list([card(1)], { nextCursor: 'next' })
+            : problem(500, 'INTERNAL_ERROR');
+        }),
+      });
+      await screen.findByRole('list', { name: 'Titles' });
+      reachEnd();
+      expect(await screen.findByText(/Something went wrong on our side/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Load more' })).toBeTruthy();
+      const asked = app.to('/titles/browse').length;
+      reachEnd();
+      expect(app.to('/titles/browse')).toHaveLength(asked);
+    });
   });
 
   it('labels saved results as saved when the catalog is unreachable (FR-DISC-010)', async () => {

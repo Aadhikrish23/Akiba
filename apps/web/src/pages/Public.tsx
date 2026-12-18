@@ -3,6 +3,7 @@ import type { SharedEntry, SharedListResponse } from '@akiba/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
+import { AutoLoad } from '../components/AutoLoad';
 import { Button, Field, Notice } from '../components/ui';
 import { AuthLayout } from '../layout/AuthLayout';
 import { describeError, describeIssues } from '../lib/errors';
@@ -77,6 +78,21 @@ export function SharedPage() {
   const [result, setResult] = useState<SharedListResponse | 'missing' | 'error' | null>(null);
   const [more, setMore] = useState<SharedEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
+  const [paging, setPaging] = useState<'idle' | 'busy' | 'failed'>('idle');
+  const loadMore = () => {
+    if (cursor === null || paging === 'busy') return;
+    setPaging('busy');
+    client.account
+      .shared(token, { cursor })
+      .then((page) => {
+        setMore((current) => [...current, ...page.data]);
+        setCursor(page.nextCursor);
+        setPaging('idle');
+      })
+      .catch(() => {
+        setPaging('failed');
+      });
+  };
 
   useEffect(() => {
     let live = true;
@@ -151,21 +167,11 @@ export function SharedPage() {
             )}
             {cursor !== null && (
               <div className="mt-6">
-                <Button
-                  onClick={() => {
-                    client.account
-                      .shared(token, { cursor })
-                      .then((page) => {
-                        setMore((current) => [...current, ...page.data]);
-                        setCursor(page.nextCursor);
-                      })
-                      .catch(() => {
-                        setCursor(null);
-                      });
-                  }}
-                >
-                  Load more
-                </Button>
+                <AutoLoad onLoad={loadMore} busy={paging === 'busy'} failed={paging === 'failed'}>
+                  <Button onClick={loadMore} busy={paging === 'busy'}>
+                    Load more
+                  </Button>
+                </AutoLoad>
               </div>
             )}
           </>

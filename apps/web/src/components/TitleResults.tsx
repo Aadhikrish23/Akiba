@@ -1,3 +1,4 @@
+import { AutoLoad } from './AutoLoad';
 import { Button, Notice } from './ui';
 import { FranchiseTile } from './FranchiseTile';
 import { PosterCard, PosterGrid } from './PosterCard';
@@ -27,7 +28,7 @@ export function GridSkeleton({ count = 12 }: { count?: number }) {
 
 /**
  * One list of titles in all its states: loading, error with retry, empty, results with a stale
- * label and "Load more". `empty` is one sentence and one action (doc 08 §5).
+ * label and more pages as the reader nears the end. `empty` is one sentence and one action (doc 08 §5).
  */
 export function TitleResults({
   state,
@@ -104,11 +105,13 @@ export function TitleResults({
       )}
       {state.moreError !== null && <Notice tone="error">{state.moreError}</Notice>}
       {state.hasMore && (
-        <div>
-          <Button onClick={onLoadMore} busy={state.loadingMore}>
-            {state.loadingMore ? 'Loading…' : 'Load more'}
-          </Button>
-        </div>
+        <AutoLoad onLoad={onLoadMore} busy={state.loadingMore} failed={state.moreError !== null}>
+          <div>
+            <Button onClick={onLoadMore} busy={state.loadingMore}>
+              {state.loadingMore ? 'Loading…' : 'Load more'}
+            </Button>
+          </div>
+        </AutoLoad>
       )}
     </div>
   );
