@@ -1,7 +1,14 @@
 # Akiba and Hina: conformance report
 
-Akiba is a Hina module (`hina.module.json`, id `akiba`) and still runs on its own, from the same code: own login, own
-database, `createApp` untouched (`apps/api/src/server.ts`). Branch `feat/hina-module`. Nothing here is pushed or merged.
+**Report of 2026-12-19.** Akiba is a Hina module (`hina.module.json`, id `akiba`) and still runs on its own, from the same code: own login,
+own database, `createApp` untouched (`apps/api/src/server.ts`). Branch `feat/hina-module`, last commit `8bf2fb6`. The first three commits
+were pushed once; the two newest (`7a7bf94`, `8bf2fb6`) are local only, as Hina asked. Nothing is merged.
+
+**Summary.** All eight tasks of the Akiba guide (Part B) are done, and so is everything Hina asked for in rounds 2 and 3 (`ProblemError`,
+`plugin.js` and scoped `plugin.css`, public share route 404, first-use profile question, `readEnv()`, `"layout": "full"`, field errors as
+`ProblemError` extensions, the standalone Sign in with Hina button). The guide itself had no new Akiba task on 2026-12-19: its last change is
+2026-12-18, and the 2026-12-19 Hina commit only touched the launch plan, the contract note and the RoninArc guide. Kit result: **21 passed,
+0 failed, 11 skipped**. What is not verified is listed in its own section below; the local-launch answers (nothing built) follow it.
 
 ## What was added
 
@@ -168,6 +175,80 @@ pass-through standalone. The one database change is the migration above.
 - In the embedded build Akiba's top bar is `position: sticky` instead of fixed, so it stays in Akiba's column rather than covering the
   shell's rail (`data-embedded` on the header).
 
+## Not verified
+
+- **The real host and shell, after round 3.** Hina opened Akiba in the real shell after round 2 (`akiba-reply.md`). Round 3 (`layout: full`,
+  field errors, Sign in with Hina) was tested only with fakes: a stand-in host error handler, and a fake Hina that signs real EdDSA tokens.
+- **Sign in with Hina against the real host.** Needs Akiba's callback registered in `HINA_OAUTH_CLIENTS`; the consent screen and the
+  redirect back were never run with Akiba.
+- **The importer on anybody's real library.** Rehearsed only on a copy of the dev data (biggest person: 31 entries, 149 events).
+- **Standalone end to end in a browser.** Unit, API and web tests pass on the branch (API 1331, web 554, api-client 61); the Playwright
+  suites were not rerun on the branch. The plugin was never opened at phone width inside the real shell.
+- **The phone app (Expo)** under Hina: nothing was tried (see "Local launch").
+- **Jobs while Hina sleeps and wakes** (see "Local launch"), and the AI assistant under Hina with a live model.
+- **The 11 skipped kit checks:** C6, C8 (lint rules), C9, C22, C23 (manual, answered above), C10 (host leak report), C15 (needs real data),
+  C29, C30 (standalone shell and standalone auth; C30 is now built but only Hina's S3 checks it), C31, C32 (manual, answered above).
+- **Node:** the repo's `engines` says Node 22; everything here ran on Node 24 with the engine check off.
+
+## Local launch plan: what Akiba would need (report only, nothing built)
+
+Answers to the four questions in `docs/local-launch-plan.md` (written 2026-12-19). Nothing in `packages/local-launch` exists, so nothing
+was written for it.
+
+### 1. What starts the backend today, and where the Hina check goes
+
+- **`apps/api/src/server.ts`** (built to `apps/api/dist/server.js`; `pnpm --filter @akiba/api start`). It reads the environment through
+  `readEnv()`, builds the database client, the three modules and the job scheduler, and calls `app.listen`. DevDeck starts it as
+  `node --env-file-if-exists=.env dist/server.js` on port 3000, with the web app (Vite, 5174, proxying `/v1`) and the Postgres cluster
+  (5455) as separate parts. Akiba has no Electron main process, so the "launcher" is this entry plus DevDeck's start command.
+- **Where the check would go:** a new thin entry, `apps/api/src/launch.ts`, that is the `start` target. It calls `resolveMode()` first;
+  in `standalone` mode it imports `server.js` (today's behaviour, byte for byte); in `hina` mode it does not boot an API at all and only
+  reports where to open Akiba (`<hinaBaseUrl>/app/akiba`). Nothing inside `createModule` or `createApp` would ask "am I inside Hina?".
+  DevDeck's web part would be skipped in `hina` mode too. The import offer (section 4) belongs in this launcher as well.
+
+### 2. What the frontend needs for `/m/<id>`
+
+- **Already done and tested:** every link and navigation is built from a base path (`lib/router.tsx`); `createApiClient(baseUrl)` takes the
+  base (`/m/akiba` in Hina) and `externalAuth` (no own tokens, no renewal); the screens ship as `web/dist/plugin.js` + `plugin.css`
+  (`pnpm --filter @akiba/web build:hina`), loaded by the shell at `/app/akiba`.
+- **Not done: Akiba's own web app (Vite, 5174) in `hina` mode.** Its login and session are Akiba's cookie session. Pointing it at
+  `<hina>/m/akiba` would also need a Hina bearer token source in the web client (the `externalAuth` switch only turns Akiba's own tokens
+  off). The simplest rule is the one the plan implies: in `hina` mode the person uses the shell's page and the standalone web app is not
+  started. If you want the standalone web app to keep working against Hina, say so and it is a separate task.
+- **The phone app** (`apps/mobile`, Expo): see below.
+
+### 3. What only works with Akiba's own server
+
+- **Background jobs.** Under Hina they run on `ctx.jobs` (per workspace): airing sync every 15 min, inbox fan-out every 5, metadata refresh
+  every 6 h, import resolve every minute, AI retention daily. They only run while Hina is awake. The airing alerts catch up after a sleep, but
+  only for **3 days** (`FANOUT_MAX_AGE_MS` in `jobs/inboxFanout.ts`): an episode that aired longer ago is marked handled without telling
+  anyone, so a laptop asleep for more than 3 days loses those alerts. A scheduled wake (plan decision 3) fixes this. `account-cleanup`
+  (erasing accounts after the 14-day grace period) is standalone only; Hina owns account deletion.
+- **Phone sync.** There is no sync engine: the Expo app is an ordinary client of the API (`EXPO_PUBLIC_API_URL`, inlined at build time,
+  default `http://localhost:3000/v1`) with its own login and a refresh token in the request body. Under Hina it would have to sign in with
+  Hina and call the host over the network. Two blockers: the API URL is fixed at build time (it needs a setting the person can change),
+  and Hina's OAuth clients accept only `https` or loopback `http` redirect URIs, which an Expo app cannot use (see question 8).
+- **Sockets:** none (no WebSocket or server-sent events in the API, web or mobile code). **Desktop features:** none.
+- **Public share page** (`GET /shared/:token`): 404 under Hina until the contract has public routes. **Sign in with Hina's callback**,
+  password login, password reset, email verification and account deletion routes are standalone only.
+- **AI assistant:** works under Hina on Akiba's own provider key (`ctx.config`); email: the console sender only, in both modes.
+
+### 4. Importing an existing user's library once
+
+- **Source:** the standalone Akiba Postgres (`SOURCE_DATABASE_URL`, opened read-only). **Tool:** `pnpm hina:import`, whole run in one
+  transaction, checked, rolled back unless `--apply`; a second `--apply` adds nothing. It needs the person's Akiba email, the Hina user id
+  and the workspace id; a launcher could read the last two from the verified sign-in token (`sub`, `wid`).
+- **Size:** the whole dev database is 34 accounts, 178 shelf entries, 891 events and 1,579 catalog titles; the biggest account is 31 entries
+  and 149 events (the rehearsal was not timed). The catalog (shared titles, characters, studios and so on) is most of the volume and is
+  copied once (skip with `--catalog none` when the host already has it). A heavy real library should still be small.
+- **Risks:** (1) never run on real data yet; (2) the source should already be migrated (`workspace_ready` and `oauth_provider_hina`),
+  because the rehearsal used a migrated copy; (3) share links, sign-in tokens and the recommendation cache are left behind on purpose
+  (printed at the end of every run), so an old public share link stops working; (4) event order is kept but the global event counter
+  (`seq`) is reassigned; (5) **two copies drift** if the person keeps using the old server (the plan's decision 2); the old data stays on
+  disk, as the plan says; (6) a person who signed in on standalone with Sign in with Hina has a second, placeholder account
+  (`hina-<id>@hina.invalid`) with no shelf: the import must be run for the password account, by its email; (7) the import copies AI
+  assistant history, which can contain what the person told the assistant.
+
 ## Questions for Hina
 
 Answered in `docs/akiba-reply.md` and done: typed errors (`ProblemError`), replayed confirm (byte-identical, `inJsonbOrder` removed), `citext`,
@@ -186,3 +267,16 @@ AI (own provider for now), `process.env` (`readEnv()`), job cadence. Still open,
    `useSearchParams`, `useNavigationType`, `useOutletContext`, `NavigationType`) exists in both, but a future shell upgrade should keep them.
 5. **Serving.** `web/dist` is not committed. Who builds it before the host mounts Akiba (`pnpm --filter @akiba/web build:hina`), the host's
    module installer or Akiba's CI?
+
+Local launch (from `docs/local-launch-plan.md`):
+
+6. **Akiba's launcher.** Akiba has no Electron main. Is a new `apps/api/src/launch.ts` (the `start` target, which either imports `server.js`
+   or reports the Hina address) and a change to DevDeck's start command the right shape?
+7. **Standalone web app in `hina` mode.** Is it enough that the person uses the shell page `/app/akiba` (and Akiba's own Vite app is simply not
+   started), or must the standalone web app also work against `/m/akiba` with a Hina token?
+8. **Phone sign-in.** The Expo app cannot use an `https` or loopback redirect. Will Hina's client registry accept an app link or a custom
+   scheme for public clients, or will the phone use another flow (device code, a pairing code from the shell)?
+9. **Waking for jobs.** Akiba's inbox fan-out forgets episodes older than 3 days. Will Hina's scheduled wake run due jobs on wake (a
+   catch-up), and is "once a day" enough? Akiba can raise the 3-day limit if the wake schedule is slower.
+10. **Who calls the import, and with which ids.** Should the launcher run `pnpm hina:import` itself after the person agrees (it needs
+    `--hina-user` and `--workspace` from the token), and should it be refused if Hina already holds shelf rows for that workspace?
