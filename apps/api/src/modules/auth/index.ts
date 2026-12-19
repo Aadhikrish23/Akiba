@@ -19,6 +19,7 @@ import {
   requireVerifiedEmail,
 } from './auth.routes.js';
 import { createAuthService, type AuthService } from './auth.service.js';
+import { createHinaSignInRouter } from './hinaSignIn.js';
 import {
   AnyChecker,
   createHibpFetcher,
@@ -156,6 +157,26 @@ export async function createAuthModule(options: AuthModuleOptions): Promise<Auth
   ];
 
   const router = Router();
+  // Before `/auth` so it keeps its own limits; without HINA_* settings it only reports "not enabled".
+  router.use(
+    '/auth/hina',
+    createHinaSignInRouter({
+      config: config.hinaSignIn,
+      db,
+      refreshTokens,
+      logger,
+      now,
+      cookieSecure: config.auth.cookieSecure,
+      webBaseUrl: config.email.webBaseUrl,
+      ipLimiter: createRateLimiter({
+        name: 'auth-hina',
+        windowMs: config.rateLimit.windowMs,
+        max: config.rateLimit.authMax,
+        store: rateLimitStore,
+        now: nowMs,
+      }),
+    }),
+  );
   router.use(
     '/auth',
     createAuthRouter({

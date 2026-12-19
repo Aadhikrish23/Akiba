@@ -62,7 +62,10 @@ const hostLimitsApply: RateLimitStore = {
  */
 const asProblems: ErrorRequestHandler = (error, _req, _res, next) => {
   if (error instanceof HttpError && error.status >= 400 && error.status < 500) {
-    next(new ProblemError(error.status, error.code, error.detail, error.title));
+    // Field errors and any other extra members travel along, so the screens can mark the field that failed.
+    const extensions: Record<string, unknown> = { ...error.extensions };
+    if (error.errors !== undefined) extensions['errors'] = error.errors;
+    next(new ProblemError(error.status, error.code, error.detail, error.title, extensions));
     return;
   }
   next(error);

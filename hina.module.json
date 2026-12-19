@@ -379,6 +379,7 @@
   ],
   "web": {
     "entry": "web/dist/plugin.js",
+    "layout": "full",
     "basePath": "/akiba",
     "nav": [
       {

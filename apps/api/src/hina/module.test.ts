@@ -83,6 +83,7 @@ describe('Akiba as a Hina module', () => {
         status?: number;
         code?: string;
         detail?: string;
+        extensions?: Record<string, unknown>;
       };
       if (
         flagged.hinaProblem === true &&
@@ -93,7 +94,12 @@ describe('Akiba as a Hina module', () => {
         res
           .status(flagged.status ?? 400)
           .type('application/problem+json')
-          .send({ status: flagged.status, code: flagged.code, detail: flagged.detail });
+          .send({
+            ...flagged.extensions,
+            status: flagged.status,
+            code: flagged.code,
+            detail: flagged.detail,
+          });
         return;
       }
       next(error);
@@ -245,6 +251,17 @@ describe('Akiba as a Hina module', () => {
     expect(missing.status).toBe(404);
     expect(missing.headers['content-type']).toMatch(/application\/problem\+json/);
     expect(missing.body.code).toBe('NOT_FOUND');
+  });
+
+  it('sends the failing field along, so a screen can mark it', async () => {
+    const response = await request(app)
+      .patch('/m/akiba/me')
+      .set('x-test-user', userId)
+      .send({ timeZone: 'Not/A_Zone' });
+    expect(response.status).toBe(422);
+    expect(response.body.errors).toEqual([
+      { path: 'timeZone', message: expect.any(String) as string },
+    ]);
   });
 
   it('has no public shared-shelf page under Hina', async () => {

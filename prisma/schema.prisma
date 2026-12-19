@@ -41,6 +41,7 @@ enum LibraryView {
 enum OAuthProvider {
   google
   apple
+  hina
 
   @@map("oauth_provider")
 }

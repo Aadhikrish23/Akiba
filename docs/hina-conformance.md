@@ -99,8 +99,8 @@ Manual items (C9, C22, C23, C31, C32), one line each:
 
 ## Tests
 
-- Standalone, unchanged and green: API 1319 tests (70 files; the test database reset now retries once on PostgreSQL's deadlock error, a flake that had become more frequent with the new insert trigger), web 550 tests (one auto-load test is flaky when the machine is busy and passes alone), api-client 61.
-- Through `createModule` with a fake `ctx`: `apps/api/src/hina/module.test.ts` (9), `importUser.test.ts` (6),
+- Standalone, unchanged and green: API 1331 tests (71 files, 6 skipped; the test database reset now retries once on PostgreSQL's deadlock error, a flake that had become more frequent with the new insert trigger), web 554 tests (one auto-load test is flaky when the machine is busy and passes alone), api-client 61. Kit rerun after round 3: 21 passed, 0 failed, 11 skipped.
+- Through `createModule` with a fake `ctx`: `apps/api/src/hina/module.test.ts` (10: includes the field errors), `importUser.test.ts` (6),
   `apps/web/src/hina.test.tsx` (9: includes the `#akiba-root` wrapper and the first-use question).
 
 ## Moving an existing account into Hina
@@ -121,9 +121,29 @@ Rehearsed on a copy of the real dev data (the person with the most entries: 31 e
 schema built from the migrations: dry run wrote nothing; `--apply` wrote everything; a fingerprint of the shelf and of the event order
 is identical on both sides; the second `--apply` added 0 rows. It has not been run on anybody's real data.
 
+## Sign in with Hina (standalone, guide A8)
+
+An optional second button on Akiba's own login page; the password login is untouched. Off unless `HINA_URL`, `HINA_CLIENT_ID` and
+`HINA_REDIRECT_URI` are all set (`apps/api/.env.example`); the web app asks `GET /v1/auth/hina/status` and shows the button only when it
+is on. The Hina owner has to register the redirect URI (`HINA_OAUTH_CLIENTS`).
+
+- `GET /v1/auth/hina/start` makes a PKCE pair and a state, keeps `<state>.<verifier>` in an httpOnly cookie scoped to `/v1/auth/hina`
+  (10 minutes), and sends the browser to Hina.
+- `GET /v1/auth/hina/callback` checks the state against the cookie, swaps the code for tokens, verifies the access token offline against
+  Hina's keys, then finds or creates the Akiba account and starts Akiba's own refresh session (same cookie and rotation as a password
+  login). Hina's refresh token is revoked straight away: Akiba keeps its own session, so logout, refresh and every other route are as before.
+  Any failure sends the browser back to `<WEB_BASE_URL>/login?hina=failed` (or `cancelled`) with no session and no detail.
+- First sign-in creates a user with the placeholder address `hina-<hina user id>@hina.invalid` (Hina sends no email), marked verified,
+  no password, and an `oauth_account` row with the new provider value `hina` (migration `20261219000000_oauth_provider_hina`, alone in its
+  own migration because a new enum value cannot be used in the transaction that adds it). Later sign-ins find that row.
+- Not done: linking a Hina identity to an existing password account (two accounts result), and a refresh of Hina's access token
+  (it is only used once, to learn who signed in). `hinaAuth.ts` is the helper from `E:\Hina\packages\standalone-auth`, copied.
+- Tested with a fake Hina that signs real EdDSA tokens (`modules/auth/hinaSignIn.http.test.ts`, 8 tests), the settings
+  (`config/env.test.ts`), and the button (`apps/web/src/hinaSignIn.test.tsx`, 4 tests). Not tried against the real Hina host.
+
 ## What changed for standalone
 
-Nothing a user can see. In code: `AuthContext` gains `workspaceId`; `getProfile` and the account router depend on narrower types; the
+Nothing a user can see unless Sign in with Hina is switched on. In code: `AuthContext` gains `workspaceId`; `getProfile` and the account router depend on narrower types; the
 assistant's step logic moved to `modules/ai/assistant/stepRunner.ts` (same behaviour, now shared with the Hina tools); the API client
 gets an `externalAuth` option (off by default); the web app imports `Link`/`useNavigate`/... from `lib/router.tsx`, which is a
 pass-through standalone. The one database change is the migration above.
@@ -131,7 +151,7 @@ pass-through standalone. The one database change is the migration above.
 ## Workarounds
 
 - Akiba's own `HttpError` (404, 409...) is turned into the contract's `ProblemError` by a small error middleware at the end of the module
-  router (`asProblems`, `hina/module.ts`). Only status, code, title and detail reach the browser; see Question 2.
+  router (`asProblems`, `hina/module.ts`). Status, code, title, detail and the extra members (the per-field `errors` list) reach the browser.
 - The contract types, including `ProblemError`, are copied into `apps/api/src/hina/contract.ts` (the package is not published).
 - The mirror `user` row: Hina has no profile fields, so a person gets `hina-<id>@hina.invalid`, a verified flag and default settings (UTC,
   romaji) the first time they use Akiba; Akiba's foreign keys keep working. The first screen then asks for the time zone and title
@@ -154,11 +174,11 @@ Answered in `docs/akiba-reply.md` and done: typed errors (`ProblemError`), repla
 per-user uniques, profile (asked in Akiba), raw-body routes, public routes (404 under Hina), loading screens (`plugin.js`), global CSS (scoped),
 AI (own provider for now), `process.env` (`readEnv()`), job cadence. Still open, all small:
 
-1. **Where the shell mounts the screens.** The shell's `.content` is `max-width: 56rem`, which is narrow for Akiba's Home and Shelf (they
-   are designed for up to 1280 px). Should a module be able to ask for the full width?
-2. **Field errors.** The host answers a thrown `ProblemError` with status, code, title and detail only. Akiba's forms also use a per-field
-   `errors` list (for example "display name: too long") that is lost; the form then shows the general message. Could `ProblemError` carry
-   extension members, or is `detail` the contract?
+1. **Full width and field errors: done** (`"web": { "layout": "full" }` in the manifest; `ProblemError` extensions carry Akiba's `errors`
+   list, entries are `{ path, message }`, which is what Akiba's API client already reads; Hina's example uses `field`, so say if the shell
+   expects that name instead).
+2. **Sign in with Hina: needs a registered client.** Akiba needs `HINA_OAUTH_CLIENTS` to contain a client with the redirect URI of its API
+   callback (see above) before the button can work against a real host.
 3. **Fixed-position elements.** The Ask button, the assistant panel and the search box are positioned against the viewport, so they float
    over the shell (the top bar is already contained). Fine, or should the shell offer a container for them?
 4. **`window.HinaShared.ReactRouterDOM` versions.** Akiba is built against react-router 8; the shell ships react-router-dom 7. Every name

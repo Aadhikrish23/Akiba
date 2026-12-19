@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { Button, Field, Notice } from '../components/ui';
+import { HinaSignInButton, HinaSignInNotice } from '../components/HinaSignIn';
 import { AuthLayout } from '../layout/AuthLayout';
 import { describeError, describeIssues, type Described } from '../lib/errors';
 
@@ -159,6 +160,7 @@ export function LoginPage() {
       }
     >
       <form onSubmit={submit} noValidate className="grid gap-5">
+        <HinaSignInNotice />
         <ProblemNotice form={form} />
         <Field
           label="Email"
@@ -190,6 +192,7 @@ export function LoginPage() {
             Forgot your password?
           </Link>
         </div>
+        <HinaSignInButton />
       </form>
     </AuthLayout>
   );

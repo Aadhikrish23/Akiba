@@ -23,6 +23,8 @@ export class ProblemError extends Error {
     readonly code: string,
     readonly detail?: string,
     readonly title?: string,
+    /** Extra members for the problem document, for example `{ errors: [{ path: 'name', message: 'too long' }] }`. */
+    readonly extensions?: Readonly<Record<string, unknown>>,
   ) {
     super(detail ?? title ?? code);
   }
