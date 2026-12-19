@@ -251,6 +251,28 @@ was written for it.
 
 ## Questions for Hina
 
+**Answered by Hina on 2026-12-19 (round 3, `E:\Hina\docs\akiba-reply.md`).** Nothing below needs Hina any more except where marked.
+
+- **Field errors:** keep `{ path, message }`; the shell does not read a module's `errors`, Akiba's own client does. Done.
+- **Sign in with Hina client:** for a test, add a client with id `akiba-web` and Akiba's API callback, exactly as written, to `HINA_OAUTH_CLIENTS`
+  (Hina has no registry screen; in the installed app it is part of the module installer, planned). **Waiting for Hina's owner to register it.**
+- **Fixed-position elements:** acceptable; no container offered. Keep them inside `#akiba-root` (they are) and check they do not cover the
+  shell's navigation (**not yet checked in the real shell**).
+- **Router versions:** the shell keeps the names Akiba imports; dropping one is a contract change. **Serving `web/dist`:** Akiba builds it; a module is
+  delivered as a package holding manifest, server code, dependencies and `web/dist` (installer and package format planned).
+- **Launcher:** `apps/api/src/launch.ts` as the `start` target is the right shape; wait for `packages/local-launch` (phase L4) before building it.
+- **Standalone web app in Hina mode:** the shell page `/app/akiba` is enough; Akiba's Vite app need not work against `/m/akiba`.
+- **Phone sign-in:** only `https` and loopback redirects today; custom app schemes for public clients with PKCE are planned (L6). Build nothing yet.
+- **Jobs after sleep:** a schedule that falls due while Hina is stopped is lost today; on wake each missed schedule will run once (L2, planned).
+  Hina suggests raising Akiba's 3-day alert limit (`FANOUT_MAX_AGE_MS`) to 14 days. **Not changed: it also changes standalone, so it needs the
+  owner's decision.**
+- **Import:** Hina runs it (it holds the database credentials and knows the signed-in user and workspace), not the launcher; Akiba's importer stays
+  the engine. Refusing a second run or a non-empty target is right. A person who only used Sign in with Hina has a placeholder account with no
+  shelf, so the import must pick the password account by its email and ask the person which one.
+- **Also built in Hina:** module screens may load images from `s4.anilist.co` and `cdn.myanimelist.net`.
+
+Questions as asked on 2026-12-19, kept for the record:
+
 Answered in `docs/akiba-reply.md` and done: typed errors (`ProblemError`), replayed confirm (byte-identical, `inJsonbOrder` removed), `citext`,
 per-user uniques, profile (asked in Akiba), raw-body routes, public routes (404 under Hina), loading screens (`plugin.js`), global CSS (scoped),
 AI (own provider for now), `process.env` (`readEnv()`), job cadence. Still open, all small:
