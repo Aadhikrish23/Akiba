@@ -34,6 +34,18 @@
       "voice_actor"
     ]
   },
+  "import": { "entry": "apps/api/dist/hina/importEntry.js" },
+  "clients": [
+    {
+      "id": "akiba-standalone",
+      "name": "Akiba",
+      "redirectUris": [
+        "http://127.0.0.1:3000/v1/auth/hina/callback",
+        "http://localhost:3000/v1/auth/hina/callback",
+        "http://127.0.0.1:47183/hina-callback"
+      ]
+    }
+  ],
   "requires": ["jobs"],
   "config": [
     {

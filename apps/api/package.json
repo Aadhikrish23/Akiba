@@ -7,6 +7,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
+    "launch": "node --env-file-if-exists=.env dist/launch.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

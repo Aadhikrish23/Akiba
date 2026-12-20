@@ -1,8 +1,9 @@
 # Akiba and Hina: conformance report
 
-**Report of 2026-12-19.** Akiba is a Hina module (`hina.module.json`, id `akiba`) and still runs on its own, from the same code: own login,
-own database, `createApp` untouched (`apps/api/src/server.ts`). Branch `feat/hina-module`, last commit `8bf2fb6`. The first three commits
-were pushed once; the two newest (`7a7bf94`, `8bf2fb6`) are local only, as Hina asked. Nothing is merged.
+**Report of 2026-12-20** (first written 2026-12-19). Akiba is a Hina module (`hina.module.json`, id `akiba`) and still runs on its own, from the
+same code: own login, own database, `createApp` untouched (`apps/api/src/server.ts`). Branch `feat/hina-module`. The first three commits were
+pushed once; everything after that is local only, as Hina asked. Nothing is merged. Launch plan L5 (package, importer entry, launcher) is in its
+own section below.
 
 **Summary.** All eight tasks of the Akiba guide (Part B) are done, and so is everything Hina asked for in rounds 2 and 3 (`ProblemError`,
 `plugin.js` and scoped `plugin.css`, public share route 404, first-use profile question, `readEnv()`, `"layout": "full"`, field errors as
@@ -190,7 +191,107 @@ pass-through standalone. The one database change is the migration above.
   C29, C30 (standalone shell and standalone auth; C30 is now built but only Hina's S3 checks it), C31, C32 (manual, answered above).
 - **Node:** the repo's `engines` says Node 22; everything here ran on Node 24 with the engine check off.
 
-## Local launch plan: what Akiba would need (report only, nothing built)
+## Launch plan L5: package, importer entry, launcher (2026-12-20)
+
+Done on the same branch, nothing pushed. Standalone is unchanged: `server.ts` and `createApp` are not touched, and `pnpm start` and the CI smoke
+job still run `dist/server.js`.
+
+| Part | Where |
+|---|---|
+| Package build: bundles the server and the importer into two JavaScript files, stages migrations, screens and the one native dependency as real files, zips with Hina's own `module pack` | `scripts/build-hina-package.mjs` (`pnpm hina:package`; `HINA_REPO` points at Hina's repo, default `../Hina`) |
+| Manifest: `import.entry`, `clients` (`akiba-standalone`, three exact redirect addresses) | `hina.module.json` |
+| Importer entry `importData` (wraps `importUser`) | `apps/api/src/hina/importEntry.ts` |
+| Launcher: `resolveMode`, then standalone or Hina | `apps/api/src/launch.ts`, `apps/api/src/launch/` (`pnpm --filter @akiba/api launch`) |
+| `resolveMode` copied unchanged from Hina | `apps/api/src/launch/resolveMode.ts` |
+| Sign-in link to Hina, first-move question | `apps/api/src/launch/hinaLink.ts`, `firstMove.ts` |
+
+### The package
+`akiba-0.1.0.hinapkg` is **17,252,264 bytes (16.5 MiB)**; unpacked 25 MB. Of that, 16 MB are 975 font files in `web/dist/assets` (every
+subset of the app's fonts; shipping only the Latin subsets would cut most of it, not done), the server is 6.7 MB (4.6 MB of it the Prisma
+query compiler as base64), the password hasher 0.7 MB, migrations 0.1 MB. Built on Node 24.18, target `node24`, Windows x64 only (the hasher's
+binding is `win32-x64-msvc`). No links in the package (Hina's packer checks).
+
+`hina module install` (into a clean scratch data folder, Hina's runtime started from source with `tsx`, not the installer build):
+```
+installed akiba 0.1.0. It loads at the next start.
+akiba  0.1.0  Akiba                                  (hina module list)
+module provisioned   module=akiba migrations=19      (host log, first start)
+module mounted       module=akiba version=0.1.0
+```
+`/m/akiba/_web/plugin.js` and `plugin.css` answer 200 (394 KB and 574 KB).
+
+### Import dry run against a copy of real data
+Source: a copy (`CREATE DATABASE … TEMPLATE`) of the dev database (34 users, 178 entries, 891 events, 1,579 titles), the account with the
+biggest library. Target: a throwaway Hina account in a scratch Hina. `hina module import akiba --source <text file holding the address>
+--user <hina email> --account <old email>`, answered "n" at the question, so only the dry run ran:
+```
+dry run: everything copied and checked, then rolled back
+left behind: refresh_token (32 rows), sign-in belongs to Hina
+left behind: one_time_token (1 rows), sign-in belongs to Hina
+  franchise 257 · studio 201 · genre 21 · character 1749 · voice_actor 867 · title 1579 · title_external_id 2626 · title_relation 1601
+  title_genre 2863 · title_studio 618 · title_character 2405 · character_voice_actor 1782 · episode_info 29 · airing_episode 70
+  mapping_conflict 1 · library_entry 31 · viewing_run 31 · event 149
+nothing was changed
+```
+About 7 s end to end including starting Postgres and the host. Without `--account` it stops with "say which Akiba account to move". The real
+import was **not** run, on this copy or on real data. The importer never prints an address or password; the source can be a text file so the
+password stays off the command line (`--source` is a command-line argument and other programs can read it).
+
+### Launcher: what was run live
+Against a scratch installed-style Hina (its own data folder), with `AKIBA_OPEN_BROWSER=off` so no window opened:
+
+| Case | Result |
+|---|---|
+| No Hina data folder | silent; standalone server starts as today |
+| Hina installed, asleep (cold) | the launcher started Hina but it took longer than `resolveMode`'s 30 s (dev runtime, first start): `Hina unavailable, using the local library. (unreachable)` and the standalone server started. Hina was up a little later |
+| Hina running, not signed in | printed Hina's sign-in address, waited on `127.0.0.1:47183`; headless Chrome signed in and pressed "Sign in to Akiba"; the browser came back, the link was stored, the launcher printed `Akiba is open in Hina: …/app/akiba` and exited with nothing on port 3000 |
+| Next run | refreshed the link silently, 0.6 s, same result |
+| Hina running, empty, an old library exists, not a terminal | said so, `Using the local library.`, standalone server started (it complained about the dev database being on the old schema, which is expected: the copy has no workspace columns) |
+
+The servers and browsers I started were stopped. `launch.ts` falls back to the standalone server if the launcher itself fails.
+
+Behaviour in short: `AKIBA_USE_HINA=off` skips everything. In Hina mode with a library already in Hina, or no old library, Akiba opens
+at `<hina>/app/akiba` and no server starts. If Hina is empty and an old library exists, a person at a terminal is asked once (the answer is
+kept in `%LOCALAPPDATA%\Akiba\launch.json`); "yes" prints the `hina module import` steps, "no" or no answer keeps the local library. Until Hina
+holds a library, Akiba stays on its own, so the two libraries are never merged.
+
+### Tests
+API 73 files, **1,347 passed** (16 new: 8 for the importer entry on two real databases, 8 for the launcher with a fake Hina: first sign-in,
+silent renewal, a refused stored link, a wrong state, a timeout, the library check, the saved answer, the old-library check). Web 554
+(see the end of this section). Hina's kit: **21 passed, 0 failed, 11 skipped**, unchanged; run against my own scratch Postgres through
+`HINA_TEST_DATABASE_URL`, `E:\Hina` unchanged by it.
+
+### Other changes this needed
+- `apps/api/src/config/constants.ts` had one stray non-UTF-8 byte (a Windows ellipsis in a comment); the bundler refuses such source. It
+  is now written as three dots. No behaviour change.
+- Root `package.json` `engines.node` is now `>=22 <25` (it excluded Node 24, which Hina ships). CI still uses `.nvmrc` (22).
+- New scripts: `pnpm hina:package`, `pnpm --filter @akiba/api launch`.
+
+### Not verified (L5)
+- The installer build of Hina (`HinaSetup`): I used the runtime from source. A clean-PC install and a reboot were not tried.
+- The browser opening (`cmd /c start`) and the terminal question (`y/N`) were not tried by hand; sign-in was driven by a headless browser.
+- The "Hina already holds a library" check was seen to answer "empty" from the real route; the positive case is only tested against a fake.
+- "No second server" was checked by looking at the listening ports (nothing on 3000), not with a full process list.
+- Hina's own sign-in client for the standalone web app (`akiba-web` in the 2026-12-19 reply) was not needed: the launcher uses `akiba-standalone`.
+- DevDeck still starts `dist/server.js`; to get Hina mode its start command must become `node --env-file-if-exists=.env dist/launch.js`
+  (`pnpm --filter @akiba/api launch`). I did not change DevDeck.
+- A product still cannot start the import itself: the person runs `hina module import` with Hina stopped, while `resolveMode` has just woken
+  Hina. A launcher-run import (`POST /hina/imports/akiba`) would remove that step.
+
+### Questions for Hina (L5)
+1. `module-package.md` section 4 says the import result lists `{ table, rows }`; the runner and `launch-integration.md` read `{ name, rows }`.
+   Akiba returns `name`. Please fix the document.
+2. Cold start can pass `resolveMode`'s 30 s (14 to 40 s measured in your notes; more from source). Should the default be 60 s, or should the
+   product be told "Hina is starting" instead of silently falling back?
+3. The launcher keeps a Hina refresh token in `%LOCALAPPDATA%\Akiba\hina-link.json` so it can renew without a browser. Is a stored token
+   acceptable, or does Hina want a handshake that stores nothing?
+4. `clients` ports are exact: `3000` for the API callback and `47183` for the launcher. If a person runs the API elsewhere, sign-in
+   fails. Is a fixed pair the intended answer, or can a client register a port range?
+5. `--source` is a command-line argument; the address holds a password. The runner could read it from an environment variable or a file.
+   Akiba accepts a file path as a workaround.
+6. The package is mostly font files (16 of 17 MB). Not a Hina problem; noted so it is not mistaken for one.
+
+## Local launch plan: what Akiba would need (answers of 2026-12-19, written before L5 was built)
 
 Answers to the four questions in `docs/local-launch-plan.md` (written 2026-12-19). Nothing in `packages/local-launch` exists, so nothing
 was written for it.

@@ -16,7 +16,7 @@ export const RATE_LIMIT_DEFAULTS = {
   windowMs: 60_000,
   readMax: 600,
   writeMax: 120,
-  /** Credential routes (login, register, reset…) per IP. Wrong passwords are also slowed per account. */
+  /** Credential routes (login, register, reset, ...) per IP. Wrong passwords are also slowed per account. */
   authMax: 20,
   /** Session upkeep (refresh, logout) per IP: cheap, and several tabs and reloads must never hit it. */
   sessionMax: 120,
