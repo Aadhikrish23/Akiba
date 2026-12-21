@@ -1,7 +1,7 @@
 import { ApiError } from '@akiba/api-client';
 import type { SharedEntry, SharedListResponse } from '@akiba/shared';
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useLocation, useParams } from 'react-router';
+import { Link, useLocation, useParams } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { AutoLoad } from '../components/AutoLoad';
 import { Button, Field, Notice } from '../components/ui';

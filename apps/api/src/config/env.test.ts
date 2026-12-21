@@ -41,6 +41,7 @@ describe('loadEnv', () => {
         hibpEnabled: false,
       },
       email: { provider: 'console', devPrintLinks: false, webBaseUrl: 'http://localhost:5173' },
+      hinaSignIn: undefined,
       sources: {
         anilistUrl: undefined,
         jikanUrl: undefined,
@@ -334,5 +335,32 @@ describe('loadEnv: background jobs (T23)', () => {
     expect(loadEnv({ JOBS_ENABLED: 'true' }).jobs.enabled).toBe(true);
     expect(loadEnv({ JOBS_ENABLED: '' }).jobs.enabled).toBe(false);
     expect(() => loadEnv({ JOBS_ENABLED: 'yes' })).toThrow(/JOBS_ENABLED/);
+  });
+});
+
+describe('loadEnv: Sign in with Hina (standalone)', () => {
+  const ALL = {
+    HINA_URL: 'https://hina.example.com',
+    HINA_CLIENT_ID: 'akiba-web',
+    HINA_REDIRECT_URI: 'https://api.example.com/v1/auth/hina/callback',
+  };
+
+  it('is off unless the three settings are given', () => {
+    expect(loadEnv({}).hinaSignIn).toBeUndefined();
+    expect(loadEnv(ALL).hinaSignIn).toEqual({
+      url: ALL.HINA_URL,
+      clientId: ALL.HINA_CLIENT_ID,
+      redirectUri: ALL.HINA_REDIRECT_URI,
+    });
+  });
+
+  it('wants all three or none', () => {
+    expect(() => loadEnv({ HINA_URL: ALL.HINA_URL })).toThrow(/HINA_URL/);
+    expect(() => loadEnv({ ...ALL, HINA_CLIENT_ID: '' })).toThrow(/all be set/);
+  });
+
+  it('wants an origin for the Hina host and a URL for the redirect', () => {
+    expect(() => loadEnv({ ...ALL, HINA_URL: 'https://hina.example.com/app' })).toThrow(/HINA_URL/);
+    expect(() => loadEnv({ ...ALL, HINA_REDIRECT_URI: 'not a url' })).toThrow(/HINA_REDIRECT_URI/);
   });
 });

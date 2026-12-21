@@ -2,17 +2,25 @@ import type { Router } from 'express';
 import type { AppConfig } from '../../config/env.js';
 import type { DbClient } from '../../db/index.js';
 import { createRateLimiter, type RateLimitStore } from '../../middleware/rateLimit.js';
-import type { AuthModule } from '../auth/index.js';
+import type { RequestHandler } from 'express';
+import type { AuthService } from '../auth/index.js';
 import { createAccountRouter } from './account.routes.js';
 import { createAccountService, type AccountService } from './account.service.js';
 
 export type { AccountService } from './account.service.js';
 export { csvCell } from './account.service.js';
 
+export interface AccountAuth {
+  readonly service: Pick<AuthService, 'getProfile' | 'deleteAccount'>;
+  readonly authenticated: readonly RequestHandler[];
+  readonly verifiedEmail: RequestHandler;
+}
+
 export interface AccountModuleOptions {
   readonly config: AppConfig;
   readonly db: DbClient;
-  readonly auth: AuthModule;
+  /** What the account routes need from sign-in: the real auth module, or Hina's stand-in. */
+  readonly auth: AccountAuth;
   readonly rateLimitStore: RateLimitStore;
   readonly now?: () => Date;
 }

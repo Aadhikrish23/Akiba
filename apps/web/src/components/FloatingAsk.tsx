@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation } from '../lib/router';
 import { useAiAccess } from '../lib/aiAccess';
 import { useAssistant } from './assistant/AssistantProvider';
 

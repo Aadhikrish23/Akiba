@@ -1,6 +1,6 @@
 import type { Taste } from '@akiba/shared';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { displayTitle } from '../lib/titles';
 

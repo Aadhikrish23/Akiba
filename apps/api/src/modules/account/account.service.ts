@@ -32,7 +32,7 @@ export interface AccountService {
 
 export interface AccountServiceOptions {
   readonly db: DbClient;
-  readonly auth: AuthService;
+  readonly auth: Pick<AuthService, 'getProfile'>;
   /** Origin of the web app; share URLs are built from it. */
   readonly webBaseUrl: string;
   readonly now?: () => Date;

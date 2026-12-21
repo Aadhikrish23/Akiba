@@ -48,6 +48,32 @@ function splitSchema(databaseUrl: string): { connectionString: string; schema?: 
 }
 
 /**
+ * A database handle over a pool somebody else owns: inside Hina the host builds the pool (bound to this
+ * module's own role and workspace-aware) and closes it when the module is unmounted.
+ */
+export function createDbOverPool(options: {
+  /** Built with `ctx.db.createPool(pg.Pool)`: an instance of this package's own `pg.Pool` class. */
+  readonly pool: ConstructorParameters<typeof PrismaPg>[0];
+  readonly schema: string;
+  readonly onPoolError?: (error: Error) => void;
+}): Db {
+  const adapter = new PrismaPg(options.pool, {
+    schema: options.schema,
+    onPoolError: options.onPoolError ?? (() => undefined),
+  });
+  const client = new PrismaClient({ adapter });
+  return {
+    client,
+    async ping() {
+      await client.$queryRaw`SELECT 1`;
+    },
+    async close() {
+      await client.$disconnect();
+    },
+  };
+}
+
+/**
  * Create a database handle. Does not connect: the pool opens connections on first use, so the
  * API can boot (and report 503 on `/ready`) while the database is still starting.
  */

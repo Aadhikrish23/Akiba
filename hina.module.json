@@ -1,0 +1,418 @@
+{
+  "contract": "1",
+  "id": "akiba",
+  "name": "Akiba",
+  "description": "Anime tracker: your shelf, progress and ratings, what airs when, and picks that fit your taste.",
+  "version": "0.1.0",
+  "kind": "module",
+  "engines": {
+    "hina": ">=0.1.0 <1.0.0"
+  },
+  "server": {
+    "entry": "apps/api/dist/hina.js"
+  },
+  "database": {
+    "schema": "akiba",
+    "migrations": "prisma/migrations",
+    "sharedTables": [
+      "airing_episode",
+      "character",
+      "character_voice_actor",
+      "episode_info",
+      "franchise",
+      "genre",
+      "mapping_conflict",
+      "mapping_dataset_entry",
+      "mapping_override",
+      "studio",
+      "title",
+      "title_character",
+      "title_external_id",
+      "title_genre",
+      "title_relation",
+      "title_studio",
+      "voice_actor"
+    ]
+  },
+  "import": { "entry": "apps/api/dist/hina/importEntry.js" },
+  "clients": [
+    {
+      "id": "akiba-standalone",
+      "name": "Akiba",
+      "redirectUris": [
+        "http://127.0.0.1:3000/v1/auth/hina/callback",
+        "http://localhost:3000/v1/auth/hina/callback",
+        "http://127.0.0.1:47183/hina-callback"
+      ]
+    }
+  ],
+  "requires": ["jobs"],
+  "config": [
+    {
+      "key": "ANILIST_URL",
+      "required": false,
+      "secret": false,
+      "description": "AniList GraphQL endpoint (default: the public one)."
+    },
+    {
+      "key": "JIKAN_URL",
+      "required": false,
+      "secret": false,
+      "description": "Jikan base URL including /v4 (default: the public one)."
+    },
+    {
+      "key": "KITSU_URL",
+      "required": false,
+      "secret": false,
+      "description": "Kitsu base URL (default: the public one)."
+    },
+    {
+      "key": "SOURCE_TIMEOUT_MS",
+      "required": false,
+      "secret": false,
+      "description": "Per-request timeout towards a metadata source, in ms."
+    },
+    {
+      "key": "AI_PROVIDER",
+      "required": false,
+      "secret": false,
+      "description": "off, fake or nvidia. Off keeps the engine picks and turns the assistant off."
+    },
+    {
+      "key": "NVIDIA_API_KEY",
+      "required": false,
+      "secret": true,
+      "description": "Key for the model provider when AI_PROVIDER=nvidia (or use KEYGATE_URL and KEYGATE_TOKEN)."
+    },
+    {
+      "key": "NVIDIA_BASE_URL",
+      "required": false,
+      "secret": false,
+      "description": "Override of the provider's OpenAI-compatible base URL."
+    },
+    {
+      "key": "NVIDIA_MODEL",
+      "required": false,
+      "secret": false,
+      "description": "Primary model id."
+    },
+    {
+      "key": "NVIDIA_FALLBACK_MODELS",
+      "required": false,
+      "secret": false,
+      "description": "Comma-separated fallback model ids."
+    },
+    {
+      "key": "KEYGATE_URL",
+      "required": false,
+      "secret": false,
+      "description": "Key gateway URL, instead of a direct provider key."
+    },
+    {
+      "key": "KEYGATE_TOKEN",
+      "required": false,
+      "secret": true,
+      "description": "Token for the key gateway."
+    },
+    {
+      "key": "KEYGATE_PROJECT",
+      "required": false,
+      "secret": false,
+      "description": "Project id at the key gateway (default: akiba)."
+    },
+    {
+      "key": "AI_LEAD_MODEL",
+      "required": false,
+      "secret": false,
+      "description": "Small model for the one-sentence lead-in."
+    },
+    {
+      "key": "AI_TIMEOUT_MS",
+      "required": false,
+      "secret": false,
+      "description": "Total time for one model call, in ms."
+    },
+    {
+      "key": "AI_PRIMARY_TIMEOUT_MS",
+      "required": false,
+      "secret": false,
+      "description": "Time for the first model before falling back, in ms."
+    },
+    {
+      "key": "AI_DAILY_REQUESTS_PER_USER",
+      "required": false,
+      "secret": false,
+      "description": "Assistant requests one person may make per day."
+    },
+    {
+      "key": "AI_DAILY_OUTPUT_TOKENS_PER_USER",
+      "required": false,
+      "secret": false,
+      "description": "Model output tokens one person may use per day."
+    },
+    {
+      "key": "CONFORMANCE_PROBE_TITLE",
+      "required": false,
+      "secret": false,
+      "description": "Test only: set to true to add one probe title, so Hina's conformance kit has something to write about."
+    }
+  ],
+  "tools": [
+    {
+      "name": "akiba.search_titles",
+      "description": "Search Akiba's anime catalog by name. Returns ids to use with the other tools, and whether each is on the shelf.",
+      "effect": "read",
+      "risk": "auto",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": ["query"]
+      },
+      "examples": ["find Frieren", "is Dandadan on Akiba", "search for Attack on Titan"]
+    },
+    {
+      "name": "akiba.recommend_titles",
+      "description": "Picks that fit the person's taste, each with a reason, optionally limited by genre or format.",
+      "effect": "read",
+      "risk": "auto",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "genres": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "format": {
+            "type": "string",
+            "enum": ["tv", "movie", "ova", "ona", "special"]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 24
+          }
+        }
+      },
+      "examples": [
+        "what should I watch tonight",
+        "recommend a thriller",
+        "something like Steins;Gate"
+      ]
+    },
+    {
+      "name": "akiba.suggest_next",
+      "description": "Three picks for what to watch next.",
+      "effect": "read",
+      "risk": "auto",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "examples": ["what's next for me", "suggest something to watch", "what should I start"]
+    },
+    {
+      "name": "akiba.recent_activity",
+      "description": "What the person did lately: titles added, episodes watched, ratings.",
+      "effect": "read",
+      "risk": "auto",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        }
+      },
+      "examples": [
+        "what did I watch lately",
+        "my recent activity",
+        "what have I been up to on Akiba"
+      ]
+    },
+    {
+      "name": "akiba.list_library",
+      "description": "The person's shelf: titles with status, progress and rating.",
+      "effect": "read",
+      "risk": "auto",
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["watching", "completed", "planned", "on_hold", "dropped"]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "examples": ["what's on my shelf", "what am I watching", "show my completed anime"]
+    },
+    {
+      "name": "akiba.add_to_library",
+      "description": "Add a title to the shelf (default status: planned).",
+      "effect": "write",
+      "risk": "confirm",
+      "undoable": true,
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "titleId": {
+            "type": "string",
+            "description": "Title id from akiba.search_titles or akiba.list_library."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["watching", "completed", "planned", "on_hold", "dropped"]
+          }
+        },
+        "required": ["titleId"]
+      },
+      "examples": [
+        "add Dandadan to my list",
+        "put Frieren on my shelf as watching",
+        "I want to watch Blue Lock"
+      ]
+    },
+    {
+      "name": "akiba.set_status",
+      "description": "Change a shelved title's status.",
+      "effect": "write",
+      "risk": "confirm",
+      "undoable": true,
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "titleId": {
+            "type": "string",
+            "description": "Title id from akiba.search_titles or akiba.list_library."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["watching", "completed", "planned", "on_hold", "dropped"]
+          }
+        },
+        "required": ["titleId", "status"]
+      },
+      "examples": ["mark Frieren as watching", "I finished Dandadan", "drop Bleach"]
+    },
+    {
+      "name": "akiba.set_progress",
+      "description": "Set the last episode watched of a shelved title.",
+      "effect": "write",
+      "risk": "confirm",
+      "undoable": true,
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "titleId": {
+            "type": "string",
+            "description": "Title id from akiba.search_titles or akiba.list_library."
+          },
+          "episode": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        },
+        "required": ["titleId", "episode"]
+      },
+      "examples": ["I'm on episode 7 of Frieren", "set Dandadan to episode 12", "watched episode 3"]
+    },
+    {
+      "name": "akiba.set_rating",
+      "description": "Rate a shelved title from 1 to 10.",
+      "effect": "write",
+      "risk": "confirm",
+      "undoable": true,
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "titleId": {
+            "type": "string",
+            "description": "Title id from akiba.search_titles or akiba.list_library."
+          },
+          "rating": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        "required": ["titleId", "rating"]
+      },
+      "examples": ["rate Frieren 9", "give Dandadan an 8", "Bleach is a 6 for me"]
+    },
+    {
+      "name": "akiba.remove_from_library",
+      "description": "Remove a title from the shelf, with its progress, rating and notes.",
+      "effect": "write",
+      "risk": "secure",
+      "undoable": false,
+      "input": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "titleId": {
+            "type": "string",
+            "description": "Title id from akiba.search_titles or akiba.list_library."
+          }
+        },
+        "required": ["titleId"]
+      },
+      "examples": [
+        "remove Bleach from my list",
+        "take Frieren off my shelf",
+        "delete Blue Lock from my library"
+      ]
+    }
+  ],
+  "web": {
+    "entry": "web/dist/plugin.js",
+    "layout": "full",
+    "basePath": "/akiba",
+    "nav": [
+      {
+        "label": "Home",
+        "path": "/",
+        "icon": "home"
+      },
+      {
+        "label": "Shelf",
+        "path": "/shelf",
+        "icon": "library"
+      },
+      {
+        "label": "On air",
+        "path": "/on-air",
+        "icon": "calendar"
+      }
+    ]
+  },
+  "standalone": {
+    "supported": true,
+    "port": 3000
+  }
+}

@@ -5,6 +5,11 @@ import { createRateLimiter, isWriteRequest, type RateLimitStore } from './rateLi
 /** The authenticated caller. Both IDs come from a verified access token, never from input. */
 export interface AuthContext {
   readonly userId: string;
+  /**
+   * The caller's workspace: the user's personal workspace when Akiba runs on its own, the host's
+   * workspace when it runs inside Hina. Rows are pinned to it by the database.
+   */
+  readonly workspaceId: string;
   readonly sessionId: string;
 }
 

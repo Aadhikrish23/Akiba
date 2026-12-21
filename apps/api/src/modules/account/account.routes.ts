@@ -25,7 +25,7 @@ const tokenParams = {
  */
 export function createAccountRouter(options: {
   readonly service: AccountService;
-  readonly auth: AuthService;
+  readonly auth: Pick<AuthService, 'deleteAccount'>;
   readonly authenticated: readonly RequestHandler[];
   /** Q-04: sharing needs a verified address. */
   readonly verifiedEmail: RequestHandler;

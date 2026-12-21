@@ -274,8 +274,31 @@ const envSchema = z
         })
         .optional(),
     ),
+    // "Sign in with Hina" (standalone only). All three, or none: without them the button is simply absent.
+    HINA_URL: z.preprocess(
+      emptyToUndefined,
+      z
+        .string()
+        .refine(isHttpOrigin, { error: 'must be the http(s) origin of the Hina host (no path)' })
+        .optional(),
+    ),
+    HINA_CLIENT_ID: z.preprocess(emptyToUndefined, z.string().max(200).optional()),
+    HINA_REDIRECT_URI: z.preprocess(
+      emptyToUndefined,
+      z.url({ error: 'must be the exact redirect URI registered with Hina' }).max(500).optional(),
+    ),
   })
   .superRefine((env, context) => {
+    const hinaSet = [env.HINA_URL, env.HINA_CLIENT_ID, env.HINA_REDIRECT_URI].filter(
+      (value) => value !== undefined,
+    ).length;
+    if (hinaSet !== 0 && hinaSet !== 3) {
+      context.addIssue({
+        code: 'custom',
+        path: ['HINA_URL'],
+        message: 'HINA_URL, HINA_CLIENT_ID and HINA_REDIRECT_URI must all be set, or none of them',
+      });
+    }
     if (env.NODE_ENV === 'production' && env.AUTH_JWT_PRIVATE_JWK === undefined) {
       context.addIssue({
         code: 'custom',
@@ -340,6 +363,13 @@ export interface EmailConfig {
   readonly webBaseUrl: string;
 }
 
+/** Where "Sign in with Hina" points; absent when the three HINA_* variables are not set. */
+export interface HinaSignInConfig {
+  readonly url: string;
+  readonly clientId: string;
+  readonly redirectUri: string;
+}
+
 export interface JobsConfig {
   /** Whether this process runs the scheduler (airing sync, inbox fan-out, refresh, cleanup). */
   readonly enabled: boolean;
@@ -400,6 +430,7 @@ export interface AppConfig {
   };
   readonly auth: AuthConfig;
   readonly email: EmailConfig;
+  readonly hinaSignIn: HinaSignInConfig | undefined;
   readonly sources: SourcesConfig;
   readonly jobs: JobsConfig;
   /** Number of reverse-proxy hops to trust for the client IP (0 = use the socket address). */
@@ -411,7 +442,7 @@ export interface AppConfig {
  * Parse and validate the environment. Fails fast with every problem listed by variable name;
  * values are never echoed because some (DATABASE_URL) contain credentials.
  */
-export function loadEnv(source: Record<string, string | undefined> = process.env): AppConfig {
+export function loadEnv(source: Record<string, string | undefined>): AppConfig {
   const result = envSchema.safeParse(source);
   if (!result.success) {
     throw new EnvError(
@@ -449,6 +480,12 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
       devPrintLinks: env.EMAIL_DEV_PRINT_LINKS,
       webBaseUrl: env.WEB_BASE_URL ?? DEV_WEB_BASE_URL,
     },
+    hinaSignIn:
+      env.HINA_URL !== undefined &&
+      env.HINA_CLIENT_ID !== undefined &&
+      env.HINA_REDIRECT_URI !== undefined
+        ? { url: env.HINA_URL, clientId: env.HINA_CLIENT_ID, redirectUri: env.HINA_REDIRECT_URI }
+        : undefined,
     sources: {
       anilistUrl: env.SOURCE_ANILIST_URL,
       jikanUrl: env.SOURCE_JIKAN_URL,

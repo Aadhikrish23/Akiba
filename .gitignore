@@ -3,6 +3,8 @@ node_modules/
 
 # build output
 dist/
+# Akiba's screens as built for Hina (pnpm --filter @akiba/web build:hina)
+web/dist/
 *.tsbuildinfo
 coverage/
 

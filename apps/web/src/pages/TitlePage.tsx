@@ -7,7 +7,7 @@ import {
   type TitleDetailResponse,
 } from '@akiba/shared';
 import { useCallback, useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { CoverImage } from '../components/CoverImage';
 import { PosterCard, PosterGrid } from '../components/PosterCard';

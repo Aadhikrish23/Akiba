@@ -158,6 +158,11 @@ export interface ApiClientOptions {
   readonly refreshLock?: <T>(operation: () => Promise<T>) => Promise<T>;
   /** Base wait between tries of a failed log out, in ms (grows each try). Default 800. */
   readonly logoutRetryDelayMs?: number;
+  /**
+   * Somebody else signs the person in and the injected `fetch` carries it (Akiba inside Hina): requests
+   * go out as they are, with no bearer token and no session renewal of this client's own.
+   */
+  readonly externalAuth?: boolean;
 }
 
 export interface AuthApi {
@@ -549,7 +554,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   };
 
   async function call(req: CallOptions): Promise<unknown> {
-    if (req.authenticated !== true) return execute(req, undefined);
+    if (req.authenticated !== true || options.externalAuth === true) return execute(req, undefined);
 
     if (accessToken === undefined || accessTokenExpiresAt - EXPIRY_MARGIN_MS <= now()) {
       await renew();

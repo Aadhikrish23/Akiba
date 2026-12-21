@@ -1,0 +1,34 @@
+{
+  "readTool": {
+    "tool": "akiba.list_library",
+    "input": {},
+    "listKey": "entries"
+  },
+  "writeTool": {
+    "tool": "akiba.add_to_library",
+    "input": {
+      "titleId": "00000000-0000-4000-8000-00000000a1b4",
+      "status": "planned"
+    },
+    "undoable": true
+  },
+  "listRoute": {
+    "path": "/library",
+    "listKey": "data"
+  },
+  "writeRoute": {
+    "method": "POST",
+    "path": "/library",
+    "body": {
+      "titleId": "00000000-0000-4000-8000-00000000a1b4",
+      "status": "planned"
+    }
+  },
+  "errorRoute": "/library/00000000-0000-4000-8000-000000000000",
+  "config": {
+    "CONFORMANCE_PROBE_TITLE": "true",
+    "ANILIST_URL": "http://127.0.0.1:9",
+    "JIKAN_URL": "http://127.0.0.1:9",
+    "KITSU_URL": "http://127.0.0.1:9"
+  }
+}

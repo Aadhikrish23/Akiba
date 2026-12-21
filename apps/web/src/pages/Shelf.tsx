@@ -23,7 +23,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useSearchParams } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { AutoLoad } from '../components/AutoLoad';
 import { CheckListSelect } from '../components/CheckListSelect';

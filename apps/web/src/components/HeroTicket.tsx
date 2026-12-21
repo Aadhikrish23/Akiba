@@ -1,6 +1,6 @@
 import type { LibraryEntry, LibraryEntryDetail } from '@akiba/shared';
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router';
 import { useCover } from '../lib/cover';
 import { tearStub, useRoll } from '../lib/motion';
 import { useEntryProgress } from '../lib/progress';

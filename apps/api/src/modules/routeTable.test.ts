@@ -46,7 +46,7 @@ function routeTable(app: Express): RouteInfo[] {
       } else if (layer.handle?.stack) {
         // A mounted router: a root mount has no prefix; otherwise its matcher reports the prefix it took.
         let mount: string | null = layer.slash === true ? '' : null;
-        for (const probe of ['/v1/x', '/auth/x', '/health/x', '/ready/x']) {
+        for (const probe of ['/v1/x', '/auth/hina/x', '/auth/x', '/health/x', '/ready/x']) {
           const hit = layer.matchers?.map((m) => m(probe)).find((r) => r !== false);
           if (mount === null && hit !== undefined) mount = (hit as { path: string }).path;
         }
@@ -65,6 +65,11 @@ const key = (route: RouteInfo): string => `${route.method.toUpperCase()} ${route
 const PUBLIC: Readonly<Record<string, string>> = {
   'GET /health': 'liveness probe',
   'GET /ready': 'readiness probe',
+  'GET /v1/auth/hina/status': 'says only whether Sign in with Hina is set up',
+  'GET /v1/auth/hina/start':
+    'sends the browser to Hina; nothing is read or written for a person yet',
+  'GET /v1/auth/hina/callback':
+    'the one-time code and the PKCE verifier from the cookie are the credentials',
   'POST /v1/auth/register': 'sign-up',
   'POST /v1/auth/login': 'sign-in',
   'POST /v1/auth/refresh': 'the refresh token is its own credential',

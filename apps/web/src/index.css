@@ -3064,6 +3064,11 @@
       text-underline-offset: 4px;
       text-decoration-skip-ink: none;
     }
+    /* Inside Hina the bar belongs to Akiba's own column: it sticks to the top of the page instead of covering the
+       shell's rail. The page still slides under it, as it does standalone. */
+    .shell-top[data-embedded='true'] {
+      position: sticky;
+    }
     /* Over Home's screen: no panel, a shade from the top, light text in both themes. */
     .shell-top[data-over='true'] {
       border-color: transparent;

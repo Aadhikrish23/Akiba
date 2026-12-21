@@ -177,7 +177,7 @@ export interface AiConfig {
 }
 
 /** Parse the AI settings. Throws {@link EnvError} naming variables, never values. */
-export function loadAiConfig(source: Record<string, string | undefined> = process.env): AiConfig {
+export function loadAiConfig(source: Record<string, string | undefined>): AiConfig {
   const result = schema.safeParse(source);
   if (!result.success) {
     throw new EnvError(

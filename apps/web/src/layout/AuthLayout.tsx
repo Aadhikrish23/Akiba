@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation } from '../lib/router';
 import { reducedMotion } from '../lib/motion';
 import { useHeadingFocus, usePageTitle } from '../lib/page';
 import { AuthArt } from './AuthArt';

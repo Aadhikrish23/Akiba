@@ -2,11 +2,13 @@ import { createApiClient, type ApiClient } from '@akiba/api-client';
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 /** The API lives next to the web app (`/v1`); in development Vite proxies it (vite.config.ts). */
+export function apiBaseUrl(): string {
+  return (import.meta.env['VITE_API_URL'] as string | undefined) ?? `${window.location.origin}/v1`;
+}
+
 export function createBrowserClient(): ApiClient {
-  const baseUrl =
-    (import.meta.env['VITE_API_URL'] as string | undefined) ?? `${window.location.origin}/v1`;
   return createApiClient({
-    baseUrl,
+    baseUrl: apiBaseUrl(),
     platform: 'web',
     clientVersion: '0.1.0',
     // Tabs share one refresh cookie; renew one tab at a time (see ApiClientOptions.refreshLock).

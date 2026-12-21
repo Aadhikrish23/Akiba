@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
+import { portalRoot } from '../lib/portal';
 import type { useEntryProgress } from '../lib/progress';
 
 type Tracked = ReturnType<typeof useEntryProgress>;
@@ -250,7 +251,7 @@ function PickerDialog({
         </button>
       </div>
     </div>,
-    document.body,
+    portalRoot(),
   );
 }
 

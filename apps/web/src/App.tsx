@@ -7,10 +7,11 @@ import {
   Navigate,
   Route,
   Routes,
+  useEmbedded,
   useLocation,
   NavigationType,
   useNavigationType,
-} from 'react-router';
+} from './lib/router';
 import { AuthProvider } from './auth/AuthContext';
 import { AppShell } from './layout/AppShell';
 import { ApiProvider } from './lib/api';
@@ -93,18 +94,24 @@ function ScrollToTopOnVisit() {
 
 /** Every route of the app. Rendered inside a router by `App` (browser) and by the tests (memory). */
 export function AppRoutes() {
+  // Inside Hina, sign-in, recovery and public share pages are Hina's: only the app itself is mounted.
+  const embedded = useEmbedded();
   return (
     <>
       <ScrollToTopOnVisit />
       <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="/verify-email" element={<VerifyEmailPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
-        <Route path="/restore" element={<RestorePage />} />
-        <Route path="/account-deleted" element={<AccountDeletedPage />} />
-        <Route path="/shared/:token" element={<SharedPage />} />
+        {!embedded && (
+          <>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="/verify-email" element={<VerifyEmailPage />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/restore" element={<RestorePage />} />
+            <Route path="/account-deleted" element={<AccountDeletedPage />} />
+            <Route path="/shared/:token" element={<SharedPage />} />
+          </>
+        )}
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
           <Route path="shelf" element={<ShelfPage />} />

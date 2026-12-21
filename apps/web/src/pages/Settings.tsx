@@ -19,7 +19,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Link, useLocation, useNavigate, useOutletContext } from 'react-router';
+import { zoneOptions } from '../lib/zones';
+import { Link, useEmbedded, useLocation, useNavigate, useOutletContext } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { CoverImage } from '../components/CoverImage';
 import { ImportSection } from '../components/ImportSection';
@@ -114,33 +115,6 @@ function Feedback({ feedback }: { feedback: ReturnType<typeof useFeedback> }) {
       )}
     </Notice>
   );
-}
-
-/** "GMT+9" for a zone, so the list says what each name means. */
-function offsetOf(zone: string): string {
-  try {
-    return (
-      new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
-        .formatToParts(new Date())
-        .find((part) => part.type === 'timeZoneName')?.value ?? ''
-    );
-  } catch {
-    return '';
-  }
-}
-
-/** Every zone the browser knows, plus the one saved on the account (an old free-text value stays selectable). */
-function zoneOptions(saved: string): { value: string; label: string }[] {
-  let names: string[];
-  try {
-    names = Intl.supportedValuesOf('timeZone');
-  } catch {
-    names = [];
-  }
-  const all = new Set(['UTC', ...names, saved]);
-  return [...all]
-    .sort()
-    .map((value) => ({ value, label: `${value} (${offsetOf(value) || 'UTC'})` }));
 }
 
 /**
@@ -463,6 +437,8 @@ function YouPanel({
 }) {
   const { profile } = useAuth();
   const { signOut } = useOutletContext<ShellContext>();
+  // Inside Hina the session is Hina's: its own menu signs out.
+  const embedded = useEmbedded();
   const feedback = useFeedback();
   const [nameError, setNameError] = useState<string | undefined>(undefined);
   // The value last sent: leaving the field again must not repeat a save (and drop its message).
@@ -564,12 +540,14 @@ function YouPanel({
           });
         }}
       />
-      <div className="set-row set-row--last">
-        <span className="set-row__name">Session</span>
-        <Button type="button" onClick={signOut}>
-          Log out
-        </Button>
-      </div>
+      {!embedded && (
+        <div className="set-row set-row--last">
+          <span className="set-row__name">Session</span>
+          <Button type="button" onClick={signOut}>
+            Log out
+          </Button>
+        </div>
+      )}
     </>
   );
 }
@@ -650,6 +628,8 @@ const TILES: readonly { id: Drawer; name: string; note: string }[] = [
 
 function DataPanel({ share }: { share: ReturnType<typeof useShare> }) {
   const [open, setOpen] = useState<Drawer | null>(null);
+  // Inside Hina the account itself (sign-in, deletion) is Hina's.
+  const embedded = useEmbedded();
   const showImport = useCallback(() => {
     setOpen((current) => current ?? 'import');
   }, []);
@@ -681,7 +661,7 @@ function DataPanel({ share }: { share: ReturnType<typeof useShare> }) {
       <div id="drawer-share" className="set-drawer" hidden={open !== 'share'}>
         <ShareSection share={share} />
       </div>
-      <DeleteSection />
+      {!embedded && <DeleteSection />}
     </>
   );
 }

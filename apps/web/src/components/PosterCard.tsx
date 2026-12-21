@@ -1,6 +1,6 @@
 import type { TitleCard } from '@akiba/shared';
 import { flushSync } from 'react-dom';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate } from '../lib/router';
 import { reducedMotion } from '../lib/motion';
 import { ENTRY_LABEL, displayTitle, metaLine } from '../lib/titles';
 import { stockFor } from '../lib/stock';

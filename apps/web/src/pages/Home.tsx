@@ -5,7 +5,7 @@ import {
   type LibraryEntryDetail,
 } from '@akiba/shared';
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { AiringBar, type SavedProgress } from '../components/AiringBar';
 import { HomeBoard } from '../components/HomeBoard';

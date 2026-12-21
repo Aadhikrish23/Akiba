@@ -1,4 +1,5 @@
 import { EnvError, loadEnv } from '../config/env.js';
+import { readEnv } from '../config/readEnv.js';
 import { createDb } from '../db/index.js';
 import { createLogger } from '../lib/logger.js';
 import { MemoryRateLimitStore } from '../middleware/rateLimit.js';
@@ -22,7 +23,7 @@ if (name === undefined) {
 
 let config;
 try {
-  config = loadEnv();
+  config = loadEnv(readEnv());
 } catch (error) {
   console.error('jobs:', error instanceof EnvError ? error.message : error);
   process.exit(1);

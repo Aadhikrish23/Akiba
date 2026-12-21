@@ -41,6 +41,7 @@ enum LibraryView {
 enum OAuthProvider {
   google
   apple
+  hina
 
   @@map("oauth_provider")
 }
@@ -208,6 +209,8 @@ model User {
   /// Soft delete: set when the user asks for deletion; the row is purged after `purgeAfter`.
   deletedAt       DateTime?     @map("deleted_at") @db.Timestamptz(3)
   purgeAfter      DateTime?     @map("purge_after") @db.Timestamptz(3)
+  /// The user's personal workspace: standalone gives every account its own; inside Hina it is the host's workspace.
+  workspaceId     String        @default(dbgenerated("gen_random_uuid()")) @map("workspace_id") @db.Uuid
 
   oauthAccounts  OAuthAccount[]
   refreshTokens  RefreshToken[]
@@ -226,6 +229,7 @@ model User {
   aiActions      AiAction[]
 
   @@index([purgeAfter])
+  @@index([workspaceId])
   @@map("user")
 }
 
@@ -235,11 +239,14 @@ model OAuthAccount {
   provider       OAuthProvider
   providerUserId String        @map("provider_user_id")
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId    String        @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerUserId])
   @@index([userId])
+  @@index([workspaceId, userId])
   @@map("oauth_account")
 }
 
@@ -258,6 +265,8 @@ model RefreshToken {
   replacedById    String?   @map("replaced_by_id") @db.Uuid
   userAgent       String?   @map("user_agent")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId     String    @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   replacedBy RefreshToken?  @relation("RefreshTokenReplacement", fields: [replacedById], references: [id], onDelete: SetNull)
@@ -266,23 +275,27 @@ model RefreshToken {
   @@index([userId])
   @@index([familyId])
   @@index([expiresAt])
+  @@index([workspaceId, userId])
   @@map("refresh_token")
 }
 
 model OneTimeToken {
-  id        String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String              @map("user_id") @db.Uuid
-  purpose   OneTimeTokenPurpose
-  tokenHash String              @unique @map("token_hash")
+  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String              @map("user_id") @db.Uuid
+  purpose     OneTimeTokenPurpose
+  tokenHash   String              @unique @map("token_hash")
   /// The address the link was emailed to: the mailbox this token proves control of.
-  sentTo    String              @map("sent_to") @db.Citext
-  expiresAt DateTime            @map("expires_at") @db.Timestamptz(3)
-  usedAt    DateTime?           @map("used_at") @db.Timestamptz(3)
+  sentTo      String              @map("sent_to") @db.Citext
+  expiresAt   DateTime            @map("expires_at") @db.Timestamptz(3)
+  usedAt      DateTime?           @map("used_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId String              @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, purpose])
   @@index([expiresAt])
+  @@index([workspaceId, userId])
   @@map("one_time_token")
 }
 
@@ -290,48 +303,48 @@ model OneTimeToken {
 
 /// A title's `id` is the Akiba ID: the only title identifier users' data ever references.
 model Title {
-  id              String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  kind            TitleKind
-  titleRomaji     String?                  @map("title_romaji")
-  titleEnglish    String?                  @map("title_english")
-  titleNative     String?                  @map("title_native")
-  synonyms        String[]                 @default([])
-  synopsis        String?
-  coverUrl        String?                  @map("cover_url")
+  id                  String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind                TitleKind
+  titleRomaji         String?                  @map("title_romaji")
+  titleEnglish        String?                  @map("title_english")
+  titleNative         String?                  @map("title_native")
+  synonyms            String[]                 @default([])
+  synopsis            String?
+  coverUrl            String?                  @map("cover_url")
   /// The cover art's dominant colour as `#rrggbb` when the source supplies one (AniList does); tickets are printed on it.
-  coverColor      String?                  @map("cover_color")
+  coverColor          String?                  @map("cover_color")
   /// The show's Crunchyroll series page, when AniList lists one.
-  crunchyrollUrl String? @map("crunchyroll_url")
+  crunchyrollUrl      String?                  @map("crunchyroll_url")
   /// Episode number to Crunchyroll watch URL, as far as AniList lists them (often partial). {"1": "https://..."}
-  crunchyrollEpisodes Json? @map("crunchyroll_episodes")
+  crunchyrollEpisodes Json?                    @map("crunchyroll_episodes")
   /// Every streaming service AniList lists for the show: [{"site": "Netflix", "url": "https://..."}].
-  streamingLinks Json? @map("streaming_links")
-  bannerUrl       String?                  @map("banner_url")
+  streamingLinks      Json?                    @map("streaming_links")
+  bannerUrl           String?                  @map("banner_url")
   /// The source's own format label, kept verbatim; `kind` is the normalised value.
-  format          String?
-  status          TitleStatus
+  format              String?
+  status              TitleStatus
   /// Episode count reported by the source; null while unknown.
-  episodesTotal   Int?                     @map("episodes_total")
-  durationMin     Int?                     @map("duration_min")
-  season          Season?
-  seasonYear      Int?                     @map("season_year")
-  startDate       DateTime?                @map("start_date") @db.Date
-  endDate         DateTime?                @map("end_date") @db.Date
+  episodesTotal       Int?                     @map("episodes_total")
+  durationMin         Int?                     @map("duration_min")
+  season              Season?
+  seasonYear          Int?                     @map("season_year")
+  startDate           DateTime?                @map("start_date") @db.Date
+  endDate             DateTime?                @map("end_date") @db.Date
   /// 0-100.
-  averageScore    Int?                     @map("average_score")
-  popularity      Int?
-  isAdult         Boolean                  @default(false) @map("is_adult")
-  franchiseId     String?                  @map("franchise_id") @db.Uuid
-  sourceUpdatedAt DateTime?                @map("source_updated_at") @db.Timestamptz(3)
-  fetchedAt       DateTime?                @map("fetched_at") @db.Timestamptz(3)
+  averageScore        Int?                     @map("average_score")
+  popularity          Int?
+  isAdult             Boolean                  @default(false) @map("is_adult")
+  franchiseId         String?                  @map("franchise_id") @db.Uuid
+  sourceUpdatedAt     DateTime?                @map("source_updated_at") @db.Timestamptz(3)
+  fetchedAt           DateTime?                @map("fetched_at") @db.Timestamptz(3)
   /// When studios, relations and the next airing were last fetched; null = only card data so far.
-  detailFetchedAt DateTime?                @map("detail_fetched_at") @db.Timestamptz(3)
-  stale           Boolean                  @default(false)
+  detailFetchedAt     DateTime?                @map("detail_fetched_at") @db.Timestamptz(3)
+  stale               Boolean                  @default(false)
   /// Generated column (see the migration): weighted tsvector over the titles and synonyms.
   /// Read-only, and invisible to the Prisma client; query it with raw SQL.
   /// The `dbgenerated` default below is how Prisma's introspection reports a generated column;
   /// it must match the expression in the migration or `pnpm db:check` reports drift.
-  search          Unsupported("tsvector")? @default(dbgenerated("title_search_vector(title_romaji, title_english, title_native, synonyms)"))
+  search              Unsupported("tsvector")? @default(dbgenerated("title_search_vector(title_romaji, title_english, title_native, synonyms)"))
 
   franchise        Franchise?        @relation(fields: [franchiseId], references: [id], onDelete: SetNull)
   externalIds      TitleExternalId[]
@@ -382,10 +395,10 @@ model TitleRelation {
 
 /// Derived: connected components of `title_relation`, recomputed when relations change.
 model Franchise {
-  id   String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name String
+  id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String
   /// TV titles on the main line (prequel/sequel chain) of the franchise: its "seasons". Null until counted.
-  seasonCount Int? @map("season_count")
+  seasonCount Int?   @map("season_count")
 
   titles Title[]
 
@@ -446,8 +459,8 @@ model Character {
   description String?
   externalIds Json    @default("{}") @map("external_ids")
 
-  titles       TitleCharacter[]
-  voiceActors  CharacterVoiceActor[]
+  titles      TitleCharacter[]
+  voiceActors CharacterVoiceActor[]
 
   @@map("character")
 }
@@ -593,6 +606,8 @@ model LibraryEntry {
   updatedAt             DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// Soft removal: the row stays as a tombstone so its events keep a target (doc 06 §3).
   removedAt             DateTime?   @map("removed_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId           String      @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   title  Title        @relation(fields: [titleId], references: [id], onDelete: Restrict)
@@ -602,6 +617,7 @@ model LibraryEntry {
   @@unique([userId, titleId])
   @@index([userId, status, updatedAt(sort: Desc)])
   @@index([titleId])
+  @@index([workspaceId, userId])
   @@map("library_entry")
 }
 
@@ -618,30 +634,35 @@ model ViewingRun {
   rating        Int?      @db.SmallInt
   /// CHECK: >= 0.
   progressAtEnd Int?      @map("progress_at_end")
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId   String    @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   entry  LibraryEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
   events Event[]
 
   @@unique([entryId, runNumber])
+  @@index([workspaceId])
   @@map("viewing_run")
 }
 
 /// Append-only. A database trigger rejects UPDATE, DELETE and TRUNCATE; see prisma/README.md for
 /// the two documented exceptions (account purge, title merge).
 model Event {
-  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId     String    @map("user_id") @db.Uuid
-  entryId    String    @map("entry_id") @db.Uuid
-  titleId    String    @map("title_id") @db.Uuid
-  runId      String?   @map("run_id") @db.Uuid
-  type       EventType
-  payload    Json      @default("{}")
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  entryId     String    @map("entry_id") @db.Uuid
+  titleId     String    @map("title_id") @db.Uuid
+  runId       String?   @map("run_id") @db.Uuid
+  type        EventType
+  payload     Json      @default("{}")
   /// When it happened for the user; `createdAt` is when the row was written.
-  occurredAt DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(3)
-  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  occurredAt  DateTime  @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   /// Total order of writing (a database sequence): breaks ties between events with the same
   /// `occurredAt`, so the timeline never reorders what happened in one request.
-  seq        BigInt    @default(autoincrement())
+  seq         BigInt    @default(autoincrement())
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId String    @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   entry LibraryEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
@@ -652,17 +673,20 @@ model Event {
   @@index([entryId, occurredAt, seq])
   @@index([titleId])
   @@index([runId])
+  @@index([workspaceId, userId])
   @@map("event")
 }
 
 model Notification {
-  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String           @map("user_id") @db.Uuid
-  kind      NotificationKind
-  titleId   String           @map("title_id") @db.Uuid
-  episodeId String           @map("episode_id") @db.Uuid
-  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  readAt    DateTime?        @map("read_at") @db.Timestamptz(3)
+  id          String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String           @map("user_id") @db.Uuid
+  kind        NotificationKind
+  titleId     String           @map("title_id") @db.Uuid
+  episodeId   String           @map("episode_id") @db.Uuid
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  readAt      DateTime?        @map("read_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId String           @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   title   Title         @relation(fields: [titleId], references: [id], onDelete: Cascade)
@@ -672,34 +696,38 @@ model Notification {
   @@index([userId, readAt, createdAt(sort: Desc)])
   @@index([episodeId])
   @@index([titleId])
+  @@index([workspaceId, userId])
   @@map("notification")
 }
 
 /// One library import (doc 07 §6): a file the user uploaded and what became of its rows. The counters
 /// cover every row; `import_item` keeps only the rows that still need work or could not be matched.
 model ImportJob {
-  id         String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId     String       @map("user_id") @db.Uuid
-  source     ImportSource
-  policy     ImportPolicy
-  status     ImportStatus @default(running)
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String       @map("user_id") @db.Uuid
+  source      ImportSource
+  policy      ImportPolicy
+  status      ImportStatus @default(running)
   /// Rows in the file (after the format's own validation).
-  total      Int
-  added      Int          @default(0)
-  updated    Int          @default(0)
-  skipped    Int          @default(0)
-  notFound   Int          @default(0) @map("not_found")
-  failed     Int          @default(0)
+  total       Int
+  added       Int          @default(0)
+  updated     Int          @default(0)
+  skipped     Int          @default(0)
+  notFound    Int          @default(0) @map("not_found")
+  failed      Int          @default(0)
   /// Short notices the preview also showed (scores that do not follow 1-10, shortened notes...).
-  warnings   String[]     @default([])
-  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  finishedAt DateTime?    @map("finished_at") @db.Timestamptz(3)
+  warnings    String[]     @default([])
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  finishedAt  DateTime?    @map("finished_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId String       @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   items ImportItem[]
 
   @@index([userId, createdAt(sort: Desc)])
   @@index([status])
+  @@index([workspaceId, userId])
   @@map("import_job")
 }
 
@@ -722,6 +750,8 @@ model ImportItem {
   attempts      Int             @default(0)
   lastAttemptAt DateTime?       @map("last_attempt_at") @db.Timestamptz(3)
   createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId   String          @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   job  ImportJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
   user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -729,21 +759,25 @@ model ImportItem {
   @@index([state, createdAt])
   @@index([jobId, state, position])
   @@index([userId])
+  @@index([workspaceId, userId])
   @@map("import_item")
 }
 
 /// At most one per user: revoke sets `revoked_at`, regenerate replaces `token_hash` in place.
 model ShareLink {
-  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String    @unique @map("user_id") @db.Uuid
-  tokenHash String    @unique @map("token_hash")
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @unique @map("user_id") @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
   /// `{ statuses: [], show_ratings: bool, show_reviews: bool }`.
-  scope     Json
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  scope       Json
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId String    @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([workspaceId, userId])
   @@map("share_link")
 }
 
@@ -761,9 +795,12 @@ model AiConsent {
   policyVersion   Int       @map("policy_version")
   consentedAt     DateTime? @map("consented_at") @db.Timestamptz(3)
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId     String    @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([workspaceId, userId])
   @@map("ai_consent")
 }
 
@@ -774,10 +811,13 @@ model AiUsage {
   requests     Int      @default(0)
   inputTokens  Int      @default(0) @map("input_tokens")
   outputTokens Int      @default(0) @map("output_tokens")
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId  String   @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, day])
+  @@index([workspaceId, userId])
   @@map("ai_usage")
 }
 
@@ -793,37 +833,45 @@ model AiRecCache {
   model       String?
   generatedAt DateTime @default(now()) @map("generated_at") @db.Timestamptz(3)
   expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId String   @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, kind, inputHash])
   @@index([expiresAt])
+  @@index([workspaceId, userId])
   @@map("ai_recommendation_cache")
 }
 
 /// "Not interested": the title never appears in this user's "For you" picks again (until undone).
 model AiDismissal {
-  userId    String   @map("user_id") @db.Uuid
-  titleId   String   @map("title_id") @db.Uuid
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  userId      String   @map("user_id") @db.Uuid
+  titleId     String   @map("title_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId String   @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   title Title @relation(fields: [titleId], references: [id], onDelete: Cascade)
 
   @@id([userId, titleId])
   @@index([titleId])
+  @@index([workspaceId, userId])
   @@map("ai_dismissal")
 }
 
 /// A chat with the assistant. Kept 30 days after the last message, or until the user deletes it.
 /// Derived AI data: deleted when the user turns the assistant off.
 model AiConversation {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
   /// The first message, clipped: only a label for the list.
-  title     String
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  title       String
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId String   @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages AiMessage[]
@@ -831,6 +879,7 @@ model AiConversation {
 
   @@index([userId, updatedAt])
   @@index([updatedAt])
+  @@index([workspaceId, userId])
   @@map("ai_conversation")
 }
 
@@ -843,10 +892,13 @@ model AiMessage {
   content        String
   meta           Json     @default("{}")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId    String   @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt])
+  @@index([workspaceId])
   @@map("ai_message")
 }
 
@@ -869,6 +921,8 @@ model AiAction {
   confirmedAt    DateTime? @map("confirmed_at") @db.Timestamptz(3)
   resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(3)
   undoneAt       DateTime? @map("undone_at") @db.Timestamptz(3)
+  /// Always the owner's workspace: a database trigger fills it in (nil uuid) and refuses any other.
+  workspaceId    String    @default(dbgenerated("'00000000-0000-0000-0000-000000000000'::uuid")) @map("workspace_id") @db.Uuid
 
   user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -876,5 +930,6 @@ model AiAction {
   @@index([userId, status])
   @@index([conversationId])
   @@index([expiresAt])
+  @@index([workspaceId, userId])
   @@map("ai_action")
 }

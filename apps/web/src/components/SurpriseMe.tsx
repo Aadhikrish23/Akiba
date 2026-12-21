@@ -1,6 +1,6 @@
 import type { Recommendation, RecommendationsResponse } from '@akiba/shared';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link } from '../lib/router';
 import { useAuth } from '../auth/AuthContext';
 import { describeError } from '../lib/errors';
 import { flyToLibrary, reducedMotion } from '../lib/motion';
