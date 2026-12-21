@@ -37,6 +37,7 @@ const browserIn = (zone: string) => {
 const pass = () => screen.getByRole('complementary', { name: 'Your pass' });
 
 describe('Settings: tabs', () => {
+  // An axe audit of a page with 400 time zones: close to the 5 s default on a slow CI runner.
   it('has You, Look and Your data, and no Assistant tab or AI switches', async () => {
     const app = renderApp({ route: '/settings', handler: signedInHandler() });
     expect((await tab('You')).getAttribute('aria-selected')).toBe('true');
@@ -50,7 +51,7 @@ describe('Settings: tabs', () => {
     expect(screen.queryByLabelText(/assistant|AI-written|AI model/i)).toBeNull();
     expect(app.to('/me/ai-consent')).toHaveLength(0);
     expect(await violations(app.container)).toEqual([]);
-  });
+  }, 15_000);
 
   it('moves with the arrow keys, Home and End, wrapping round', async () => {
     const app = renderApp({ route: '/settings', handler: signedInHandler() });
