@@ -1,8 +1,8 @@
 # Akiba and Hina: conformance report
 
 **Report of 2026-12-20** (first written 2026-12-19). Akiba is a Hina module (`hina.module.json`, id `akiba`) and still runs on its own, from the
-same code: own login, own database, `createApp` untouched (`apps/api/src/server.ts`). Branch `feat/hina-module`. The first three commits were
-pushed once; everything after that is local only, as Hina asked. Nothing is merged. Launch plan L5 (package, importer entry, launcher) is in its
+same code: own login, own database, `createApp` untouched (`apps/api/src/server.ts`). Branch `feat/hina-module`. The whole branch was pushed on
+2026-12-21 at the owner's request. Nothing is merged. Launch plan L5 (package, importer entry, launcher) is in its
 own section below.
 
 **Summary.** All eight tasks of the Akiba guide (Part B) are done, and so is everything Hina asked for in rounds 2 and 3 (`ProblemError`,
@@ -193,7 +193,7 @@ pass-through standalone. The one database change is the migration above.
 
 ## Launch plan L5: package, importer entry, launcher (2026-12-20)
 
-Done on the same branch, nothing pushed. Standalone is unchanged: `server.ts` and `createApp` are not touched, and `pnpm start` and the CI smoke
+Done on the same branch. Standalone is unchanged: `server.ts` and `createApp` are not touched, and `pnpm start` and the CI smoke
 job still run `dist/server.js`.
 
 | Part | Where |
@@ -290,6 +290,13 @@ silent renewal, a refused stored link, a wrong state, a timeout, the library che
 5. `--source` is a command-line argument; the address holds a password. The runner could read it from an environment variable or a file.
    Akiba accepts a file path as a workaround.
 6. The package is mostly font files (16 of 17 MB). Not a Hina problem; noted so it is not mistaken for one.
+
+### After Hina's check (2026-12-21)
+
+- The launcher now waits 90 s: `resolveMode.ts` is Hina's copy again, and is left out of Prettier so it stays identical.
+- `getAuth().displayName` is in the contract types and fills an empty name on the person's row (never overwrites one, cut to 50 characters).
+- Tests: API 74 files, 1,369 passed (one suite timed out once in the full run and passed alone). Kit: 21 passed, 0 failed, 11 skipped.
+- The package was rebuilt (16.5 MiB). It was not reinstalled into Hina.
 
 ## Local launch plan: what Akiba would need (answers of 2026-12-19, written before L5 was built)
 

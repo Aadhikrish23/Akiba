@@ -8,3 +8,5 @@ prisma/migrations
 # Authored documentation and research notes are not reformatted by tooling.
 docs
 research
+# Copied unchanged from Hina (packages/local-launch), so a new copy can be compared line by line.
+apps/api/src/launch/resolveMode.ts

@@ -91,6 +91,8 @@ export interface AuthInfo {
   readonly userId: string;
   readonly workspaceId: string;
   readonly roles: readonly string[];
+  /** What the person called themselves, for greetings. Absent in development and test identities: never identify anyone by it. */
+  readonly displayName?: string;
 }
 
 export interface Logger {

@@ -52,7 +52,7 @@ async function call(url: string, method: string, ms: number): Promise<boolean> {
 /** Never hangs: after `timeoutMs` the product runs on its own, and should say that Hina was unavailable. */
 export async function resolveMode(opts: ResolveOptions): Promise<Mode> {
   const dir = opts.dataDir ?? hinaDir(process.env);
-  const timeout = opts.timeoutMs ?? 30_000;
+  const timeout = opts.timeoutMs ?? 90_000;
   const end = Date.now() + timeout;
   let info = await readInfo(dir);
   if (!info) return { mode: 'standalone', reason: 'not_installed' };

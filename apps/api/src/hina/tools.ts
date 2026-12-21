@@ -77,7 +77,9 @@ export function createHinaTools(options: HinaToolsOptions): Record<string, ToolI
         })
       : null;
     if (row === null) {
-      throw new ProblemError(400, 'invalid_input', 
+      throw new ProblemError(
+        400,
+        'invalid_input',
         'That title is not in Akiba’s catalog. Search for it first to get its id.',
       );
     }
@@ -266,7 +268,9 @@ export function createHinaTools(options: HinaToolsOptions): Record<string, ToolI
       const current = runner.strip(await runner.snapshotOf(auth.userId, step.titleId));
       // Undoing must never overwrite a change made since.
       if (!runner.unchanged(current, after)) {
-        throw new ProblemError(400, 'invalid_input', 
+        throw new ProblemError(
+          400,
+          'invalid_input',
           'That entry has changed since, so undoing could overwrite your newer change. Nothing was undone.',
         );
       }
@@ -290,7 +294,11 @@ export function createHinaTools(options: HinaToolsOptions): Record<string, ToolI
 
   const onShelfOnly = (label: string, found: { onShelf: boolean }) => {
     if (!found.onShelf) {
-      throw new ProblemError(400, 'invalid_input', `${label} is not on your shelf yet. Add it first.`);
+      throw new ProblemError(
+        400,
+        'invalid_input',
+        `${label} is not on your shelf yet. Add it first.`,
+      );
     }
   };
 
@@ -314,7 +322,9 @@ export function createHinaTools(options: HinaToolsOptions): Record<string, ToolI
     onShelfOnly(label, found);
     const episode = input['episode'] as number;
     if (title.episodesTotal !== null && episode > title.episodesTotal) {
-      throw new ProblemError(400, 'invalid_input', 
+      throw new ProblemError(
+        400,
+        'invalid_input',
         `${label} has ${title.episodesTotal} episodes, so ${episode} is too far.`,
       );
     }

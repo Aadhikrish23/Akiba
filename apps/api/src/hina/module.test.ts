@@ -56,7 +56,13 @@ describe('Akiba as a Hina module', () => {
           const header = (req as express.Request).get('x-test-user');
           if (header === undefined)
             throw Object.assign(new Error('Sign in required'), { status: 401 });
-          return { userId: header, workspaceId, roles: [] };
+          const displayName = (req as express.Request).get('x-test-name');
+          return {
+            userId: header,
+            workspaceId,
+            roles: [],
+            ...(displayName === undefined ? {} : { displayName }),
+          };
         },
       },
       jobs: {
@@ -141,6 +147,39 @@ describe('Akiba as a Hina module', () => {
       'inbox-fanout',
       'metadata-refresh',
     ]);
+  });
+
+  const visit = (name?: string) => {
+    const call = request(app).get('/m/akiba/library/counts').set('x-test-user', userId);
+    return (name === undefined ? call : call.set('x-test-name', name)).expect(200);
+  };
+  const storedName = async () =>
+    (await sql().query('SELECT display_name FROM "user" WHERE id = $1', [userId])).rows[0]
+      .display_name as string | null;
+
+  it('greets a new person with the name Hina gives', async () => {
+    await visit('  Aiko  ');
+    expect(await storedName()).toBe('Aiko');
+  });
+
+  it('fills the name of a person who was created without one', async () => {
+    await visit();
+    expect(await storedName()).toBeNull();
+    await visit('Aiko');
+    expect(await storedName()).toBe('Aiko');
+  });
+
+  it('never overwrites a name the person already has', async () => {
+    await visit('Aiko');
+    await visit('Someone else');
+    expect(await storedName()).toBe('Aiko');
+  });
+
+  it('cuts a name longer than Akiba allows, and ignores a blank one', async () => {
+    await visit('   ');
+    expect(await storedName()).toBeNull();
+    await visit('a'.repeat(80));
+    expect(await storedName()).toBe('a'.repeat(50));
   });
 
   it('runs a write the two-phase way: propose changes nothing, confirm does, undo restores', async () => {
